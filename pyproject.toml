@@ -18,5 +18,11 @@ wavesim-agent-mcp = "wavesim_agent_mcp.server:main"
 [tool.setuptools.packages.find]
 include = ["wavesim_agent_mcp*"]
 
+[tool.setuptools.package-data]
+wavesim_agent_mcp = ["api_catalog.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "integration: needs the Wavesim Python (and for e2e, FreeCAD with the bridge)",
+]
