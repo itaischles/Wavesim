@@ -179,6 +179,7 @@ def create_project(name: Annotated[str, Field(description=(
     model/<slug>.FCStd. The new project becomes the current one. Fails if the
     project already exists (use open_project)."""
     slug = slugify(name)
+    ctx.guard_modify()
     project = Project(ctx.projects_root() / slug)
     if project.exists():
         raise ToolError("Project {!r} already exists; use open_project.".format(slug))
@@ -208,7 +209,9 @@ def open_project(name: Annotated[str, Field(description="Project name or slug.")
     Also re-checks PARAMS.md against the FreeCAD Params sheet and archives runs that
     no longer match the model."""
     project = ctx.project_by_name(name)
-    ctx.set_project(project)
+    if ctx.busy and project != ctx.project:
+        ctx.guard_modify()
+    ctx.set_project(project, doc_name=ctx.doc_name if project == ctx.project else None)
     doc = ctx.ensure_doc()
     out = {"project": _project_brief(project), "document": doc}
     try:
@@ -268,7 +271,7 @@ def read_specs() -> dict:
 
 @tool()
 def write_specs(content: Annotated[str, Field(description=(
-        "Full SPECS.md text. Required sections in this order: '# SPECS ג€” <slug>', "
+        "Full SPECS.md text. Required sections in this order: '# SPECS — <slug>', "
         "'## Goal', '## Geometry', '## Materials', '## Sources & Waveforms', '## Ports', "
         "'## Monitors & Probes', '## Boundaries & Domain', '## Mesh & Accuracy', "
         "'## Run Control', '## Required Outputs', '## Open Questions', '## Change Log'. "
@@ -315,7 +318,7 @@ def _sync_report(sync: dict) -> dict:
 
 @tool(modifies=True)
 def write_params(content: Annotated[str, Field(description=(
-        "Full PARAMS.md text. Format: '# PARAMS ג€” <slug>', groups '## Model', "
+        "Full PARAMS.md text. Format: '# PARAMS — <slug>', groups '## Model', "
         "'## Materials', '## Excitation', '## Ports', '## Monitors', '## Simulation', "
         "'## Sweep'; lines 'NAME = value [unit]  # description' with UPPER_SNAKE_CASE "
         "names (no unit suffix), required case-sensitive unit (mm, GHz, mHz, ns, ohm, "
@@ -337,7 +340,7 @@ def write_params(content: Annotated[str, Field(description=(
         raise ToolError("PARAMS.md not written:\n" + "\n".join(
             "line {}: {}".format(i.line, i.message) for i in errs))
     if doc.title_slug and doc.title_slug != project.slug:
-        raise ToolError("Title must be '# PARAMS ג€” {}'.".format(project.slug))
+        raise ToolError("Title must be '# PARAMS — {}'.".format(project.slug))
     old = project.params_path.read_text(encoding="utf-8") if project.params_path.exists() \
         else None
     project.params_path.write_text(content if content.endswith("\n") else content + "\n",

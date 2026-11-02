@@ -199,7 +199,7 @@ error). Keep the Change Log section up to date with every change of intent.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `content` | string | yes |  | Full SPECS.md text. Required sections in this order: '# SPECS ג€” <slug>', '## Goal', '## Geometry', '## Materials', '## Sources & Waveforms', '## Ports', '## Monitors & Probes', '## Boundaries & Domain', '## Mesh & Accuracy', '## Run Control', '## Required Outputs', '## Open Questions', '## Change Log'. Content under each heading is free-form. |
+| `content` | string | yes |  | Full SPECS.md text. Required sections in this order: '# SPECS — <slug>', '## Goal', '## Geometry', '## Materials', '## Sources & Waveforms', '## Ports', '## Monitors & Probes', '## Boundaries & Domain', '## Mesh & Accuracy', '## Run Control', '## Required Outputs', '## Open Questions', '## Change Log'. Content under each heading is free-form. |
 
 ### read_params
 
@@ -221,7 +221,7 @@ longer exist), unused names and recompute errors.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `content` | string | yes |  | Full PARAMS.md text. Format: '# PARAMS ג€” <slug>', groups '## Model', '## Materials', '## Excitation', '## Ports', '## Monitors', '## Simulation', '## Sweep'; lines 'NAME = value [unit]  # description' with UPPER_SNAKE_CASE names (no unit suffix), required case-sensitive unit (mm, GHz, mHz, ns, ohm, pF, deg, -, ...), values as numbers, quoted strings or expressions of other params with + - * / ( ). Sweep lines: 'NAME = [v1, v2, v3] [unit]'. |
+| `content` | string | yes |  | Full PARAMS.md text. Format: '# PARAMS — <slug>', groups '## Model', '## Materials', '## Excitation', '## Ports', '## Monitors', '## Simulation', '## Sweep'; lines 'NAME = value [unit]  # description' with UPPER_SNAKE_CASE names (no unit suffix), required case-sensitive unit (mm, GHz, mHz, ns, ohm, pF, deg, -, ...), values as numbers, quoted strings or expressions of other params with + - * / ( ). Sweep lines: 'NAME = [v1, v2, v3] [unit]'. |
 
 Example call: `write_params({"content": "# PARAMS — coax\n\n## Model\nINNER_D = 6 [mm]  # pin\n..."})`
 

@@ -63,9 +63,14 @@ FreeCAD 1.1 GUI (visible to the user)    (new console window, Job Object:
   in its own console.
 * Sweep: per point set PARAMS → sync → export → run → wait → export results;
   PARAMS.md restored at the end; the model is locked for the whole sweep.
-* Progress is read from files (`run_state.json`, `run.log`, `exit.json`), so it
-  survives an MCP server restart; the console wrapper breaks away from the
-  server's job so a server restart does not kill a running solve.
+* Progress is read from files (`run_state.json`, `run.log`, `exit.json`), so a
+  running solve survives an MCP server restart; the console wrapper breaks away
+  from the server's job so a restart does not kill it. Orchestration (job export,
+  matrix drive sequencing, sweeps) lives in server threads registered in
+  `ctx.active_jobs`; only registered jobs and live solver processes count as
+  *active* for archiving, and work interrupted by a restart is reported failed.
+* The bridge drops a queued call whose caller already timed out, so a stale
+  request never runs late against a different document.
 
 ## Versions
 

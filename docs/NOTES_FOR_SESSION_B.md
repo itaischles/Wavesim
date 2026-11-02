@@ -73,6 +73,18 @@ Everything the agent can do is in [TOOLS.md](TOOLS.md) (generated from the serve
   each point is a full run + export; `summary.md` + `results.csv` (all numeric
   `summary.json` fields per point) in the sweep folder; PARAMS.md restored.
 * **Errors** are prefixed (`[ApiError]`, `[UsageError]`, ...); see TOOLS.md.
+* **Save**: geometry/setup changes live in the open FreeCAD document; call
+  `save_project` at milestones. Runs never depend on the saved file (the job is
+  exported from the live document), but an unsaved model is lost if FreeCAD is
+  killed (FreeCAD then offers *Document Recovery* on its next start).
+* **MCP server restarts**: background jobs are tracked in memory. After a restart
+  a run that was still `exporting`, a port matrix between drives, or a sweep is
+  reported `failed` ("interrupted"); a solver already running in its console
+  finishes normally and is picked up by `get_progress`. After an interrupted
+  sweep, compare PARAMS.md with the sweep's `PARAMS.base.md`.
+* **Bridge queue**: calls run one at a time in FreeCAD. A call that waits longer
+  than the bridge timeout (900 s, e.g. behind a very long voxelization) is
+  dropped, never executed late, and reported as `[Timeout]`.
 
 ## Known gaps / limitations
 

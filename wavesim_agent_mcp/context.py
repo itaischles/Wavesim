@@ -49,6 +49,7 @@ class AgentContext:
         self.project: Project | None = None
         self.doc_name: str | None = None
         self.busy: dict | None = None
+        self.active_jobs: set[str] = set()
         self._restore_project()
 
     # -- config / bridge ------------------------------------------------- #
@@ -215,15 +216,37 @@ class AgentContext:
         return fingerprint.make_fingerprint(resolved, model_fp, versions, excluded)
 
     def is_active(self, run_dir: Path) -> bool:
+        """Whether a run, matrix or sweep folder is still being worked on.
+
+        Background jobs of this server process (export threads, matrix and
+        sweep workers) are tracked in memory; a solver process is checked by
+        pid. A folder left 'exporting'/'running' by a server that has since
+        restarted is therefore not considered active.
+        """
+        run_dir = Path(run_dir)
+        project = self.project
+        if project is not None:
+            try:
+                if self.job_active_for(project.run_id(run_dir)):
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
         state = runs.read_state(run_dir)
-        if state.get("state") == "exporting":
-            return True
-        if state.get("state") in ("starting", "running"):
+        if state.get("state") in ("starting", "running") and state.get("pid"):
             return runs.run_alive(run_dir, state)
-        if state.get("kind") in ("matrix", "sweep") and state.get("state") not in \
-                runs.TERMINAL_STATES:
-            return True
         return False
+
+    def job_active_for(self, run_id: str) -> bool:
+        """True when a live background job owns *run_id* (or its parent sweep)."""
+        return any(run_id == j or run_id.startswith(j + "/") for j in list(self.active_jobs))
+
+    def job_started(self, ident: str):
+        with self._lock:
+            self.active_jobs.add(ident)
+
+    def job_finished(self, ident: str):
+        with self._lock:
+            self.active_jobs.discard(ident)
 
     def auto_archive(self) -> dict:
         """Archive stale runs; returns ``{"archived": [...]}`` or a ``skipped`` note."""

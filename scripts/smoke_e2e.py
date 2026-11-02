@@ -349,6 +349,7 @@ async def coax(agent: Agent, projects_root: Path, skip_sweep: bool):
         csv_text = await agent.call("read_output", path=sp["results_csv"])
         record("sweep results.csv", csv_text["text"].count("\n") >= 3,
                csv_text["text"].splitlines()[0][:120])
+    await agent.call("save_project")
 
 
 async def capacitor(agent: Agent, projects_root: Path):
@@ -386,6 +387,7 @@ async def capacitor(agent: Agent, projects_root: Path):
     c_mut = float(mutual[0].split(",")[3]) if mutual else 0.0
     record("capacitance plausible (ideal 0.885 pF + fringing)",
            0.8e-12 < c_mut < 1.6e-12, "C_mutual = {:.3g} F".format(c_mut))
+    await agent.call("save_project")
 
 
 async def main():

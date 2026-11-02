@@ -106,31 +106,40 @@ def start_run(ctx: AgentContext, run_name: str, steps: int | None = None,
                       solver=ctx.config().get("backend") or "auto")
     _snapshot_params(ctx, run_dir)
     ctx.set_busy("run", run_id, "exporting")
+    ctx.job_started(run_id)
 
     def worker():
         try:
-            fp = ctx.current_fingerprint()
-            info = _export(ctx, run_dir, steps)
-            fingerprint.save_fingerprint(run_dir / "fingerprint.json", fp)
-            runs.update_state(run_dir, steps=info.get("steps"), mode=info.get("mode"),
-                              export_warnings=info.get("warnings", []),
-                              grid=info.get("grid"))
-        except Exception as exc:  # noqa: BLE001
-            runs.update_state(run_dir, state="failed", finished_at=_now(),
-                              error="job export failed: {}".format(exc))
-            ctx.set_busy(None)
-            return
-        ctx.set_busy(None)
-        state = runs.read_state(run_dir)
-        if state.get("cancel_requested"):
-            runs.update_state(run_dir, state="cancelled", finished_at=_now())
-            return
-        try:
-            _launch(ctx, run_dir, "Wavesim run {}".format(run_id))
-        except Exception as exc:  # noqa: BLE001
-            runs.update_state(run_dir, state="failed", finished_at=_now(),
-                              error="launch failed: {}".format(exc))
-        archive.regenerate_index(project)
+            try:
+                fp = ctx.current_fingerprint()
+                info = _export(ctx, run_dir, steps)
+                fingerprint.save_fingerprint(run_dir / "fingerprint.json", fp)
+                runs.update_state(run_dir, steps=info.get("steps"), mode=info.get("mode"),
+                                  export_warnings=info.get("warnings", []),
+                                  grid=info.get("grid"))
+            except Exception as exc:  # noqa: BLE001
+                cancelled = runs.read_state(run_dir).get("cancel_requested")
+                runs.update_state(run_dir, state="cancelled" if cancelled else "failed",
+                                  finished_at=_now(),
+                                  error=None if cancelled else
+                                  "job export failed: {}".format(exc))
+                return
+            finally:
+                ctx.set_busy(None)
+            if runs.read_state(run_dir).get("cancel_requested"):
+                runs.update_state(run_dir, state="cancelled", finished_at=_now())
+                return
+            try:
+                _launch(ctx, run_dir, "Wavesim run {}".format(run_id))
+            except Exception as exc:  # noqa: BLE001
+                runs.update_state(run_dir, state="failed", finished_at=_now(),
+                                  error="launch failed: {}".format(exc))
+        finally:
+            ctx.job_finished(run_id)
+            try:
+                archive.regenerate_index(project)
+            except Exception:  # noqa: BLE001
+                pass
 
     threading.Thread(target=worker, name="wavesim-run-" + run_dir.name,
                      daemon=True).start()
@@ -148,6 +157,7 @@ def run_progress(ctx: AgentContext, run_id: str) -> dict:
     state = runs.read_state(run_dir)
     if state.get("kind") == "matrix":
         return matrix_progress(ctx, run_dir)
+    _settle_orphan(ctx, run_id, run_dir, state)
     info = progress.get_progress(run_dir)
     if info["state"] == "exporting":
         try:
@@ -167,25 +177,44 @@ def run_progress(ctx: AgentContext, run_id: str) -> dict:
     return info
 
 
+def _settle_orphan(ctx: AgentContext, run_id: str, run_dir: Path, state: dict):
+    """A folder left 'exporting' with no live job (server restarted) is failed."""
+    if state.get("state") == "exporting" and not ctx.job_active_for(run_id):
+        runs.update_state(run_dir, state="cancelled" if state.get("cancel_requested")
+                          else "failed", finished_at=_now(),
+                          error=state.get("error") or
+                          "job export was interrupted (the MCP server restarted)")
+
+
 def cancel_run(ctx: AgentContext, run_id: str) -> dict:
     project = ctx.require_project()
     run_dir = project.run_dir(run_id)
     state = runs.read_state(run_dir)
     if not state:
         raise ToolError("Unknown run {!r}.".format(run_id))
-    if state.get("state") == "exporting":
+    if state.get("kind") == "matrix":
         runs.update_state(run_dir, cancel_requested=True)
-        try:
-            ctx.rpc().cancel()
-        except Exception:  # noqa: BLE001
-            pass
-        return {"run_id": run_id, "state": "cancelling (export)"}
-    if state.get("kind") in ("matrix", "sweep"):
-        runs.update_state(run_dir, cancel_requested=True)
+        if state.get("state") == "exporting" and ctx.job_active_for(run_id):
+            try:
+                ctx.rpc().cancel()
+            except Exception:  # noqa: BLE001
+                pass
         current = state.get("current_dir")
         if current:
             runs.cancel(current)
+        if not ctx.job_active_for(run_id) and state.get("state") not in runs.TERMINAL_STATES:
+            runs.update_state(run_dir, state="cancelled", finished_at=_now())
         return {"run_id": run_id, "state": "cancelling"}
+    if state.get("state") == "exporting":
+        runs.update_state(run_dir, cancel_requested=True)
+        if ctx.job_active_for(run_id):
+            try:
+                ctx.rpc().cancel()
+            except Exception:  # noqa: BLE001
+                pass
+            return {"run_id": run_id, "state": "cancelling (export)"}
+        runs.update_state(run_dir, state="cancelled", finished_at=_now())
+        return {"run_id": run_id, "state": "cancelled"}
     out = runs.cancel(run_dir)
     return {"run_id": run_id, "state": out.get("state")}
 
@@ -205,51 +234,61 @@ def run_port_matrix(ctx: AgentContext, run_name: str, ports: list | None,
     runs.update_state(root, plan=plan, drives=[], current_dir=None)
     _snapshot_params(ctx, root)
     ctx.set_busy("port matrix", run_id, "exporting")
+    ctx.job_started(run_id)
+
+    def cancelled() -> bool:
+        return bool(runs.read_state(root).get("cancel_requested"))
 
     def worker():
         try:
-            fp = ctx.current_fingerprint()
-            cfg = ctx.config()
-            info = ctx.call("export_port_matrix_jobs", _timeout=EXPORT_TIMEOUT_S,
-                            ports=ports, root_dir=str(root), steps=steps)
-            fingerprint.save_fingerprint(root / "fingerprint.json", fp)
-            drive_dirs = sorted((p for p in root.iterdir()
-                                 if p.is_dir() and p.name.startswith("drive_")),
-                                key=lambda p: int(p.name.split("_")[1]))
-            if cfg.get("backend") or cfg.get("wavesim_path"):
-                for d in drive_dirs:
-                    _stamp_job(d / "job.json", cfg)
-            runs.update_state(root, state="running", export=info,
-                              drives=[d.name for d in drive_dirs], started_at=_now())
+            try:
+                fp = ctx.current_fingerprint()
+                cfg = ctx.config()
+                info = ctx.call("export_port_matrix_jobs", _timeout=EXPORT_TIMEOUT_S,
+                                ports=ports, root_dir=str(root), steps=steps)
+                fingerprint.save_fingerprint(root / "fingerprint.json", fp)
+                drive_dirs = sorted((p for p in root.iterdir()
+                                     if p.is_dir() and p.name.startswith("drive_")),
+                                    key=lambda p: int(p.name.split("_")[1]))
+                if cfg.get("backend") or cfg.get("wavesim_path"):
+                    for d in drive_dirs:
+                        _stamp_job(d / "job.json", cfg)
+                runs.update_state(root, state="running", export=info,
+                                  drives=[d.name for d in drive_dirs], started_at=_now())
+            except Exception as exc:  # noqa: BLE001
+                runs.update_state(root, state="cancelled" if cancelled() else "failed",
+                                  finished_at=_now(),
+                                  error=None if cancelled() else
+                                  "matrix export failed: {}".format(exc))
+                return
+            finally:
+                ctx.set_busy(None)
+            for d in drive_dirs:
+                if cancelled():
+                    runs.update_state(root, state="cancelled", finished_at=_now())
+                    return
+                runs.create_state(d, project.run_id(d), kind="matrix_drive", mode="fdtd",
+                                  steps=steps)
+                runs.update_state(root, current_dir=str(d))
+                _launch(ctx, d, "Wavesim {} {}".format(run_id, d.name))
+                result = runs.wait(d, poll=2.0)
+                if result["state"] != "finished":
+                    runs.update_state(root, state=result["state"], finished_at=_now(),
+                                      error="{} {}: {}".format(
+                                          d.name, result["state"], result.get("error_tail")))
+                    return
+            runs.update_state(root, state="finished", finished_at=_now(), current_dir=None)
+            _write_json(root / "summary.json", {"ok": True, "kind": "port_matrix",
+                                                "drives": [d.name for d in drive_dirs]})
         except Exception as exc:  # noqa: BLE001
             runs.update_state(root, state="failed", finished_at=_now(),
-                              error="matrix export failed: {}".format(exc))
-            ctx.set_busy(None)
-            return
-        ctx.set_busy(None)
-        for d in drive_dirs:
-            if runs.read_state(root).get("cancel_requested"):
-                runs.update_state(root, state="cancelled", finished_at=_now())
-                return
-            runs.create_state(d, project.run_id(d), kind="matrix_drive", mode="fdtd",
-                              steps=steps)
-            runs.update_state(root, current_dir=str(d))
+                              error="{}: {}".format(type(exc).__name__, exc))
+        finally:
+            ctx.job_finished(run_id)
             try:
-                _launch(ctx, d, "Wavesim {} {}".format(run_id, d.name))
-            except Exception as exc:  # noqa: BLE001
-                runs.update_state(root, state="failed", finished_at=_now(),
-                                  error="launch failed: {}".format(exc))
-                return
-            result = runs.wait(d, poll=2.0)
-            if result["state"] != "finished":
-                runs.update_state(root, state=result["state"], finished_at=_now(),
-                                  error="{} {}: {}".format(d.name, result["state"],
-                                                           result.get("error_tail")))
-                return
-        runs.update_state(root, state="finished", finished_at=_now(), current_dir=None)
-        _write_json(root / "summary.json", {"ok": True, "kind": "port_matrix",
-                                            "drives": [d.name for d in drive_dirs]})
-        archive.regenerate_index(project)
+                archive.regenerate_index(project)
+            except Exception:  # noqa: BLE001
+                pass
 
     threading.Thread(target=worker, name="wavesim-matrix", daemon=True).start()
     return {"run_id": run_id, "state": "exporting", "plan": plan,
@@ -270,6 +309,12 @@ def _stamp_job(job_path: Path, cfg: dict):
 
 def matrix_progress(ctx: AgentContext, root: Path) -> dict:
     state = runs.read_state(root)
+    rid = state.get("run_id") or ""
+    if state.get("state") not in runs.TERMINAL_STATES and not ctx.job_active_for(rid):
+        state = runs.update_state(root, state="failed", finished_at=_now(),
+                                  error=state.get("error") or
+                                  "matrix orchestration was interrupted (the MCP server "
+                                  "restarted); start it again")
     drives = state.get("drives") or []
     done = 0
     current = None
@@ -345,56 +390,84 @@ def run_sweep(ctx: AgentContext, param: str | None, values: list | None, unit: s
     _write_json(sweep_dir / "sweep.json", sweep)
     (sweep_dir / "PARAMS.base.md").write_text(original_text, encoding="utf-8")
     ctx.set_busy("sweep", sweep_id, "starting")
+    ctx.job_started(sweep_id)
+    cancel = _SWEEP_CANCEL.setdefault(sweep_id, threading.Event())
 
     def save():
-        _write_json(sweep_dir / "sweep.json", sweep)
+        if cancel.is_set():
+            sweep["cancel_requested"] = True
+        try:
+            _write_json(sweep_dir / "sweep.json", sweep)
+        except OSError:
+            pass
+
+    def run_point(i, point):
+        ctx.set_busy("sweep", sweep_id, "point {}/{}".format(i + 1, len(sweep["points"])))
+        project.params_path.write_text(params.set_value(
+            original_text, name, point["value"], point["unit"]), encoding="utf-8")
+        ctx.sync_params()
+        point_dir = project.sweep_point_dir(sweep_dir, name, point["label"])
+        pid = project.run_id(point_dir)
+        point.update(run_id=pid, state="exporting")
+        save()
+        runs.create_state(point_dir, pid, kind="sweep_point", steps=steps,
+                          solver=ctx.config().get("backend") or "auto")
+        try:
+            _snapshot_params(ctx, point_dir)
+            fp = ctx.current_fingerprint(excluded=[name])
+            info = _export(ctx, point_dir, steps)
+            fingerprint.save_fingerprint(point_dir / "fingerprint.json", fp)
+            runs.update_state(point_dir, steps=info.get("steps"), mode=info.get("mode"))
+            if cancel.is_set():
+                raise _Cancelled()
+            _launch(ctx, point_dir, "Wavesim sweep {} = {}".format(name, point["label"]))
+        except _Cancelled:
+            runs.update_state(point_dir, state="cancelled", finished_at=_now())
+            point["state"] = "cancelled"
+            return "cancelled"
+        except Exception as exc:  # noqa: BLE001
+            state = "cancelled" if cancel.is_set() else "failed"
+            runs.update_state(point_dir, state=state, finished_at=_now(),
+                              error=None if cancel.is_set() else str(exc))
+            point["state"] = state
+            if state == "failed":
+                point["error"] = "{}: {}".format(type(exc).__name__, exc)
+            return state
+        point["state"] = "running"
+        save()
+        result = runs.wait(point_dir, poll=2.0)
+        point["state"] = result["state"]
+        save()
+        if result["state"] == "finished" and export:
+            try:
+                exporter(point_dir, project.outputs_dir_for(pid))
+            except Exception as exc:  # noqa: BLE001
+                point["export_error"] = str(exc)
+        return result["state"]
 
     def worker():
         try:
-            for i, point in enumerate(sweep["points"]):
-                if _read_json(sweep_dir / "sweep.json").get("cancel_requested"):
-                    sweep["state"] = "cancelled"
-                    break
-                ctx.set_busy("sweep", sweep_id, "point {}/{}".format(i + 1, len(
-                    sweep["points"])))
-                project.params_path.write_text(params.set_value(
-                    original_text, name, point["value"], point["unit"]), encoding="utf-8")
-                ctx.sync_params()
-                point_dir = project.sweep_point_dir(sweep_dir, name, point["label"])
-                pid = project.run_id(point_dir)
-                point.update(run_id=pid, state="exporting")
-                save()
-                runs.create_state(point_dir, pid, kind="sweep_point", steps=steps,
-                                  solver=ctx.config().get("backend") or "auto")
-                _snapshot_params(ctx, point_dir)
-                fp = ctx.current_fingerprint(excluded=[name])
-                info = _export(ctx, point_dir, steps)
-                fingerprint.save_fingerprint(point_dir / "fingerprint.json", fp)
-                runs.update_state(point_dir, steps=info.get("steps"), mode=info.get("mode"))
-                _launch(ctx, point_dir, "Wavesim sweep {} = {}".format(name, point["label"]))
-                point["state"] = "running"
-                save()
-                result = runs.wait(point_dir, poll=2.0)
-                point["state"] = result["state"]
-                save()
-                if result["state"] == "finished" and export:
-                    try:
-                        exporter(point_dir, project.outputs_dir_for(pid))
-                    except Exception as exc:  # noqa: BLE001
-                        point["export_error"] = str(exc)
-                if result["state"] == "cancelled":
-                    sweep["state"] = "cancelled"
-                    break
-            else:
-                sweep["state"] = "finished" if all(
-                    p["state"] == "finished" for p in sweep["points"]) else "failed"
-        except Exception as exc:  # noqa: BLE001
-            sweep["state"] = "failed"
-            sweep["error"] = "{}: {}".format(type(exc).__name__, exc)
-            sweep["traceback"] = traceback.format_exc()[-2000:]
-        finally:
-            project.params_path.write_text(original_text, encoding="utf-8")
             try:
+                for i, point in enumerate(sweep["points"]):
+                    if cancel.is_set():
+                        sweep["state"] = "cancelled"
+                        break
+                    outcome = run_point(i, point)
+                    if outcome == "cancelled" or cancel.is_set():
+                        sweep["state"] = "cancelled"
+                        break
+                else:
+                    sweep["state"] = "finished" if all(
+                        p["state"] == "finished" for p in sweep["points"]) else "failed"
+            except Exception as exc:  # noqa: BLE001
+                sweep["state"] = "failed"
+                sweep["error"] = "{}: {}".format(type(exc).__name__, exc)
+                sweep["traceback"] = traceback.format_exc()[-2000:]
+            for point in sweep["points"]:
+                if point["state"] == "pending" and sweep["state"] != "finished":
+                    point["state"] = "skipped"
+            try:
+                project.params_path.write_text(original_text, encoding="utf-8")
                 ctx.sync_params()
             except Exception as exc:  # noqa: BLE001
                 sweep["restore_error"] = str(exc)
@@ -405,8 +478,14 @@ def run_sweep(ctx: AgentContext, param: str | None, values: list | None, unit: s
             except Exception as exc:  # noqa: BLE001
                 sweep["summary_error"] = str(exc)
                 save()
+        finally:
             ctx.set_busy(None)
-            archive.regenerate_index(project)
+            ctx.job_finished(sweep_id)
+            _SWEEP_CANCEL.pop(sweep_id, None)
+            try:
+                archive.regenerate_index(project)
+            except Exception:  # noqa: BLE001
+                pass
 
     threading.Thread(target=worker, name="wavesim-sweep", daemon=True).start()
     return {"sweep_id": sweep_id, "param": name,
@@ -427,15 +506,23 @@ def sweep_progress(ctx: AgentContext, sweep_id: str) -> dict:
     sweep = _read_json(sweep_dir / "sweep.json")
     if not sweep:
         raise ToolError("Unknown sweep {!r}.".format(sweep_id))
+    if sweep.get("state") not in runs.TERMINAL_STATES and not ctx.job_active_for(sweep_id):
+        sweep["state"] = "failed"
+        sweep["error"] = sweep.get("error") or (
+            "sweep orchestration was interrupted (the MCP server restarted); PARAMS.md "
+            "may still hold a swept value -- compare with PARAMS.base.md in the sweep "
+            "folder")
+        _write_json(sweep_dir / "sweep.json", sweep)
     points = []
     for p in sweep.get("points", []):
         entry = {"label": p["label"], "run_id": p.get("run_id"), "state": p.get("state")}
-        if p.get("run_id") and p.get("state") in ("exporting", "running"):
+        if p.get("run_id") and p.get("state") == "running":
             info = progress.get_progress(project.run_dir(p["run_id"]))
             entry.update(state=info["state"], percent=info.get("percent"),
                          eta_s=info.get("eta_s"))
-        if p.get("export_error"):
-            entry["export_error"] = p["export_error"]
+        for key in ("export_error", "error"):
+            if p.get(key):
+                entry[key] = p[key]
         points.append(entry)
     done = sum(1 for p in points if p["state"] == "finished")
     out = {"sweep_id": sweep_id, "param": sweep.get("param"), "state": sweep.get("state"),
@@ -455,12 +542,30 @@ def cancel_sweep(ctx: AgentContext, sweep_id: str) -> dict:
     sweep = _read_json(sweep_dir / "sweep.json")
     if not sweep:
         raise ToolError("Unknown sweep {!r}.".format(sweep_id))
+    event = _SWEEP_CANCEL.get(sweep_id)
+    if event is not None:
+        event.set()
     sweep["cancel_requested"] = True
+    if not ctx.job_active_for(sweep_id) and sweep.get("state") not in runs.TERMINAL_STATES:
+        sweep["state"] = "cancelled"
     _write_json(sweep_dir / "sweep.json", sweep)
     for p in sweep.get("points", []):
-        if p.get("run_id") and p.get("state") in ("exporting", "running"):
+        if p.get("run_id") and p.get("state") == "exporting" and event is not None:
+            try:
+                ctx.rpc().cancel()
+            except Exception:  # noqa: BLE001
+                pass
+        elif p.get("run_id") and p.get("state") == "running":
             runs.cancel(project.run_dir(p["run_id"]))
-    return {"sweep_id": sweep_id, "state": "cancelling"}
+    return {"sweep_id": sweep_id, "state": "cancelling" if event else sweep["state"]}
+
+
+class _Cancelled(Exception):
+    pass
+
+
+#: sweep id -> cancel Event of the sweep worker running in this process.
+_SWEEP_CANCEL: dict[str, threading.Event] = {}
 
 
 def _scalars(summary: dict, prefix: str = "") -> dict:
@@ -493,7 +598,7 @@ def _write_sweep_summary(project, sweep_dir: Path, sweep: dict):
         writer = csv.DictWriter(fh, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)
-    lines = ["# Sweep {} ג€” {}".format(sweep["param"], sweep_dir.name), "",
+    lines = ["# Sweep {} — {}".format(sweep["param"], sweep_dir.name), "",
              "- State: {}".format(sweep.get("state")),
              "- Started: {}".format(sweep.get("created_at")),
              "- Finished: {}".format(sweep.get("finished_at")),
