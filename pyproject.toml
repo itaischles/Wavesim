@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wavesim-agent-mcp"
+version = "0.1.0"
+description = "MCP server that lets an AI agent drive FreeCAD + the Wavesim workbench."
+requires-python = ">=3.10"
+dependencies = ["mcp>=2.3,<3"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+wavesim-agent-mcp = "wavesim_agent_mcp.server:main"
+
+[tool.setuptools.packages.find]
+include = ["wavesim_agent_mcp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

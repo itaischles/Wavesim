@@ -1,0 +1,12 @@
+{
+  "freecad_bin": "C:/path/to/FreeCAD 1.1/bin",
+  "workbench_path": "C:/path/to/FreeCAD/v1-1/Mod/wavesim-workbench",
+  "wavesim_path": "C:/path/to/Wavesim",
+  "wavesim_python": "C:/path/to/python.exe",
+  "projects_root": "C:/path/to/wavesim-projects",
+  "rpc_host": "127.0.0.1",
+  "rpc_port": 9875,
+  "rpc_token": "",
+  "backend": "auto",
+  "ngspice_dll": ""
+}
