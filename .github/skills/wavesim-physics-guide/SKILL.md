@@ -15,7 +15,7 @@ the `wavesim` MCP tools. Every rule is taken from one of these sources only:
 | **README** | `Wavesim/README.md` (solver repository) |
 | **SETUP** | `Wavesim/docs/HOW_TO_SET_UP.md` |
 | **src** | Wavesim solver source, read-only, cited by file (used only where the docs are silent) |
-| **TOOLS** / **NOTES** | `docs/TOOLS.md` / `docs/NOTES_FOR_SESSION_B.md` in this harness (tool names and parameters) |
+| **TOOLS** / **PARAMS_FORMAT** / **MISSING_TOOLS** | `docs/TOOLS.md` / `docs/PARAMS_FORMAT.md` / `docs/MISSING_TOOLS.md` in this repository (tool names, parameters, known gaps) |
 
 ## How to use these rules
 
@@ -28,7 +28,7 @@ the `wavesim` MCP tools. Every rule is taken from one of these sources only:
    suggestion as the user's call or an explicit, labelled assumption. Do not
    invent thresholds.
 4. Prefer binding numbers to PARAMS (`"=NAME"`) so proposals stay editable
-   (NOTES §Suggested skills 3).
+   (PARAMS_FORMAT §Binding).
 5. Verify by convergence: change the mesh, rerun, compare (Manual §1.4, p. 1;
    §4.1.3, p. 10–12).
 
@@ -46,7 +46,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 | Min cell size | 0 = no limit | `set_mesh(min_cell_size=)` | Manual §6.5, p. 26 |
 | Curvature refinement | 1.0 = off | `set_mesh(curvature_refinement=)` | Manual §6.5, p. 26 |
 | Graded (snapped) grid | on | `set_mesh(nonuniform=)` | Manual §6.5, p. 25 |
-| Cell cap | 10 M cells (graded: silently coarsened; uniform: run stops) | PARAMS `MAX_NUM_CELLS`, checked by `validate_setup` | Manual §6.8, p. 28; NOTES §Suggested skills 5 |
+| Cell cap | 10 M cells (graded: silently coarsened; uniform: run stops) | PARAMS `MAX_NUM_CELLS`, checked by `validate_setup` | Manual §6.8, p. 28; TOOLS validate_setup |
 | Time step | Δt = 0.99 / (c·√Σ 1/Δmin²), set by the smallest cell | `mesh_info` → `dt_s` | Manual §6.8, p. 28 |
 | PML depth | 8 cells, *inside* the box (tool 1–64) | `set_domain(pml_cells=)` | Manual §6.2–6.3, p. 24; TOOLS set_domain |
 | Background spacing | 0 mm on every face | `set_domain(spacing=)` | Manual §6.1, p. 23 |
@@ -60,7 +60,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 | Subpixel smoothing | off | `set_run_settings(subpixel=)` | Manual §7.4, p. 30 |
 | Loss stability | k = σΔt / (2ε₀ε_r) < 1 | `create_material` / `set_material(sigma=)` | Manual §7.3, p. 29–30 |
 | Lumped port load | R 50 Ω on; L 1 nH, C 1 pF off; series | `add_lumped_port(...)` | Manual Table 8.3, p. 35; TOOLS |
-| S-parameter reference | Z0 = 50 Ω unless set | `export_results(z0=)` | TOOLS export_results; NOTES §Behaviour/Ports |
+| S-parameter reference | Z0 = 50 Ω unless set | `export_results(z0=)` | TOOLS export_results |
 | Snapshot interval | 20 steps' worth of time | `add_snapshot(record_interval=)` | TOOLS add_snapshot |
 
 ## 1. Cells per wavelength, mesh grading and refinement
@@ -94,7 +94,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   pole, cylinder side) but adds whole planes of cells: keep modest; off by
   default because of Δt cost (Manual Table 6.2, p. 26; §6.8, p. 28).
 - Inspect before running: `mesh_info`, `cross_section(grid=true)`,
-  `voxel_preview` (Manual §5.6, p. 20; §6.7, p. 27; NOTES §Suggested skills 4).
+  `voxel_preview` (Manual §5.6, p. 20; §6.7, p. 27; TOOLS voxel_preview).
   A cell count or Δt far from expected in the run summary means the mesh is not
   the intended one (Manual §8.6, p. 39).
 - Above 10 M cells a graded mesh is coarsened silently; check the cell count
@@ -123,8 +123,8 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   spacing (default 0 mm) (Manual §3.3, p. 6; §6.1, p. 23). Tool:
   `set_domain(spacing=<mm> | {"x0":..,"z1":..})`.
 - **Spacing 0 on purpose** = carry a line/substrate/trace straight out through
-  the face so the PML makes it infinitely long (Manual §6.3, p. 24; NOTES
-  §Behaviour/Mesh).
+  the face so the PML makes it infinitely long (Manual §6.3, p. 24; TOOLS
+  set_domain).
 - A body that ends, bends or changes cross-section inside the PML reflects; the
   workbench warns "In the PML" / "absorber is not invariant" (Manual §6.3,
   p. 24); `validate_setup` warns on objects in the PML (TOOLS).
@@ -189,7 +189,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 - A run always ends at max time (default 2 ns) whatever the fields are doing
   (Manual §3.1, p. 5; §4.1.4, p. 13). Tool: `set_run_settings(max_time=)`
   (prefer `"=T_MAX"`); `start_run(steps=)` overrides for one run;
-  `start_run(duration=)` sets max time permanently (NOTES §Behaviour).
+  `start_run(duration=)` sets max time permanently (TOOLS start_run).
 - **Add an energy monitor** (`add_energy_monitor`): interior energy should rise
   as the pulse is launched and decay to nothing; the coax example fell eleven
   orders of magnitude (Manual §4.1.4, p. 13; §8.5, p. 37).
@@ -198,7 +198,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   terminations (Manual §4.1.4, p. 13).
 - **A numeric decay threshold (e.g. "−40 dB") is not covered by the sources —
   treat as proposal.**
-- Quick check: `start_run(steps=<a few hundred>)` (NOTES §Suggested skills 6).
+- Quick check: `start_run(steps=<a few hundred>)` (TOOLS start_run).
 - Mesh convergence: rerun at ≥ 2 resolutions; the result should stop changing
   (Manual §1.4, p. 1; Table 4.1, p. 12; Table 4.2, p. 16).
 
@@ -243,7 +243,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   p. 30; §7.4, p. 30; §11.3, p. 52). Electrostatic and mode solves always run on
   CPU (Manual §11.3, p. 52). **No CUDA**: unsupported in v0.1 and removed from
   Wavesim; the agent config accepts only `auto|numba|numpy` (Manual §11.3,
-  p. 52; NOTES §Known gaps). Tool: `set_config(key="backend", value="numba")`.
+  p. 52; TOOLS set_config). Tool: `set_config(key="backend", value="numba")`.
 - Numba sweet spot ~4–6 threads (memory-bound stencil) (README §Quickstart) —
   not exposed by any tool.
 
@@ -276,7 +276,7 @@ Summary; rules and pitfalls in [references/ports.md](./references/ports.md).
 - Not de-embedded: includes the line between plane and component and a lumped
   port's cell capacitance (Manual App. A.3, p. 56).
 - S-parameters are derived from Z by the harness, Z0 = 50 Ω unless
-  `export_results(z0=)` (NOTES §Behaviour/Ports; TOOLS export_results). The
+  `export_results(z0=)` (TOOLS export_results). The
   workbench itself produces no S-matrix or Touchstone file (Manual App. A.3,
   p. 56). **The Z→S formula is not covered by the reviewed sources.** Ask the
   user for the reference impedance (a modal port's own Z_ref is its mode Z₀ —

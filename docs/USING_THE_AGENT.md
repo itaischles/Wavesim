@@ -8,13 +8,14 @@ than your project's `SPECS.md` / `PARAMS.md` and its own configuration.
 
 ## Before you start
 
-1. Install and configure the harness as described in the [README](../README.md)
-   (venv, workbench on the `agent-bridge` branch, Wavesim Python).
+1. Install and configure everything as described in the [README](../README.md)
+   (venv, Wavesim workbench `master`, Wavesim Python).
 2. Open this folder in VS Code. The `wavesim` MCP server is registered by
    [.vscode/mcp.json](../.vscode/mcp.json); start it from the MCP view or the
    chat tools picker if VS Code asks.
 3. Start **FreeCAD 1.1**, switch to the Wavesim workbench and press
-   **Agent Bridge On/Off** (status bar: *Agent bridge: ON (127.0.0.1:9875)*).
+   **Agent Bridge On/Off** (chain-link icon next to *Settings*; status bar:
+   *Agent bridge: ON (127.0.0.1:9875)*).
    Tip: *Wavesim → Settings → Start the Agent bridge when FreeCAD starts*.
 4. In the Chat view, pick the agent **Wavesim** from the agent picker.
 
@@ -26,8 +27,7 @@ The agent always starts by checking the configuration and environment. Then:
 |---|---|---|
 | First-time setup | One item per step: FreeCAD, workbench, bridge, Wavesim repo, Wavesim Python, projects folder, backend, optional ngspice/ffmpeg. | Paths and preferences |
 | New project | Short Q&A: name, goal, FDTD or electrostatic, band, size, reference geometry, what you want to know. | Answers |
-| Specification | Open-ended discussion; SPECS.md and PARAMS.md are updated after every decision. Physics defaults are marked **Proposal** with a cited rationale. Ends with *"I think the specification is complete…"* | **Approve the spec** |
-| Build | Geometry appears live in FreeCAD, all dimensions bound to PARAMS; screenshots in chat; validity/overlap checks. | Confirm the model |
+| Specification & model (iterative) | Open-ended discussion while the model is built **live in FreeCAD** step by step: each decision goes into SPECS.md/PARAMS.md, then the part is drawn (all dimensions bound to PARAMS), checked and shown as a screenshot, and you react. Physics defaults are marked **Proposal** with a cited rationale. Ends with *"I think the specification and the model are complete…"* | Each build step; **approve spec + model** |
 | Setup | Materials, boundaries, mesh, sources/ports, monitors; `validate_setup` with cells, memory, runtime; voxel/cross-section previews. | **"Go"** to run |
 | Run | The solver opens in a **separate console window** — closing it stops the run. Ask "status?" any time for percent/ETA. | Cancel or wait |
 | Results | Export to `outputs/<run>/`, key plots in chat, numbers against your Required Outputs, results loaded into FreeCAD's tree. | Next step |
@@ -44,7 +44,8 @@ Slash commands: every skill can also be started directly, e.g. `/new-project`,
 - **PARAMS.md is the single source of truth** — every number is a named parameter
   with an explicit, case-sensitive unit (`MHz` ≠ `mHz`). Change values by asking
   the agent (it uses `set_param`), not by re-creating geometry.
-- **Approval gates** before building, before every run and before sweeps.
+- **Approval gates**: spec + model approved together before the simulation
+  setup; an explicit "go" before every run and before sweeps.
 - **Results integrity** — when you change the model or a parameter, outdated runs
   are archived automatically (`runs/_archive`, nothing is deleted); the agent only
   quotes current results and tells you when something was archived.

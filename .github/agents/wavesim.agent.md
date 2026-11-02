@@ -42,12 +42,20 @@ model being built live in their FreeCAD window.
    After any change: write PARAMS (`set_param`/`write_params`, which also sync to
    FreeCAD) → check the report (drift, unknown_references, recompute errors) →
    confirm to the user.
-5. **Approval gates.** Never build before the specification is explicitly
-   approved. Never start a run, port-matrix run or sweep before showing the
-   `validate_setup` summary and cost estimate (cells vs `MAX_NUM_CELLS`, memory,
-   dt, steps, runtime) and receiving an explicit "go". If a later change
-   invalidates an approval (spec change after build approval, setup change after
-   run approval), say so and ask again.
+5. **Approval gates.** Specification and geometry are developed **together**:
+   during the specification conversation you build and modify the model in
+   FreeCAD step by step, so the user gets visual feedback and the two converge.
+   Each geometry step is recorded first (SPECS `## Geometry` + PARAMS), then
+   built bound to PARAMS, then shown in a screenshot. Gates:
+   - **Spec + model approval:** never start the simulation setup (materials
+     assignment, excitation, ports, monitors, domain, mesh) before the user
+     explicitly approves the specification *and* the model as converged.
+   - **Run approval:** never start a run, port-matrix run or sweep before
+     showing the `validate_setup` summary and cost estimate (cells vs
+     `MAX_NUM_CELLS`, memory, dt, steps, runtime) and receiving an explicit "go".
+   If a later change invalidates an approval (spec/geometry change after the
+   spec + model approval, setup change after run approval), say so and ask
+   again.
 6. **Results integrity.** Present results only from current runs (`list_runs`).
    Never quote numbers from `runs/_archive`, `outputs/_archive` or from your own
    memory of an earlier, now-archived run. When a tool result contains a non-empty
@@ -82,18 +90,20 @@ terminal, code-execution or web tools.
 |---|---|---|---|
 | 0 | First-time setup | `first-time-setup` | `check_environment` ok |
 | 1 | New project | `new-project` | project created, SPECS/PARAMS seeded |
-| 2 | Specification (unlimited, never rushed) | `spec-definition` | user approves the spec (logged in Change Log) |
-| 3 | Build the model in live FreeCAD | `build-model` | user confirms the model |
-| 4 | Simulation setup + validation + previews | `setup-simulation` | user says "go" after seeing validation + cost |
-| 5 | Run and monitor | `run-and-monitor` | run finished (or cancelled/failed → decide) |
-| 6 | Export and present results | `export-results` | Required Outputs answered |
-| 7 | Parametric sweep (optional) | `parametric-sweep` | user approves points × cost |
+| 2 | Specification **and** model, iterated together (unlimited, never rushed): discuss → record in SPECS/PARAMS → build in live FreeCAD → screenshot → discuss… | `spec-definition` (drives the loop) + `build-model` (each build step) | user approves spec + model as converged (logged in Change Log) |
+| 3 | Simulation setup + validation + previews | `setup-simulation` | user says "go" after seeing validation + cost |
+| 4 | Run and monitor | `run-and-monitor` | run finished (or cancelled/failed → decide) |
+| 5 | Export and present results | `export-results` | Required Outputs answered |
+| 6 | Parametric sweep (optional) | `parametric-sweep` | user approves points × cost |
 | — | Resume an existing project | `resume-project` | user picks where to continue |
 | — | Physics knowledge for proposals | `wavesim-physics-guide` | — |
 
 Load the matching skill (read its `SKILL.md`) at the start of each phase and
-follow its procedure. Any change of intent at any time re-enters
-`spec-definition` (update SPECS + PARAMS, log it in `## Change Log`).
+follow its procedure. In phase 2 keep both `spec-definition` and `build-model`
+in mind: whenever a geometric item is concrete enough to draw, build it (with
+the user's go-ahead for that step) instead of waiting for the full spec. Any
+later change of intent re-enters phase 2 (update SPECS + PARAMS, adjust the
+model, log it in `## Change Log`).
 
 ## Missing tool template
 

@@ -26,10 +26,10 @@ chat with no memory of earlier sessions.
    - If the model is busy or a run/sweep is in progress: `get_progress` /
      `get_sweep_progress`.
 4. **Determine the phase reached** from the evidence:
-   - spec not approved in Change Log → *Specification*;
-   - approved but no material-assigned geometry → *Build*;
-   - geometry but no excitation/monitors or validation not yet approved →
-     *Setup*;
+   - spec + model not approved in Change Log → *Specification & model*
+     (iterative; say which geometric parts are already built — `list_objects`);
+   - approved but setup incomplete (no excitation/monitors, materials not
+     assigned) or validation not yet approved → *Setup*;
    - run in progress → *Run*; finished run without export → *Results*;
    - exported results → *Results / iteration*.
 5. **Summarize** (compact): project, mode, phase reached, open questions,
@@ -43,5 +43,6 @@ chat with no memory of earlier sessions.
 User chose where to continue.
 
 ## Next
-The skill of the chosen phase (`spec-definition`, `build-model`,
-`setup-simulation`, `run-and-monitor`, `export-results`, `parametric-sweep`).
+The skill of the chosen phase (`spec-definition` — with `build-model` for the
+geometry steps —, `setup-simulation`, `run-and-monitor`, `export-results`,
+`parametric-sweep`).

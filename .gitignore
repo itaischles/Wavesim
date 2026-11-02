@@ -16,6 +16,3 @@ config.json
 # Test outputs
 .test-output/
 tests/_tmp/
-
-# Local prompts (never committed)
-prompts/

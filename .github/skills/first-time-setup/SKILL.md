@@ -1,6 +1,6 @@
 ---
 name: first-time-setup
-description: 'Guided, step-by-step first-time configuration of the Wavesim agent (FreeCAD path, Wavesim workbench agent-bridge branch, Agent bridge, Wavesim repository, Wavesim Python interpreter, projects root, solver backend, optional ngspice/ffmpeg). Use when the user asks to set up or reconfigure Wavesim, when get_config shows empty or invalid values, or when check_environment reports failing required items.'
+description: 'Guided, step-by-step first-time configuration of the Wavesim agent (FreeCAD path, Wavesim workbench with the Agent bridge, Agent bridge on/off, Wavesim repository, Wavesim Python interpreter, projects root, solver backend, optional ngspice/ffmpeg). Use when the user asks to set up or reconfigure Wavesim, when get_config shows empty or invalid values, or when check_environment reports failing required items.'
 ---
 
 # First-time setup
@@ -38,12 +38,15 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
    the installation and the version. → `set_config("freecad_bin", ...)`.
 3. **Wavesim workbench** (`workbench_path`): normally
    `%APPDATA%\FreeCAD\v1-1\Mod\wavesim-workbench`. Why: runs are started and
-   exported with the workbench's `runner.py` / `exporter.py`. Tell the user it
-   must be on the **`agent-bridge`** branch; `check_environment` reports the
-   workbench version — confirm with the user it is that branch.
+   exported with the workbench's `runner.py` / `exporter.py`. It must be a
+   current `master` of Wavesim-FreeCAD-Workbench (it contains the scripting API
+   and the Agent bridge; older checkouts lack `bridge.py` / `exporter.py`, which
+   `check_environment` reports). If it is outdated, ask the user to update it
+   (git pull in that folder) — you do not run it.
 4. **Agent bridge in FreeCAD.** Why: every model tool talks to the live FreeCAD
    window through it. Ask the user to start FreeCAD, switch to the Wavesim
-   workbench and press *Agent Bridge On/Off* (status bar shows
+   workbench and press *Agent Bridge On/Off* (the chain-link icon next to
+   *Settings*; the status bar then shows
    *Agent bridge: ON (127.0.0.1:9875)*). Recommend ticking *Wavesim → Settings →
    Start the Agent bridge when FreeCAD starts*.
    - Token: leave `rpc_token` empty — it is read automatically from FreeCAD's

@@ -1,17 +1,32 @@
 ---
 name: spec-definition
-description: 'Open-ended, unlimited specification conversation for a Wavesim simulation: geometry, materials, sources and waveforms, ports, monitors and probes, boundaries and domain, mesh and accuracy, run control, required outputs. Keeps SPECS.md and PARAMS.md continuously up to date after every decision, checks feasibility against the available tools, and ends only with explicit user approval. Use after a new project is created, whenever requirements change, or when the user wants to discuss or modify what is simulated.'
+description: 'Open-ended, unlimited specification-and-modelling conversation for a Wavesim simulation, iterated together with building the CAD model in live FreeCAD: geometry, materials, sources and waveforms, ports, monitors and probes, boundaries and domain, mesh and accuracy, run control, required outputs. Keeps SPECS.md and PARAMS.md continuously up to date after every decision, builds/modifies geometry step by step with screenshots for visual feedback, checks feasibility against the available tools, and ends only with explicit user approval of spec + model. Use after a new project is created, whenever requirements or geometry change, or when the user wants to discuss or modify what is simulated.'
 ---
 
-# Specification
+# Specification and model (iterative)
 
 ## When to use
 - Right after `new-project`.
 - Any time the user changes intent (new geometry, different band, extra output…),
-  also after build or runs — changes are logged in `## Change Log`.
+  also after setup or runs — changes are logged in `## Change Log`.
+
+## How this phase works
+Specification and geometry converge **together**. A complicated model cannot be
+agreed on in text alone, so the loop is:
+
+> discuss → record in SPECS + PARAMS → build / modify in FreeCAD (bound to
+> PARAMS) → screenshot → user reacts → discuss …
+
+Build a geometric item as soon as it is concrete enough to draw (shape and
+dimensions known or proposed) and the user agrees to see it — do not wait for
+the whole specification. Each build step follows the `build-model` skill
+(read it the first time you build). Non-geometric items (materials, excitation,
+ports, monitors, domain, mesh, run control, outputs) are only *specified* here;
+they are applied to the model later in `setup-simulation`.
 
 ## Principles
-- **No limit** on depth, duration or number of questions. Never rush to build.
+- **No limit** on depth, duration or number of questions or build iterations.
+  Never rush.
 - Ask **grouped, focused** questions (2–5 at a time, one topic area per batch).
   Accept free-form answers.
 - Offer proposals for physics defaults, marked **Proposal:** with a one-line
@@ -30,11 +45,16 @@ description: 'Open-ended, unlimited specification conversation for a Wavesim sim
   the tools in [capabilities](./references/capabilities.md). If not, report it
   now with the *Missing tool* template (see the agent definition) and record it
   in Open Questions — do not wait until build time.
+- **Record before you build.** Every dimension goes into PARAMS (and its intent
+  into SPECS `## Geometry`) *before* the geometry tool call that uses it, so the
+  model is always bound to PARAMS. Changing a built dimension = `set_param`
+  (the model follows), never re-creating the object with a new number.
 
 ## Checklist (mirror of the SPECS sections)
 
-Track each item as **resolved**, **proposed (awaiting user)** or **open**. Show
-the checklist compactly when it changes.
+Track each item as **resolved**, **proposed (awaiting user)** or **open**; for
+Geometry also **built** / **not built yet**. Show the checklist compactly when
+it changes.
 
 | Item | SPECS section | Typical PARAMS |
 |---|---|---|
@@ -55,36 +75,52 @@ specify conductor potentials or floating charges (`## Sources & Waveforms` →
 to extract the capacitance matrix, and field-along-curve monitors.
 
 ## Procedure
-1. `read_specs`, `read_params` (they may have been edited since).
-2. Pick the next open checklist area (natural order: geometry → materials →
-   excitation/ports → monitors → domain/boundaries → mesh → run control →
-   outputs) and ask one question batch. Include proposals where helpful.
+1. `read_specs`, `read_params`, `list_objects` (they may have changed since).
+2. Pick the next open checklist area (natural order: goal → geometry, part by
+   part → materials → excitation/ports → monitors → domain/boundaries → mesh →
+   run control → outputs) and ask one question batch. Include proposals where
+   helpful.
 3. On each answer: update SPECS + PARAMS (see Principles), confirm briefly
    ("Updated SPECS §Geometry and PARAMS `INNER_D = 3 [mm]`.").
-4. Repeat until every item is resolved. Never cap the number of rounds.
-5. **Cost sanity check** before asking for approval: estimate the cell count from
-   the domain size and the proposed cell size (domain / cell size per axis) and
-   compare with `MAX_NUM_CELLS`; mention the order of magnitude of steps
-   (simulated time / dt). Label it a rough estimate — the real one comes from
-   `validate_setup` after setup.
-6. **Exit statement.** When everything is resolved, say explicitly:
-   **"I think the specification is complete and the simulation can be built and
-   run."** Then give a compact summary: geometry, materials, excitation, ports,
-   monitors, domain/mesh, run length, outputs, rough cost — and ask for approval.
-7. On approval: append to `## Change Log`:
-   `- <date>: specification approved by the user (rev N)` via `write_specs`.
+4. **Build step** (geometry only) — when a part is concrete enough: say in one
+   line what you will build ("Next I'll draw the inner conductor and the shield
+   from `INNER_D`, `OUTER_RI`, `LENGTH` — OK?"), then on the user's OK follow
+   `build-model` for that part: create/modify with `"=PARAM"` dimensions,
+   `check_geometry`, `screenshot` (and `cross_section` for inner structure),
+   show it. Ask what to change. Fixes go back through step 3 (PARAMS/SPECS
+   first), then the model follows.
+5. Repeat 2–4 until every checklist item is resolved and every geometric part is
+   built. Never cap the number of rounds.
+6. **Cost sanity check** before asking for approval: estimate the cell count from
+   the model's bounding box (`measure` / `list_objects`) plus padding and the
+   proposed cell size (per axis) and compare with `MAX_NUM_CELLS`; mention the
+   order of magnitude of steps (simulated time / dt). Label it a rough estimate —
+   the real one comes from `validate_setup` after setup.
+7. **Final model check** (from `build-model`): `check_geometry` (valid, no
+   unintended overlaps), `measure` key bodies against PARAMS, `list_bindings`,
+   iso + orthogonal screenshots, `save_project`.
+8. **Exit statement.** When everything is resolved, say explicitly:
+   **"I think the specification and the model are complete and the simulation
+   can be set up and run."** Then give a compact summary: geometry (with the
+   final screenshot), materials, excitation, ports, monitors, domain/mesh, run
+   length, outputs, rough cost — and ask for approval of spec + model.
+9. On approval: append to `## Change Log`:
+   `- <date>: specification and model approved by the user (rev N)` via
+   `write_specs`.
 
 ## Later changes (re-entry)
-- Update the affected sections and parameters, append a Change Log line
-  (`- <date>: <what changed and why>`).
-- If the change affects something already built or set up, say which phase must
-  be revisited (rebuild objects / re-run setup / new run) and that current runs
-  will be archived automatically when the model changes. Ask for approval again
-  if the change invalidates the earlier approval.
+- Update the affected sections and parameters, adjust the model (parameter
+  change → `set_param`; new/removed part → `build-model`), append a Change Log
+  line (`- <date>: <what changed and why>`).
+- If the change affects something already set up or run, say which phase must
+  be revisited (re-check setup / new run) and that current runs are archived
+  automatically when the model changes. Ask for approval again when the change
+  invalidates the earlier spec + model approval.
 
 ## Exit condition
-The user explicitly approved the specification and the approval is logged.
+The user explicitly approved specification and model together, and the
+approval is logged.
 
 ## Next
-`build-model` (or `setup-simulation` if only setup changed, or `run-and-monitor`
-if only a parameter changed and the setup is already validated).
+`setup-simulation` (or `run-and-monitor` if only a parameter changed and the
+setup is already validated).

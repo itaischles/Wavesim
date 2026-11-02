@@ -1,7 +1,7 @@
 # What the Wavesim tools can and cannot build
 
 Feasibility reference for the specification phase. Source: `docs/TOOLS.md`
-(87 tools) and `docs/NOTES_FOR_SESSION_B.md`. "No tool" means the agent has no
+(87 tools) and `docs/MISSING_TOOLS.md`. "No tool" means the agent has no
 tool for it — not necessarily that Wavesim cannot do it. Report anything in the
 "No tool" lists with the *Missing tool* template.
 

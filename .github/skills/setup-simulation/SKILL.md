@@ -6,7 +6,9 @@ description: 'Set up a Wavesim simulation on a built FreeCAD model: solver mode,
 # Simulation setup
 
 ## When to use
-After `build-model` (model confirmed), or when setup items change.
+After `spec-definition` ends with the user's approval of spec + model (Change
+Log), or when setup items change. If the approval is missing, go back to
+`spec-definition` — do not set up an unapproved model.
 
 ## Rules
 - Values as `"=PARAM"` wherever the tool accepts an expression (lengths,

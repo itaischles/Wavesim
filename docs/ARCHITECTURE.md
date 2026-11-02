@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-VS Code chat (custom "Wavesim" agent — session B)
+VS Code chat (custom "Wavesim" agent, .github/agents + .github/skills)
       │ MCP (stdio)                         .vscode/mcp.json
       ▼
 wavesim_agent_mcp  (this repo, Python 3.12 venv)
@@ -14,7 +14,7 @@ wavesim_agent_mcp  (this repo, Python 3.12 venv)
       │ token, JSON envelope                 ▼
       ▼                                  console_wrapper.py ──► runner.py <run dir>
 FreeCAD 1.1 GUI (visible to the user)    (new console window, Job Object:
-  Wavesim workbench, branch agent-bridge  closing the window kills the solver;
+  Wavesim workbench (master)              closing the window kills the solver;
   wavesim_gui/bridge.py  Agent bridge      output teed to run.log)
   wavesim_gui/api*.py    scripting API   exporter.py <run dir> <out dir>
                                          (CSV/PNG/GIF/Touchstone, summary.md)
@@ -22,7 +22,7 @@ FreeCAD 1.1 GUI (visible to the user)    (new console window, Job Object:
 
 ## Components
 
-**FreeCAD side (workbench repo, branch `agent-bridge`)**
+**FreeCAD side ([workbench repo](https://github.com/itaischles/Wavesim-FreeCAD-Workbench), `master`; developed on branch `agent-bridge`)**
 
 * `wavesim_gui/api*.py` — the GUI-free scripting API: simulation, materials,
   domain/mesh, geometry (Part), sources/ports, monitors, params/bindings,

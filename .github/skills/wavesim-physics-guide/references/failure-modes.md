@@ -34,7 +34,7 @@ fixes to the user; do not apply silently.
 | 26 | Port matrix refused | < 2 eligible ports, SPICE port present, ES mode, no waveform | Fix setup | `configure_port_matrix` | Manual §5.4, p. 20; TOOLS |
 | 27 | Beam diffracts from face edge | Beam wider than the face interior | Widen the domain rather than the waist | `add_gaussian_beam(waist=)`, `set_domain(spacing=)` | Manual App. A.1, p. 54 |
 | 28 | Magnetic material not seen in port Z₀ | Mode solver assumes μ_r = 1 | Known limitation; full-wave run uses μ_r | — | Manual §7.2, p. 29; §8.3.1, p. 34 |
-| 29 | Run refused on GPU / CUDA | CUDA unsupported (v0.1) and removed from Wavesim | Use numba | `set_config(key="backend", value="numba")` | Manual §11.3, p. 52; NOTES §Known gaps |
+| 29 | Run refused on GPU / CUDA | CUDA unsupported (v0.1) and removed from Wavesim | Use numba | `set_config(key="backend", value="numba")` | Manual §11.3, p. 52; TOOLS set_config |
 | 30 | First run pauses at "Loading solver" | Numba JIT compile, once per session | Wait | — | Manual §2.4, p. 4; §8.6, p. 38 |
 | 31 | Solver import error | Missing numpy/scipy/numba or wrong repo path | Fix environment | `check_environment`, `set_config` | Manual §2.4, p. 4; SETUP §6 |
 | 32 | Snapshot shows one colour | A few hot cells dominate the scale | Lower Clip / log scale in the viewer (GUI) | `load_results` | Manual Table 10.1, p. 49 |

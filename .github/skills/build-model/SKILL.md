@@ -1,16 +1,19 @@
 ---
 name: build-model
-description: 'Build the approved Wavesim model geometry in the live FreeCAD window with PARAMS-bound dimensions: plan the build order, create primitives, extruded polygons, booleans, arrays, mirrors, fillets/chamfers, STEP imports; check validity and overlaps, measure against PARAMS, show screenshots, get user confirmation. Use after the specification is approved, or when geometry must be changed or rebuilt.'
+description: 'Build or modify Wavesim model geometry in the live FreeCAD window, step by step during the specification conversation, with PARAMS-bound dimensions: create primitives, extruded polygons, booleans, arrays, mirrors, fillets/chamfers, STEP imports; check validity and overlaps, measure against PARAMS, show screenshots for visual feedback. Use whenever a geometric part has been specified (or proposed) and should be drawn, changed or rebuilt, and for the final model check before approval.'
 ---
 
-# Build the model
+# Build the model (step by step)
 
 ## When to use
-- The specification is approved (Change Log says so).
-- A spec change requires new or modified geometry.
+- Inside the specification loop (`spec-definition`): a geometric part is
+  concrete enough to draw and the user agreed to see it.
+- A dimension or part changes (also after setup or runs).
+- The final model check before the spec + model approval.
 
-Precondition: `read_specs` shows the approval in `## Change Log`. If not, go
-back to `spec-definition` — never build an unapproved spec.
+Building does **not** wait for a fully approved specification — the model and
+the spec converge together. What it does need: the part's intent written in
+SPECS `## Geometry` and its dimensions in PARAMS **before** the tool call.
 
 ## Rules
 - Every dimension/position is a `"=PARAM"` expression from PARAMS.md. If a
@@ -34,12 +37,12 @@ back to `spec-definition` — never build an unapproved spec.
 - Something not buildable with the tools → *Missing tool* report (see the agent
   definition), continue with the rest.
 
-## Procedure
-1. `read_specs`, `read_params`, `list_objects` (what exists already).
-2. **Plan** — show a short numbered build plan: each object, tool, key PARAMS,
-   and the boolean/array steps. Mention any non-bindable values. Proceed unless
-   the user objects (the spec is already approved).
-3. **Build** in plan order with the geometry tools:
+## Procedure (one build step = one part or a small group of parts)
+1. `read_params`, `list_objects` (what exists already).
+2. **Plan the step** — one or two lines: objects, tools, key PARAMS, booleans.
+   Mention any non-bindable values. For a large model, show the overall build
+   order once at the start of the loop; then build part by part.
+3. **Build** with the geometry tools:
    `create_box`, `create_cylinder`, `create_sphere`, `create_cone`,
    `create_torus`, `create_wedge`, `create_extruded_polygon`, `boolean`
    (`fuse`/`cut`/`common`), `mirror`, `linear_array`, `polar_array`, `fillet`,
@@ -47,27 +50,29 @@ back to `spec-definition` — never build an unapproved spec.
    `imports/x.step` — ask the user to copy it there), `rename_object`.
    For a property that a create tool cannot bind directly (e.g. an imported
    part's `Placement.Base.z`), use `bind_param(object, property, "=EXPR")`.
-   After each logical group (e.g. "conductors done"), `screenshot("iso")` and show
-   it. Remind the user once that they can watch FreeCAD live and use Ctrl+Z.
-4. **Check**:
-   - `check_geometry` → every object valid; `overlaps` empty (or intended — e.g.
-     a conductor inside a dielectric must be cut out of it, otherwise the
-     material is ambiguous). Fix overlaps with `boolean(op="cut")`.
-   - `measure` key bodies; compare bbox/volume with the PARAMS values (state the
-     expected value and the measured one, both with units).
-   - `list_bindings` → confirm the dimensions are bound to the intended names.
-5. **Screenshots**: `screenshot("iso")` plus the most informative orthogonal
-   views (`front`, `top`, `right`…); for internal structure use
-   `cross_section(plane=..., offset="=...")`, screenshot, then
-   `cross_section(on=false)`. Use `set_visibility` to hide covering objects if
-   needed (view only).
-6. `save_project`.
-7. Ask the user to **confirm the model** (they can also inspect it in FreeCAD).
-   On requested changes: update SPECS/PARAMS (log in Change Log) and repeat the
-   affected steps.
+   Remind the user once that they can watch FreeCAD live and use Ctrl+Z.
+4. **Check the step**: `check_geometry` → every object valid; `overlaps` empty
+   or intended (a conductor inside a dielectric must be cut out of it,
+   otherwise the material is ambiguous — fix with `boolean(op="cut")`).
+5. **Show it**: `screenshot` (`iso`, plus the most informative orthogonal view
+   for this part); for internal structure `cross_section(plane=...,
+   offset="=...")`, screenshot, then `cross_section(on=false)`. Use
+   `set_visibility` to hide covering objects if needed (view only). Ask what to
+   change; changes go back to SPECS/PARAMS first (`spec-definition`), then the
+   model follows (`set_param` for a dimension; delete + re-create for a
+   different shape).
+
+## Final model check (before the spec + model approval)
+- `check_geometry` on the whole model.
+- `measure` key bodies; compare bbox/volume with the PARAMS values (state
+  expected and measured, both with units).
+- `list_bindings` → dimensions are bound to the intended names.
+- `screenshot("iso")` plus orthogonal views (`front`, `top`, `right`…).
+- `save_project`.
 
 ## Exit condition
-User confirms the geometry; `check_geometry` ok; model saved.
+Per step: the part is built, valid and shown. Overall: the final model check
+passes and the user approves spec + model (recorded by `spec-definition`).
 
 ## Next
-`setup-simulation`.
+Back to `spec-definition` (next item); after the approval, `setup-simulation`.

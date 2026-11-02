@@ -1,7 +1,7 @@
 # Ports and port matrix — detailed rules
 
 Citations as in [SKILL.md](../SKILL.md): Manual = workbench manual v0.1
-(printed page numbers), README = Wavesim README, TOOLS/NOTES = harness docs.
+(printed page numbers), README = Wavesim README, TOOLS/MISSING_TOOLS = docs of this repository.
 Present every choice to the user as a proposal.
 
 ## Choosing a port type
@@ -48,7 +48,7 @@ Present every choice to the user as a proposal.
   with almost no drive energy, not missing data (Manual §10.3, p. 46).
 - Mode solve ignores μ_r (Manual §8.3.1, p. 34). **Compute Mode** (fast 2-D Z₀
   check, the quickest way to choose a mesh — Manual §8.3.1, p. 33) **has no
-  MCP tool** (NOTES §Known gaps); use a short run's port Z(f) or `voxel_preview`
+  MCP tool** (MISSING_TOOLS #2); use a short run's port Z(f) or `voxel_preview`
   instead.
 - Conformal PEC removes the spurious higher-order mode a staircased conductor
   launches at a modal port (Manual §7.4, p. 30).
@@ -91,7 +91,7 @@ Present every choice to the user as a proposal.
 - A document with any SPICE port cannot run a port matrix (Manual App. A.3,
   p. 56; TOOLS configure_port_matrix).
 - Experimental: check against a known case before relying on results (Manual
-  App. A, p. 54). Untested in the harness (NOTES §Known gaps).
+  App. A, p. 54). Untested in the harness (MISSING_TOOLS, known limitations).
 
 ## Gaussian beams (experimental)
 
@@ -132,7 +132,6 @@ Present every choice to the user as a proposal.
   p. 56).
 - **S-parameters**: the workbench reports none (Manual App. A.3, p. 56); the
   harness derives S from Z on `export_results`, writing Touchstone `.sNp`, with
-  `z0` default 50 Ω (TOOLS export_results, run_port_matrix; NOTES
-  §Behaviour/Ports). The derivation formula is **not covered by the reviewed
+  `z0` default 50 Ω (TOOLS export_results, run_port_matrix). The derivation formula is **not covered by the reviewed
   sources**. Propose a reference impedance to the user explicitly (system Z0
   or the mode Z₀ that a modal port uses as its own Z_ref, Manual §8.3.3, p. 35).
