@@ -1,0 +1,66 @@
+{
+  "ok": true,
+  "mode": "electrostatic",
+  "steps": 0,
+  "dt": 1.9065748695310057e-12,
+  "sim_time_s": 0.0,
+  "wall_time_s": 0.008125300000756397,
+  "Nx": 16,
+  "Ny": 16,
+  "Nz": 16,
+  "subpixel": false,
+  "conformal_pec": false,
+  "electrostatic": {
+    "potentials": {
+      "plate_a": 1.0,
+      "plate_b": 0.0
+    },
+    "floating": {},
+    "floating_potentials": {},
+    "charges": {
+      "plate_a": 6.805469156654485e-13,
+      "plate_b": -2.563586609502481e-13
+    },
+    "energy": 3.4027345783272417e-13,
+    "method": "cg",
+    "iterations": 59,
+    "unknowns": 2450,
+    "grounded_bodies": 0,
+    "boundary": {
+      "xmin": 0.0,
+      "xmax": 0.0,
+      "ymin": 0.0,
+      "ymax": 0.0,
+      "zmin": 0.0,
+      "zmax": 0.0
+    },
+    "capacitance": {
+      "names": [
+        "plate_a",
+        "plate_b"
+      ],
+      "maxwell": [
+        [
+          6.805469156654485e-13,
+          -2.56358660963018e-13
+        ],
+        [
+          -2.563586609502481e-13,
+          6.965360069282682e-13
+        ]
+      ],
+      "mutual": [
+        [
+          4.2418825470243053e-13,
+          2.56358660963018e-13
+        ],
+        [
+          2.563586609502481e-13,
+          4.401773459780201e-13
+        ]
+      ]
+    }
+  },
+  "pec_cells": 144,
+  "dielectric_cells": 0
+}

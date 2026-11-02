@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "dt": 1.9065748695310057e-12,
+  "steps": 300,
+  "wall_time_s": 0.5950869000007515,
+  "Nx": 16,
+  "Ny": 16,
+  "Nz": 16,
+  "backend": "numba",
+  "sim_time_s": 5.719724608593017e-10,
+  "pml_faces": [
+    "x0",
+    "x1",
+    "y0",
+    "y1",
+    "z0",
+    "z1"
+  ],
+  "pec_faces": [],
+  "subpixel": false,
+  "conformal_pec": false,
+  "lossy": false,
+  "energy_interior_final": 7.166876943637879e-20,
+  "energy_interior_max": 7.172935413556424e-20
+}
