@@ -791,7 +791,8 @@ def load_results(run_id: Annotated[str, Field(description="Finished run id.")]) 
     state = orchestrate.runs.read_state(run_dir)
     if state.get("kind") == "matrix":
         ports = (state.get("plan") or {}).get("ports")
-        names = [p.get("label") if isinstance(p, dict) else p for p in ports or []]
+        names = [p.get("name") or p.get("label") if isinstance(p, dict) else p
+                 for p in ports or []]
         return ctx.call("load_port_matrix_results", root_dir=str(run_dir),
                         ports=names or None)
     return ctx.call("load_results", workdir=str(run_dir))
