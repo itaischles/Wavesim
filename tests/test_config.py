@@ -6,8 +6,11 @@ import pytest
 
 from wavesim_agent_mcp import config as C
 
-REAL_PY = Path(r"C:\Program Files\Python314\python.exe")
-REAL_WAVESIM = Path(r"C:\Users\ITAISC\Desktop\Wavesim")
+# A real Wavesim Python + repository for the end-to-end set_config check;
+# set WAVESIM_TEST_PYTHON / WAVESIM_TEST_REPO to run it on another machine.
+REAL_PY = Path(os.environ.get("WAVESIM_TEST_PYTHON", r"C:\Program Files\Python314\python.exe"))
+REAL_WAVESIM = Path(os.environ.get("WAVESIM_TEST_REPO",
+                                   str(Path.home() / "Desktop" / "Wavesim")))
 
 
 def test_config_path_env(isolated_home):
