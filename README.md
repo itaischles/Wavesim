@@ -78,6 +78,20 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
 7. In chat, ask the agent to run `check_environment`; every required item should
    pass.
 
+## Using the agent
+
+The repository ships a custom Copilot agent, **Wavesim**
+([.github/agents/wavesim.agent.md](.github/agents/wavesim.agent.md)), with skills
+for every phase in [.github/skills/](.github/skills/) (first-time setup, new
+project, specification, build, setup, run, results, sweeps, resume, and a cited
+physics guide). Pick **Wavesim** in the Chat view's agent picker with FreeCAD
+open and the Agent bridge on. The agent can only use the `wavesim` MCP tools
+(plus read-only access to load its skills).
+
+See [docs/USING_THE_AGENT.md](docs/USING_THE_AGENT.md) for the user guide,
+[docs/AGENT_TEST_LOG.md](docs/AGENT_TEST_LOG.md) for the test scenarios and
+[docs/MISSING_TOOLS.md](docs/MISSING_TOOLS.md) for known tool gaps.
+
 ## Tests
 
 ```powershell
@@ -114,3 +128,5 @@ cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim-workbench
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, threads, security.
 * [docs/NOTES_FOR_SESSION_B.md](docs/NOTES_FOR_SESSION_B.md) — what the agent
   builder must know.
+* [docs/USING_THE_AGENT.md](docs/USING_THE_AGENT.md) — user guide for the Wavesim
+  agent.
