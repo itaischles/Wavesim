@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "wavesim": {
+      "type": "stdio",
+      "command": ".venv/Scripts/python.exe",
+      "args": ["-m", "wavesim_agent_mcp.server"]
+    }
+  }
+}

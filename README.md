@@ -1,6 +1,6 @@
 # Wavesim AI Agent
 
-An AI agent for VS Code (GitHub Copilot agent mode) that drives an
+An AI agent for VS Code (GitHub Copilot agent mode, or Claude Code) that drives an
 electromagnetic simulation workflow — specification ↔ CAD → setup → run →
 results — in the user's **live FreeCAD window** with the Wavesim
 FDTD/electrostatic solver and its FreeCAD workbench. It consists of the custom
@@ -84,6 +84,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
    stdio). Start it from the MCP view or the chat tools picker. To use it from
    another workspace, add the same entry to that workspace's `.vscode/mcp.json`
    (with absolute paths) or to your user MCP configuration.
+   **Claude Code:** [.mcp.json](.mcp.json) registers the same server; Claude
+   Code asks once to approve it when you open this folder (`/mcp` shows its
+   status). Claude Code starts it from this folder, so the relative venv path
+   works only with this folder open as the workspace.
 7. In chat, ask the agent to run `check_environment`; every required item should
    pass.
 
@@ -96,6 +100,13 @@ project, specification iterated with the live model build, setup, run, results,
 sweeps, resume, and a cited physics guide). Pick **Wavesim** in the Chat view's
 agent picker with FreeCAD open and the Agent bridge on. The agent can only use
 the `wavesim` MCP tools (plus read-only access to load its skills).
+
+**Claude Code:** open this folder, start a new Claude Code chat and type
+`/wavesim` (optionally followed by your request, e.g. `/wavesim resume coax`).
+The [wavesim skill](.claude/skills/wavesim/SKILL.md) loads the same agent file
+and skills from `.github/` and maps the Copilot specifics to Claude Code. Claude
+Code itself has file-edit and terminal tools; the agent's rules forbid using
+them, but unlike Copilot this is not enforced by a tool list.
 
 See [docs/USING_THE_AGENT.md](docs/USING_THE_AGENT.md) for the user guide,
 [docs/AGENT_TEST_LOG.md](docs/AGENT_TEST_LOG.md) for the test scenarios and

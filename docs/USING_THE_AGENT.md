@@ -19,6 +19,12 @@ than your project's `SPECS.md` / `PARAMS.md` and its own configuration.
    Tip: *Wavesim → Settings → Start the Agent bridge when FreeCAD starts*.
 4. In the Chat view, pick the agent **Wavesim** from the agent picker.
 
+**With Claude Code instead of Copilot:** in step 2 the server is registered by
+[.mcp.json](../.mcp.json) — approve `wavesim` when Claude Code asks (check with
+`/mcp`). In step 4, start a new Claude Code chat in this folder and type
+`/wavesim`, optionally followed by your request. The phase skills below are not
+separate slash commands in Claude Code; just tell the agent what you want.
+
 ## What a session looks like
 
 The agent always starts by checking the configuration and environment. Then:
