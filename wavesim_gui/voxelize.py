@@ -229,8 +229,23 @@ def combined_bbox_mm(sim, materials):
     bbox = _expand_bbox_points(bbox, path_monitor_points_mm(sim))
     bbox = _expand_bbox_points(bbox, spice_line_port_points_mm(sim))
     bbox = _expand_bbox_points(bbox, lumped_port_points_mm(sim))
+    bbox = _expand_bbox_points(bbox, current_loop_points_mm(sim))
     bbox = _expand_bbox_axis(bbox, snapshot_axis_offsets(sim))
     return bbox
+
+
+def current_loop_points_mm(sim):
+    """World-mm bbox corners of every Set Current loop's curve under *sim*.
+
+    In every mode, not only magnetostatic: a loop is geometry the user placed,
+    and a domain that resized itself when the solver mode changed would move
+    every cell under a stored full-wave or electrostatic setup.
+    """
+    if sim is None:
+        return []
+    from wavesim_gui import current_loop as loop_mod
+
+    return loop_mod.loop_points_mm(sim)
 
 
 def _grid_extent(bbox, cell_mm, spacing_lo_mm, spacing_hi_mm, pad_lo, pad_hi):
@@ -2575,10 +2590,18 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
     loop integral of the static H, a check against the current it encloses.
     """
     from wavesim_gui import domain as domain_mod
+    from wavesim_gui import current_loop as loop_mod
+    from wavesim_gui import monitors as monitors_mod
     from wavesim_gui.commands import MODE_MAGNETOSTATIC, extract_inductance
 
     boundary = domain_mod.magnetostatic_boundary(dom)
-    loops = []
+    origin_m = vox["origin_m"]
+    # The same chordal tolerance the Current Probe paths are discretised to
+    # (a quarter of the smallest cell), so a probe drawn on a loop's own
+    # sketch walks the same polygon the source current does.
+    deflection = monitors_mod._path_deflection_mm(sim)
+    loops = [s for s in (loop_mod.loop_spec(o, origin_m, deflection)
+                         for o in loop_mod.find_current_loops(sim)) if s]
     ports = []
     # Unlike capacitance, one source is already a matrix worth having: a lone
     # port's 1x1 entry *is* its inductance. Only a model with no source at all

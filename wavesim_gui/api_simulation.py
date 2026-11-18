@@ -24,16 +24,19 @@ _MODE_ALIASES = {
     "fdtd": "fdtd", "full wave": "fdtd", "full-wave": "fdtd",
     "electrostatic": "electrostatic", "es": "electrostatic",
     "electrostatics": "electrostatic",
+    "magnetostatic": "magnetostatic", "ms": "magnetostatic",
+    "magnetostatics": "magnetostatic",
 }
+_MODE_INDEX = {"fdtd": 0, "electrostatic": 1, "magnetostatic": 2}
 
 
 def _mode_label(mode):
     from wavesim_gui import commands
     token = _MODE_ALIASES.get(str(mode).strip().lower())
     if token is None:
-        raise ApiError("Invalid solver mode {!r}; use 'fdtd' or "
-                       "'electrostatic'.".format(mode))
-    return commands.MODE_LABELS[0 if token == "fdtd" else 1]
+        raise ApiError("Invalid solver mode {!r}; use 'fdtd', "
+                       "'electrostatic' or 'magnetostatic'.".format(mode))
+    return commands.MODE_LABELS[_MODE_INDEX[token]]
 
 
 # --------------------------------------------------------------------------- #
@@ -50,7 +53,8 @@ def new_simulation(doc=None, label="Simulation", mode="fdtd"):
 
     :param doc: document (None = active; a new document is NOT created here).
     :param label: label of the container.
-    :param mode: ``'fdtd'`` (full wave, default) or ``'electrostatic'``.
+    :param mode: ``'fdtd'`` (full wave, default), ``'electrostatic'`` or
+        ``'magnetostatic'``.
     """
     from wavesim_gui import commands
     from wavesim_gui import domain as domain_mod
@@ -96,19 +100,22 @@ _UNSET_ALIASES = {"grounded": 0, "ground": 0, "0v": 0,
 
 @api_function("simulation")
 def set_solver_mode(sim=None, mode="fdtd", extract_capacitance=None,
-                    unset_conductors=None):
-    """Switch between full-wave FDTD and electrostatics.
+                    unset_conductors=None, extract_inductance=None):
+    """Switch between full-wave FDTD, electrostatics and magnetostatics.
 
     Switching re-derives the Domain cell size from the new driver (max
-    frequency in FDTD, thinnest assigned feature in electrostatics), exactly
-    like the Simulation panel.
+    frequency in FDTD, thinnest assigned feature in either static mode),
+    exactly like the Simulation panel.
 
-    :param mode: ``'fdtd'`` or ``'electrostatic'``.
+    :param mode: ``'fdtd'``, ``'electrostatic'`` or ``'magnetostatic'``.
     :param extract_capacitance: electrostatic only -- also extract the
         capacitance matrix (one extra solve per conductor). Default unchanged.
     :param unset_conductors: electrostatic only -- what a PEC body with no
         potential set (and touching none that has one) does: ``'grounded'``
         (0 V) or ``'floating'`` (0 C).
+    :param extract_inductance: magnetostatic only -- also extract the
+        inductance matrix (one extra solve per source when there are two or
+        more). Default unchanged.
     """
     from wavesim_gui import commands
 
@@ -125,7 +132,9 @@ def set_solver_mode(sim=None, mode="fdtd", extract_capacitance=None,
         commands.apply_simulation_settings(
             sim, solver_mode_label=label,
             extract_cap=None if extract_capacitance is None
-            else bool(extract_capacitance))
+            else bool(extract_capacitance),
+            extract_ind=None if extract_inductance is None
+            else bool(extract_inductance))
         if unset_label is not None:
             sim.UnsetConductorMode = unset_label
     sim.Document.recompute()
@@ -243,7 +252,7 @@ def _auto_cell_size(sim, domain):
 
 @api_function("simulation")
 def set_domain(sim=None, spacing=None, boundaries=None, pml_cells=None,
-               background=None, es_boundaries=None):
+               background=None, es_boundaries=None, ms_boundaries=None):
     """Set the Domain box padding, boundary conditions and background medium.
 
     The domain auto-sizes to every material-assigned body (plus sources and
@@ -261,6 +270,9 @@ def set_domain(sim=None, spacing=None, boundaries=None, pml_cells=None,
         ``"Vacuum"``. Re-derives the cell size, as the Domain panel does.
     :param es_boundaries: electrostatic boundary per face, ``'ground'``
         (phi = 0) or ``'symmetry'`` (no normal field).
+    :param ms_boundaries: magnetostatic boundary per face, ``'flux wall'``
+        (B normal = 0, a perfectly conducting wall) or ``'symmetry'``
+        (H tangential = 0).
     """
     from wavesim_gui import domain as domain_mod
     from wavesim_gui import materials as materials_mod
@@ -270,6 +282,7 @@ def set_domain(sim=None, spacing=None, boundaries=None, pml_cells=None,
     domain = _domain(sim)
     face_prop = {f: p for f, p, _d in domain_mod._FACE_PROPS}
     es_prop = {f: p for f, p, _d in domain_mod._ES_FACE_PROPS}
+    ms_prop = {f: p for f, p, _d in domain_mod._MS_FACE_PROPS}
     spacing_prop = {f: p for f, p, _d in domain_mod._SPACING_PROPS}
     with c.transaction(doc, "Wavesim: Edit Domain"):
         if spacing is not None:
@@ -289,6 +302,16 @@ def set_domain(sim=None, spacing=None, boundaries=None, pml_cells=None,
                 setattr(domain, es_prop[face],
                         c.enum_choice(value, domain_mod._ES_BC_CHOICES,
                                       "electrostatic boundary"))
+        if ms_boundaries is not None:
+            domain_mod._ensure_ms_bc_props(domain)
+            for face, value in _per_face(ms_boundaries,
+                                         "ms_boundaries").items():
+                text = str(value).strip().lower().replace("_", " ")
+                if text == "flux":
+                    text = "flux wall"
+                setattr(domain, ms_prop[face],
+                        c.enum_choice(text, domain_mod._MS_BC_CHOICES,
+                                      "magnetostatic boundary"))
         if pml_cells is not None:
             n = int(pml_cells)
             if n != pml_cells or not 1 <= n <= 100:
@@ -1009,9 +1032,16 @@ def validate_setup(sim=None, max_cells=None, throughput=None):
                             "conductor is at the default condition "
                             "(set_potential).")
     elif static:
-        # Magnetostatic: the sources are Set Current loops and Current Ports;
-        # their checks join this branch as those objects land.
-        pass
+        from wavesim_gui import current_loop as loop_mod
+        loops = loop_mod.find_current_loops(sim)
+        if not loops:
+            errors.append("Magnetostatic mode needs a current source: a Set "
+                          "Current loop (add_current_loop) or a Current "
+                          "Port.")
+        for loop in loops:
+            problem = loop_mod.loop_problem(loop)
+            if problem is not None:
+                errors.append("{!r}: {}.".format(loop.Label, problem))
     else:
         if float(getattr(sim, "MaxTime", 0.0)) <= 0:
             errors.append("Max time must be positive (set_run_settings).")

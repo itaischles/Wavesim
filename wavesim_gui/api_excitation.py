@@ -61,7 +61,8 @@ from wavesim_gui.api_common import ApiError, api_function
 __all__ = [
     "add_source", "add_gaussian_beam", "add_lumped_port", "add_modal_port",
     "add_spice_line_port", "add_spice_tem_port", "set_excitation",
-    "set_potential", "configure_port_matrix", "port_matrix_plan",
+    "set_potential", "add_current_loop",
+    "configure_port_matrix", "port_matrix_plan",
     "export_port_matrix_jobs", "load_port_matrix_results",
 ]
 
@@ -1129,6 +1130,65 @@ def _unset_mode(value):
         return commands.UNSET_FLOAT
     raise ApiError("Invalid unset_default {!r}; use 'ground' (0 V) or "
                    "'float' (0 C).".format(value))
+
+
+def _amperes(value, what="current"):
+    """A current in A from a number or a quantity string such as ``"2 mA"``."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(FreeCAD.Units.Quantity(str(value)).getValueAs("A"))
+    except Exception as exc:                                   # noqa: BLE001
+        raise ApiError("{} must be a number (A) or a current such as "
+                       "'2 mA', not {!r} ({}).".format(what, value, exc))
+
+
+@api_function("magnetostatics")
+def add_current_loop(sim=None, *, curve=None, current=1.0, reverse=False,
+                     label=None):
+    """Drive a DC current around a closed curve (magnetostatic mode).
+
+    Same as *Set Current*: the current flows along the curve's own direction
+    (``reverse`` flips it), carried as a filament. Its self-inductance depends
+    on the mesh; its mutual inductance with other sources does not.
+
+    :param curve: the closed curve (sketch, Draft wire, circle...; name or
+        label). Optional: drag one onto the object later.
+    :param current: amperes, a number or a quantity such as ``"500 mA"``.
+    :param reverse: run against the curve's direction.
+    :param label: optional label for the new object.
+    :returns: the new Set Current object.
+    """
+    from wavesim_gui import commands
+    from wavesim_gui import current_loop as loop_mod
+
+    sim = c.get_sim(sim)
+    doc = sim.Document
+    if not commands.is_magnetostatic(sim):
+        raise ApiError("Set Current only applies to a magnetostatic "
+                       "simulation; switch the solver mode to "
+                       "'magnetostatic' first.")
+    target = None
+    if curve is not None:
+        target = c.find_object(doc, curve, "curve")
+        if not loop_mod.monitors_mod._is_curve_object(target):
+            raise ApiError("{!r} carries no curve (it needs edges and no "
+                           "solids).".format(target.Label))
+    amps = _amperes(current)
+    label = _new_label(doc, label, "current loop")
+    with c.transaction(doc, "Wavesim: Set Current"):
+        obj = loop_mod.new_current_loop(sim, target)
+        obj.Current = amps
+        obj.Reverse = bool(reverse)
+        if label:
+            obj.Label = label
+    doc.recompute()
+    if target is not None:
+        problem = loop_mod.loop_problem(obj)
+        if problem is not None:
+            raise ApiError("{!r} was created but cannot drive a run: "
+                           "{}.".format(obj.Label, problem))
+    return obj
 
 
 @api_function("electrostatics")
