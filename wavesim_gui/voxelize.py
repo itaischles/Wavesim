@@ -2554,7 +2554,126 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     }
     if electrostatic:
         spec.update(_electrostatic_spec(sim, dom, vox, monitors))
+    elif static:
+        spec.update(_magnetostatic_spec(sim, dom, vox, monitors))
     return spec, vox["arrays"]
+
+
+def _magnetostatic_spec(sim, dom, vox, monitors):
+    """The job.json keys that turn a run into a magnetostatic solve.
+
+    Layered on the ordinary spec exactly as :func:`_electrostatic_spec` is: the
+    grid, the materials (mu_r on the H faces, sigma on the E edges), the
+    conformal fractions and the snapshot planes mean the same things, and only
+    what is done with them changes. Full-wave inputs are left in the job, not
+    stripped, so switching the mode back has discarded nothing.
+
+    The sources -- Set Current loops and Current Ports -- are the ``loops`` and
+    ``ports`` lists; the runner hands them to ``wavesim.Magnetostatics``. The
+    Current Probes' closed paths are read from ``monitors.currents``, where the
+    full-wave job already puts them: in this mode each one is evaluated as the
+    loop integral of the static H, a check against the current it encloses.
+    """
+    from wavesim_gui import domain as domain_mod
+    from wavesim_gui.commands import MODE_MAGNETOSTATIC, extract_inductance
+
+    boundary = domain_mod.magnetostatic_boundary(dom)
+    loops = []
+    ports = []
+    # Unlike capacitance, one source is already a matrix worth having: a lone
+    # port's 1x1 entry *is* its inductance. Only a model with no source at all
+    # has nothing to extract (and nothing to solve -- the runner refuses it).
+    inductance = bool(extract_inductance(sim)) and bool(loops or ports)
+    shape = None
+    eps_x = (vox.get("arrays") or {}).get("eps_x")
+    if eps_x is not None:
+        shape = tuple(int(n) for n in eps_x.shape)
+    for message in _magnetostatic_warnings(sim, boundary, loops, ports, shape):
+        FreeCAD.Console.PrintWarning("Wavesim: " + message + "\n")
+
+    # A snapshot set up in another mode keeps its stored field (the property
+    # carries every mode's values, so switching modes never rewrites a
+    # monitor). One that names a field this solve cannot produce -- phi, E, D,
+    # S -- is drawn as B instead, and said so rather than silently relabelled.
+    from wavesim_gui.monitors import _MS_FIELDS
+    slices = []
+    for s in monitors.get("snapshots", []):
+        field = str(s["field"])
+        if field not in _MS_FIELDS:
+            FreeCAD.Console.PrintWarning(
+                "Wavesim: snapshot '{}' records {}, which a magnetostatic run "
+                "does not produce; it shows B instead. Pick B, H, A or J on "
+                "the monitor.\n".format(s["name"], field))
+            field = "B"
+        slices.append({"name": s["name"], "field": field,
+                       "normal": s["normal"], "position": s["position"]})
+
+    return {
+        "mode": MODE_MAGNETOSTATIC,
+        # No time loop: the run dialog runs indeterminate, driven by the
+        # runner's STATUS lines and residual-based PROGRESS.
+        "steps": 0,
+        "magnetostatic": {
+            "boundary": boundary,
+            "inductance": inductance,
+            "loops": loops,
+            "ports": ports,
+            "slices": slices,
+        },
+        # The part labels behind ``pec_id``: the solver names bodies in its
+        # return-path (KCL) refusals and splits surface current by part.
+        "pec_names": dict(vox.get("pec_names") or {}),
+    }
+
+
+def _magnetostatic_warnings(sim, boundary, loops, ports, shape):
+    """Console warnings worth giving before a magnetostatic run starts.
+
+    Cheap checks the user can act on now. The solver makes the authoritative
+    ones once it has the voxelised geometry: a port with no return path, a
+    filament through metal, a channel touching another conductor.
+    """
+    from wavesim_gui import source as source_mod
+    from wavesim_gui import modal_port as modal_mod
+    from wavesim_gui import monitors as monitors_mod
+    from wavesim_gui import lumped_port as lumped_mod
+
+    out = []
+    if not loops and not ports:
+        out.append(
+            "magnetostatic run with no current source: nothing drives the "
+            "field. Add a Set Current loop or a Current Port.")
+    # A flux wall pins every edge lying in it. On an axis one cell thick (a
+    # quasi-2D model) that is every edge of the layer, and the solver refuses
+    # the problem as "every edge is pinned" -- say why before the voxeliser
+    # has spent its time.
+    if shape is not None:
+        for axis, n in zip("xyz", shape):
+            walls = [f for f in (axis + "min", axis + "max")
+                     if (boundary or {}).get(f) == "flux_wall"]
+            if n <= 1 and walls:
+                out.append(
+                    "the grid is one cell thick along {} and {} {} a flux "
+                    "wall, which pins every edge of the layer. Set that face "
+                    "to Symmetry for a quasi-2D model.".format(
+                        axis, " and ".join(walls),
+                        "is" if len(walls) == 1 else "are"))
+    ignored = []
+    if source_mod.find_sources(sim):
+        ignored.append("point sources")
+    if modal_mod.find_modal_ports(sim):
+        ignored.append("modal ports")
+    if lumped_mod.find_lumped_ports(sim):
+        ignored.append("lumped ports")
+    if monitors_mod.find_probes(sim):
+        ignored.append("probes")
+    if monitors_mod.find_voltage_monitors(sim):
+        ignored.append("voltage monitors")
+    if ignored:
+        out.append(
+            "magnetostatic mode ignores {} -- there is no time axis for them "
+            "to act on.".format(", ".join(ignored)))
+    return out
 
 
 def _electrostatic_spec(sim, dom, vox, monitors):

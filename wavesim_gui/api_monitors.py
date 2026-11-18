@@ -172,11 +172,12 @@ def add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None,
     label = _new_label(doc, label, "snapshot")
     allowed = m.fields_for_mode(sim)
     if str(field).strip().lower() not in [f.lower() for f in allowed]:
-        from wavesim_gui.commands import is_electrostatic
+        from wavesim_gui.commands import MODE_FDTD, solver_mode
+        mode = solver_mode(sim)
         raise ApiError("Field {!r} cannot be recorded in {} mode; choose one "
-                       "of: {}.".format(field, "electrostatic"
-                                        if is_electrostatic(sim) else
-                                        "full-wave (fdtd)", ", ".join(allowed)))
+                       "of: {}.".format(field, "full-wave (fdtd)"
+                                        if mode == MODE_FDTD else mode,
+                                        ", ".join(allowed)))
     field = c.enum_choice(field, allowed, "snapshot field")
     plane = _snapshot_plane(normal)
     axis = m._PLANE_OFFSET_AXIS[plane]

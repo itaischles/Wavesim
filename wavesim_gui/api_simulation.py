@@ -865,6 +865,11 @@ def delete_setup_object(sim=None, obj=None):
 #: Rough FDTD memory per cell (fields, coefficients, CPML auxiliaries; float64).
 _BYTES_PER_CELL_FDTD = 160
 _BYTES_PER_CELL_ES = 96
+# Magnetostatics carries three edge unknowns per cell where electrostatics has
+# one node unknown, and its curl-curl-plus-gauge rows are wider than a 7-point
+# Laplacian's. Rough, from the matrix and CG working-vector sizes; calibrate
+# from a measured run before quoting it as more than an order of magnitude.
+_BYTES_PER_CELL_MS = 900
 #: Rough numba throughput used for the runtime estimate (cell-updates / s).
 _DEFAULT_THROUGHPUT = 1.0e8
 
@@ -1003,7 +1008,11 @@ def validate_setup(sim=None, max_cells=None, throughput=None):
             warnings.append("No conductor has a potential set; every "
                             "conductor is at the default condition "
                             "(set_potential).")
-    elif not static:
+    elif static:
+        # Magnetostatic: the sources are Set Current loops and Current Ports;
+        # their checks join this branch as those objects land.
+        pass
+    else:
         if float(getattr(sim, "MaxTime", 0.0)) <= 0:
             errors.append("Max time must be positive (set_run_settings).")
         if commands.max_frequency_hz(sim) <= 0:
@@ -1031,7 +1040,9 @@ def validate_setup(sim=None, max_cells=None, throughput=None):
     except Exception:
         pass
 
-    per_cell = _BYTES_PER_CELL_ES if electrostatic else _BYTES_PER_CELL_FDTD
+    per_cell = (_BYTES_PER_CELL_ES if electrostatic
+                else _BYTES_PER_CELL_MS if static
+                else _BYTES_PER_CELL_FDTD)
     estimates = {
         "cells": info["cells"], "total_cells": total,
         "memory_MB": round(total * per_cell / 1e6, 1),

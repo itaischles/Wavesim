@@ -112,6 +112,27 @@ _ES_FACE_KEYS = {
     "z0": "zmin", "z1": "zmax",
 }
 
+# Magnetostatic per-face boundary conditions: a third property set, for the same
+# reason the electrostatic one is separate -- neither PML/PEC nor Ground/Symmetry
+# names what a face does to a static *magnetic* field, and a document's boundary
+# must not depend on the mode that was selected when it was read.
+_MS_FACE_PROPS = (
+    ("x0", "MSBoundaryXMin", "Magnetostatic boundary on the low-x face"),
+    ("x1", "MSBoundaryXMax", "Magnetostatic boundary on the high-x face"),
+    ("y0", "MSBoundaryYMin", "Magnetostatic boundary on the low-y face"),
+    ("y1", "MSBoundaryYMax", "Magnetostatic boundary on the high-y face"),
+    ("z0", "MSBoundaryZMin", "Magnetostatic boundary on the low-z face"),
+    ("z1", "MSBoundaryZMax", "Magnetostatic boundary on the high-z face"),
+)
+
+# 'Flux wall' is tangential A = 0, so B.n = 0: a perfectly conducting wall, and
+# electrically one body with every other flux wall and anything touching it (a
+# port can return its current through it). 'Symmetry' is tangential H = 0, a
+# magnetic mirror the field lines cross at right angles. The solver's own
+# default is a flux wall, so that is the default here too.
+_MS_BC_CHOICES = ["Flux wall", "Symmetry"]
+_MS_BC_TOKENS = {"Flux wall": "flux_wall", "Symmetry": "symmetry"}
+
 # Shown (read-only) in the Domain panel for a face whose boundary is not the
 # user's to set. Neither is a stored ``App::PropertyEnumeration`` value -- the
 # job builder overrides such a face through ``domain_grid_params``, so an
@@ -322,6 +343,7 @@ class DomainObject:
                 setattr(obj, prop, "PML")
 
         _ensure_es_bc_props(obj)
+        _ensure_ms_bc_props(obj)
 
         # Geometry for the view provider (hidden corners, in mm world coords).
         for name in ("DomainMin", "DomainMax", "PmlMin", "PmlMax"):
@@ -342,6 +364,7 @@ class DomainObject:
         self.Type = getattr(self, "Type", _DOMAIN_TYPE)
         self._migrate_spacing(obj)
         _ensure_es_bc_props(obj)
+        _ensure_ms_bc_props(obj)
         _ensure_grid_plane_props(obj)
         _ensure_curvature_prop(obj)
         _ensure_feature_prop(obj)
@@ -1001,6 +1024,21 @@ def _ensure_es_bc_props(obj):
             setattr(obj, prop, _ES_BC_CHOICES[0])
 
 
+def _ensure_ms_bc_props(obj):
+    """Add the six magnetostatic per-face boundary properties if absent.
+
+    Idempotent; called from ``__init__`` and ``onDocumentRestored``. A document
+    saved before magnetostatics existed gains a box of flux walls -- the
+    solver's default, and the condition an inductance is normally quoted
+    against (a shielded structure).
+    """
+    for _face, prop, doc in _MS_FACE_PROPS:
+        if not hasattr(obj, prop):
+            obj.addProperty("App::PropertyEnumeration", prop, "Boundary", doc)
+            setattr(obj, prop, _MS_BC_CHOICES)
+            setattr(obj, prop, _MS_BC_CHOICES[0])
+
+
 def _ensure_curvature_prop(obj):
     """Add the grazing-surface refinement factor if absent.
 
@@ -1181,6 +1219,24 @@ def electrostatic_boundary(domain):
     for face, prop, _doc in _ES_FACE_PROPS:
         label = str(getattr(domain, prop, _ES_BC_CHOICES[0]))
         out[_ES_FACE_KEYS[face]] = _ES_BC_TOKENS.get(label, "ground")
+    return out
+
+
+def magnetostatic_boundary(domain):
+    """The solver's ``boundary`` dict for a magnetostatic solve on *domain*.
+
+    Keys are the solver's ``'xmin'``..``'zmax'``; values are ``'flux_wall'``
+    (tangential A = 0, a perfectly conducting wall) or ``'symmetry'``
+    (tangential H = 0, a magnetic mirror). A domain with none of the
+    properties reads as a box of flux walls, the solver's default.
+
+    As with :func:`electrostatic_boundary`, the full-wave PML/PEC faces are not
+    consulted: an absorber means nothing to a static field.
+    """
+    out = {}
+    for face, prop, _doc in _MS_FACE_PROPS:
+        label = str(getattr(domain, prop, _MS_BC_CHOICES[0]))
+        out[_ES_FACE_KEYS[face]] = _MS_BC_TOKENS.get(label, "flux_wall")
     return out
 
 
@@ -1850,7 +1906,8 @@ if _GUI_AVAILABLE:
             # solve), whether the absorber rows exist at all, and which of the
             # two per-face boundary property sets the combos below edit.
             from wavesim_gui.commands import (active_simulation,
-                                              is_electrostatic, is_static)
+                                              is_electrostatic,
+                                              is_magnetostatic, is_static)
 
             _mode_sim = active_simulation(obj.Document)
             # Two different questions. ``_static``: is there a time axis at all
@@ -1859,6 +1916,7 @@ if _GUI_AVAILABLE:
             # about it -- the one place the kind of static problem matters.
             self._static = is_static(_mode_sim)
             self._es = is_electrostatic(_mode_sim)
+            self._ms = is_magnetostatic(_mode_sim)
 
             form = QtWidgets.QWidget()
             form.setWindowTitle("Wavesim Domain")
@@ -2071,16 +2129,24 @@ if _GUI_AVAILABLE:
             #
             # Which set of six properties this edits depends on the solver mode:
             # PML/PEC for a full-wave run, Ground/Symmetry for an electrostatic
-            # one. Both are stored, so switching modes back and forth never
-            # discards either answer.
+            # one, Flux wall/Symmetry for a magnetostatic one. All three are
+            # stored, so switching modes back and forth never discards an
+            # answer.
             _sim = active_simulation(obj.Document)
             if self._es:
                 _ensure_es_bc_props(obj)
-            self._bc_props = _ES_FACE_PROPS if self._es else _FACE_PROPS
-            self._bc_choices = _ES_BC_CHOICES if self._es else _BC_CHOICES
-            layout.addRow(QtWidgets.QLabel(
-                "<b>Electrostatic boundary</b>" if self._es
-                else "<b>Boundary conditions</b>"))
+                self._bc_props, self._bc_choices = (_ES_FACE_PROPS,
+                                                    _ES_BC_CHOICES)
+                heading = "<b>Electrostatic boundary</b>"
+            elif self._ms:
+                _ensure_ms_bc_props(obj)
+                self._bc_props, self._bc_choices = (_MS_FACE_PROPS,
+                                                    _MS_BC_CHOICES)
+                heading = "<b>Magnetostatic boundary</b>"
+            else:
+                self._bc_props, self._bc_choices = _FACE_PROPS, _BC_CHOICES
+                heading = "<b>Boundary conditions</b>"
+            layout.addRow(QtWidgets.QLabel(heading))
             self._bc_order = [prop for _f, prop, _d in self._bc_props]
             self._same_bc = QtWidgets.QCheckBox("Same condition on all faces")
             all_same = len({str(getattr(obj, p)) for p in self._bc_order}) == 1
@@ -2137,6 +2203,18 @@ if _GUI_AVAILABLE:
                 "has none of -- so no PML is drawn, no depth is set, and the "
                 "cells at each face are meshed on the geometry like any other."
                 if self._es else
+                "The domain box auto-sizes to the assigned geometry plus the "
+                "per-face background spacing (filled with the background "
+                "material). A Flux wall face is a perfectly conducting wall: "
+                "no flux crosses it, and anything touching it is electrically "
+                "joined to it and to every other flux wall, so a port can "
+                "return its current through the box. A Symmetry face is a "
+                "magnetic mirror the field lines cross at right angles, which "
+                "is what halves a mirror-symmetric model. There is no open "
+                "boundary: flux walls lower an inductance, so grow the "
+                "spacing until it stops changing. As in electrostatics there "
+                "is no absorber, so no PML is drawn and no depth is set."
+                if self._ms else
                 "The domain box auto-sizes to the assigned geometry plus the "
                 "per-face background spacing (filled with the background "
                 "material). PML faces absorb outgoing waves in the outermost "

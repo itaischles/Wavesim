@@ -36,13 +36,15 @@ job.json schema (Session 2)
                                               # update.
       "mode": "fdtd",               # optional; "electrostatic" solves once for the
                                     # potential instead of time-stepping (see
-                                    # "Electrostatics" below). Absent == "fdtd",
+                                    # "Electrostatics" below), "magnetostatic"
+                                    # once for the magnetic field (see
+                                    # "Magnetostatics"). Absent == "fdtd",
                                     # so every earlier job is unchanged.
       "pec_names": {"trace": 1, ..},# optional; part label -> the value that
                                     # labels its cells in materials.npz's
                                     # ``pec_id``. Both together or neither; only
-                                    # an electrostatic job writes them, and the
-                                    # FDTD path reads neither.
+                                    # a static job writes them, and the FDTD
+                                    # path reads neither.
       "steps": 1000,
       "conformal_pec": false,       # did this job's voxelisation produce the six
                                     # pec_*_open_* arrays in materials.npz? What
@@ -172,6 +174,16 @@ job.json schema (Session 2)
                       # Sampled by the workbench (it has the geometry kernel);
                       # the runner interpolates the field at the points and
                       # saves line_<i>_<comp> beside the geometry it was given.
+      },
+      "magnetostatic": {                      # required when mode == "magnetostatic"
+        "boundary": "flux_wall" | "symmetry" | {"xmin": "flux_wall", ...},
+        "inductance": true,                   # also extract the L matrix
+        "method": "auto",                     # 'auto'|'direct'|'cg'
+        "loops": [{"name":.., "path": [[x,y,z], ...],   # closed filament,
+                   "current": 1.0}, ...],     # solver m, A, flows in point order
+        "ports": [...],                       # Current Ports (see Magnetostatics)
+        "slices": [{"name":.., "field":"A"|"B"|"H"|"J",
+                    "normal":"z", "position":..}, ...],
       },
       "mode_only": false,                     # solve TEM modes only; no FDTD run
       "monitors": {
@@ -395,6 +407,30 @@ people draw between pins. They are routinely confused, so both are named rather
 than one being "the" capacitance matrix. Extraction drives one *body* at a time:
 two named parts that are one lump of metal cannot be driven independently, so a
 representative is chosen and the fusion reported under ``capacitance.fused``.
+
+Magnetostatics
+--------------
+With ``mode: "magnetostatic"`` the runner solves ``curl(nu curl A) = J`` once on
+the same grid (:func:`_run_magnetostatic`, ``wavesim.Magnetostatics``) and, like
+the electrostatic path, never builds a CPML, a source, a port or a time loop. A
+lives on the Yee E edges and B/H on the H faces, so mu_r, the conductors and the
+cut-cell fractions are read exactly as the FDTD reads them. PEC expels flux (the
+high-frequency limit); a material with sigma carries the DC current of a port's
+return path.
+
+The sources are ``loops`` (closed filaments: their self-inductance depends on the
+mesh, their mutual inductance does not) and ``ports``. Slices are saved under the
+same one-frame ``snapshot_*`` keys as the electrostatic ones, collocated to the
+nodes (``A_nodes`` .. ``J_nodes``), so they share the dual-cell edges and the
+results window draws them unchanged. Each Current Probe path in
+``monitors.currents`` is evaluated as the loop integral of the static H -- exact
+by discrete Ampere's law -- and saved in ``summary["magnetostatic"]["currents"]``.
+
+``summary["magnetostatic"]`` carries each source's current (and a port's DC
+resistance where it has one), the field energy (both 1/2 int B.H and 1/2 int A.J,
+which agree to solver accuracy), the flux each source links, and -- when asked
+for -- the inductance matrix, with the filament sources named so their
+mesh-dependent diagonal is not mistaken for a result.
 
 SPICE co-simulation ports
 -------------------------
@@ -1300,6 +1336,59 @@ def _es_quantities(np, sol, field):
     return ["Ex", "Ey", "Ez"], list(sol.E_nodes)
 
 
+def _save_static_slices(np, grid, specs, shape, quantities, default_field,
+                        result_arrays):
+    """Save one static solution's slices; return their ``snapshots`` metadata.
+
+    Shared by both static modes. Saved under the same ``snapshot_*`` keys the
+    time-domain path uses, as a stack of exactly one frame: the results window
+    already knows how to draw a plane with a component selector and an in-plane
+    quiver, and a static solution is that with the time axis removed rather than
+    a different thing.
+
+    *quantities(field)* returns ``(components, arrays)`` with every array
+    collocated to the Yee **nodes** in the solution's node *shape*, which is why
+    the drawing edges are the dual cells (:func:`_node_dual_edges`).
+    """
+    snapshot_meta = []
+    for idx, spec in enumerate(specs):
+        normal = str(spec.get("normal", "z"))
+        n_axis = _NORMAL_AXIS.get(normal, 2)
+        comps, fields = quantities(spec.get("field", default_field))
+        # ``axis_index`` can return the N-th node, which the solution does not
+        # carry (one sample per cell, not per grid line).
+        k = min(int(grid.axis_index(normal, float(spec.get("position", 0.0)))),
+                shape[n_axis] - 1)
+        ax0, ax1 = _INPLANE_AXES.get(normal, ("x", "y"))
+        edges0 = _node_dual_edges(np, _axis_nodes(grid, ax0),
+                                  _axis_centers(grid, ax0),
+                                  shape[_NORMAL_AXIS[ax0]])
+        edges1 = _node_dual_edges(np, _axis_nodes(grid, ax1),
+                                  _axis_centers(grid, ax1),
+                                  shape[_NORMAL_AXIS[ax1]])
+        # Nothing is cropped: a static solve has no absorber at all, so every
+        # cell here is a cell of the domain and the wall is where it draws.
+        saved = []
+        for comp, arr in zip(comps, fields):
+            plane = np.take(np.asarray(arr, dtype=np.float64), k, axis=n_axis)
+            result_arrays["snapshot_{}_{}_data".format(idx, comp)] = (
+                plane[np.newaxis, ...])
+            saved.append(comp)
+        result_arrays["snapshot_{}_times".format(idx)] = np.zeros(1)
+        result_arrays["snapshot_{}_edges0".format(idx)] = edges0
+        result_arrays["snapshot_{}_edges1".format(idx)] = edges1
+        field = saved[0] if len(saved) == 1 else saved[0][0]
+        snapshot_meta.append({
+            "name": spec.get("name", "slice"),
+            "field": field,
+            "components": saved,
+            # A scalar has no in-plane vector to overlay.
+            "inplane": [] if len(saved) == 1 else [field + ax0, field + ax1],
+            "frames": 1,
+        })
+    return snapshot_meta
+
+
 def _rect_interpolator(np, coords, points):
     """Trilinear interpolation on a rectilinear lattice at *points*.
 
@@ -1486,49 +1575,9 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
     result_arrays = {}
 
     # --- slices ---------------------------------------------------------- #
-    # Saved under the same ``snapshot_*`` keys the time-domain path uses, as a
-    # stack of exactly one frame: the results window already knows how to draw a
-    # plane with a component selector and an in-plane quiver, and a static
-    # solution is that with the time axis removed rather than a different thing.
-    snapshot_meta = []
-    for idx, spec in enumerate(cfg.get("slices") or []):
-        normal = str(spec.get("normal", "z"))
-        n_axis = _NORMAL_AXIS.get(normal, 2)
-        comps, fields = _es_quantities(np, sol, spec.get("field", "phi"))
-        shape = sol.phi.shape
-        # ``axis_index`` can return the N-th node, which the solution does not
-        # carry (phi has one sample per cell, not per grid line).
-        k = min(int(grid.axis_index(normal, float(spec.get("position", 0.0)))),
-                shape[n_axis] - 1)
-        ax0, ax1 = _INPLANE_AXES.get(normal, ("x", "y"))
-        edges0 = _node_dual_edges(np, _axis_nodes(grid, ax0),
-                                  _axis_centers(grid, ax0),
-                                  shape[_NORMAL_AXIS[ax0]])
-        edges1 = _node_dual_edges(np, _axis_nodes(grid, ax1),
-                                  _axis_centers(grid, ax1),
-                                  shape[_NORMAL_AXIS[ax1]])
-        # Nothing is cropped: the absorber lies *inside* the box the user drew
-        # (and holds plain background in a static solve, since a PML corrects
-        # terms inside a curl and a static field has none of one), so every cell
-        # here is a cell of the domain and the grounded wall is where it draws.
-        saved = []
-        for comp, arr in zip(comps, fields):
-            plane = np.take(np.asarray(arr, dtype=np.float64), k, axis=n_axis)
-            result_arrays["snapshot_{}_{}_data".format(idx, comp)] = (
-                plane[np.newaxis, ...])
-            saved.append(comp)
-        result_arrays["snapshot_{}_times".format(idx)] = np.zeros(1)
-        result_arrays["snapshot_{}_edges0".format(idx)] = edges0
-        result_arrays["snapshot_{}_edges1".format(idx)] = edges1
-        field = "phi" if len(saved) == 1 else saved[0][0]
-        snapshot_meta.append({
-            "name": spec.get("name", "slice"),
-            "field": field,
-            "components": saved,
-            # A scalar has no in-plane vector to overlay.
-            "inplane": [] if len(saved) == 1 else [field + ax0, field + ax1],
-            "frames": 1,
-        })
+    snapshot_meta = _save_static_slices(
+        np, grid, cfg.get("slices") or [], sol.phi.shape,
+        lambda field: _es_quantities(np, sol, field), "phi", result_arrays)
 
     # --- field along curves ---------------------------------------------- #
     # The workbench sampled each curve; here the solution is interpolated at
@@ -1636,6 +1685,186 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
         summary["snapshots"] = snapshot_meta
     if line_meta:
         summary["field_lines"] = line_meta
+    with open(os.path.join(workdir, "summary.json"), "w",
+              encoding="utf-8") as handle:
+        json.dump(summary, handle, indent=2)
+    _emit_progress(ES_PROGRESS_STEPS, ES_PROGRESS_STEPS)
+    return summary
+
+
+# --------------------------------------------------------------------------- #
+# Magnetostatics
+# --------------------------------------------------------------------------- #
+
+def _ms_quantities(sol, field):
+    """``(components, arrays)`` for one magnetostatic slice quantity.
+
+    All four are vectors, taken at the **nodes** (``*_nodes``) so every picture
+    shares one coordinate grid, as the electrostatic ones do. A is
+    gauge-dependent -- only its curl is physical -- and J is the *imposed*
+    current (filaments, port channels, a conductor's DC flow), not the induced
+    surface current on PEC.
+    """
+    head = str(field).strip().upper()[:1]
+    if head not in ("A", "B", "H", "J"):
+        head = "B"
+    arrays = {"A": sol.A_nodes, "B": sol.B_nodes, "H": sol.H_nodes,
+              "J": sol.J_nodes}[head]
+    return [head + "x", head + "y", head + "z"], list(arrays)
+
+
+def _ms_probe_currents(ws, np, grid, sol, specs):
+    """Loop integral of the static H around each Current Probe path.
+
+    Evaluated with the solver's own ``CurrentMonitor`` quadrature -- the one the
+    full-wave run records with -- by lending it the static H in the grid's H
+    arrays for the duration. A static run never touches those arrays, and they
+    are put back regardless. By discrete Ampere's law the integral is exactly
+    the current the loop encloses, so this is a check the user can see.
+    """
+    out = {}
+    if not specs:
+        return out
+    saved = (grid.Hx, grid.Hy, grid.Hz)
+    try:
+        grid.Hx, grid.Hy, grid.Hz = (np.asarray(h, dtype=np.float64)
+                                     for h in sol.H)
+        for spec in specs:
+            path = spec.get("path") or []
+            if len(path) < 2:
+                continue
+            mon = ws.CurrentMonitor(path=tuple(tuple(p) for p in path))
+            ws.record_current(mon, grid)
+            out[str(spec.get("name", "current"))] = float(mon.values[-1])
+    finally:
+        grid.Hx, grid.Hy, grid.Hz = saved
+    return out
+
+
+def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
+    """Solve the magnetostatic problem described by *job* and write the results.
+
+    The magnetostatic sibling of :func:`_run_electrostatic`: same grid, same
+    materials and cut cells, nothing read from ``dt`` or the field arrays (bar
+    the H arrays lent to the probe quadrature and handed back).
+    """
+    if not hasattr(ws, "Magnetostatics"):
+        raise RuntimeError(
+            "the installed wavesim solver has no magnetostatic solver "
+            "(wavesim.Magnetostatics); update the solver checkout that the "
+            "workbench's Wavesim path points to.")
+    cfg = job.get("magnetostatic") or {}
+    boundary = cfg.get("boundary") or "flux_wall"
+    method = str(cfg.get("method", "auto"))
+    loops = list(cfg.get("loops") or [])
+    ports = list(cfg.get("ports") or [])
+    if not loops and not ports:
+        raise ValueError(
+            "magnetostatic run with no current source: nothing drives the "
+            "field. Add a Set Current loop or a Current Port.")
+
+    ms = ws.Magnetostatics(grid)
+    sources = {}
+    for loop in loops:
+        name = str(loop["name"])
+        current = float(loop.get("current", 1.0))
+        ms.add_loop(name, np.asarray(loop["path"], dtype=np.float64), current)
+        sources[name] = {"kind": "loop", "current": current}
+
+    n_sources = len(sources)
+    inductance = bool(cfg.get("inductance")) and n_sources >= 1
+    # With one source the matrix is 1x1 and its entry is the flux that source
+    # links per ampere -- which the main solve already has (``flux_linkage``
+    # is (1/I) int A.J). Extraction would only repeat the same solve at 1 A,
+    # and on a model of a few million edges that is minutes for nothing.
+    extract_solves = n_sources if (inductance and n_sources > 1) else 0
+    n_solves = 1 + extract_solves
+
+    _emit_status("Solving magnetostatics ({:,} cells, {} source(s))...".format(
+        grid.Nx * grid.Ny * grid.Nz, n_sources))
+    _emit_progress(0, ES_PROGRESS_STEPS)
+    t0 = time.perf_counter()
+    sol = ms.solve(boundary=boundary, method=method,
+                   **_es_progress_stage(ws.Magnetostatics.solve, 0, 1,
+                                        n_solves))
+    wall_time = time.perf_counter() - t0
+
+    result_arrays = {}
+    snapshot_meta = _save_static_slices(
+        np, grid, cfg.get("slices") or [], tuple(sol.B_nodes[0].shape),
+        lambda field: _ms_quantities(sol, field), "B", result_arrays)
+
+    for name, src in sources.items():
+        src["flux_linkage"] = float(sol.flux_linkage(name))
+        if src["kind"] == "port":
+            r = sol.resistance(name)
+            src["resistance"] = None if r is None else float(r)
+
+    ms_summary = {
+        "sources": sources,
+        "energy": float(sol.energy),
+        "energy_AJ": float(sol.energy_AJ),
+        "boundary": boundary,
+        "method": str(getattr(sol, "method", method)),
+        "iterations": int(getattr(sol, "iterations", 0) or 0),
+        "unknowns": int(getattr(sol, "n_unknowns", 0) or 0),
+        "currents": _ms_probe_currents(
+            ws, np, grid, sol, (job.get("monitors") or {}).get("currents")),
+    }
+
+    if inductance and extract_solves:
+        _emit_status("Extracting the inductance matrix ({} sources, {} "
+                     "solves)...".format(n_sources, extract_solves))
+        ind = ws.inductance_matrix(
+            ms, boundary=boundary, method=method,
+            **_es_progress_stage(ws.inductance_matrix, 1, extract_solves,
+                                 n_solves))
+        names = list(ind.names)
+        matrix = np.asarray(ind.matrix, dtype=np.float64)
+        resistances = dict(ind.resistances or {})
+    elif inductance:
+        (name, src), = sources.items()
+        if src["current"] == 0.0:
+            raise ValueError(
+                "source {!r} carries 0 A, so the run has no field to read an "
+                "inductance from. Give it a current.".format(name))
+        names = [name]
+        matrix = np.array([[src["flux_linkage"] / src["current"]]])
+        resistances = {name: src.get("resistance")}
+    if inductance:
+        result_arrays["inductance_matrix"] = matrix
+        ms_summary["inductance"] = {
+            "names": names,
+            "matrix": [[float(v) for v in row] for row in matrix],
+            "resistances": {str(k): (None if v is None else float(v))
+                            for k, v in resistances.items()},
+            # A filament's diagonal entry depends on the mesh (it is a wire a
+            # fraction of a cell thick); named so the results do not report it
+            # as a number.
+            "filaments": sorted(n for n, s in sources.items()
+                                if s["kind"] == "loop"),
+        }
+    elif cfg.get("inductance"):
+        ms_summary["inductance_skipped"] = "no current source to drive"
+
+    _emit_status("Saving magnetostatic results...")
+    np.savez(os.path.join(workdir, "results.npz"), **result_arrays)
+
+    summary = {
+        "ok": True,
+        "mode": "magnetostatic",
+        "steps": 0,
+        "dt": float(grid.dt),
+        "sim_time_s": 0.0,
+        "wall_time_s": wall_time,
+        "Nx": int(grid.Nx), "Ny": int(grid.Ny), "Nz": int(grid.Nz),
+        "subpixel": bool(job.get("subpixel", False)),
+        "conformal_pec": bool(grid.is_conformal),
+        "magnetostatic": ms_summary,
+    }
+    summary.update(voxel_summary)
+    if snapshot_meta:
+        summary["snapshots"] = snapshot_meta
     with open(os.path.join(workdir, "summary.json"), "w",
               encoding="utf-8") as handle:
         json.dump(summary, handle, indent=2)
@@ -1806,12 +2035,13 @@ def run_job(workdir):
     # key on. Both rule out the GPU (its kernels implement neither).
     mode_only = bool(job.get("mode_only", False))
     electrostatic = str(job.get("mode", "fdtd")) == "electrostatic"
+    magnetostatic = str(job.get("mode", "fdtd")) == "magnetostatic"
     conformal = bool(job.get("conformal_pec", False))
     lossy = bool(job.get("lossy", False))
-    # An electrostatic job never enters the time loop either: it assembles a
-    # sparse operator and hands it to scipy, which wants float64 and has no
-    # backend to choose. Treated like ``mode_only`` for exactly that reason.
-    backend = ("numba" if mode_only or electrostatic
+    # A static job never enters the time loop either: it assembles a sparse
+    # operator and hands it to scipy, which wants float64 and has no backend to
+    # choose. Treated like ``mode_only`` for exactly that reason.
+    backend = ("numba" if mode_only or electrostatic or magnetostatic
                else _resolve_backend(job.get("backend", "auto"), conformal,
                                      lossy))
     field_dtype = np.float32 if backend == "cuda" else np.float64
@@ -1981,6 +2211,8 @@ def run_job(workdir):
     # there are no ports to solve, no absorber to build and no loop to step.
     if electrostatic:
         return _run_electrostatic(ws, np, grid, job, workdir, voxel_summary)
+    if magnetostatic:
+        return _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary)
 
     # Ports: solve each port plane's transverse mode. Done after the materials are
     # loaded (the mode solve reads the grid's own eps/mu/PEC) and before the FDTD

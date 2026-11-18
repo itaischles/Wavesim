@@ -23,6 +23,16 @@ written to a record. ``WS_STATIC_RECORD=<file>`` with no baseline present
 records; with a baseline present it compares and exits non-zero on any
 difference, naming the document, the mode and the first differing key.
 
+One allowance: a Domain property that did not exist when the baseline was
+recorded (a new mode's boundary set, say) is listed but not failed. A new
+property is not a behaviour change of the old modes; ``job.json`` and every
+array still have to match to the byte.
+
+Each document is also built in **magnetostatic** mode and checked against that
+mode's own contract (no baseline: the mode is new): the ``magnetostatic`` block
+with a six-face boundary, no absorber, the conductor labels a static job
+carries, and only fields the mode can draw on its slices.
+
 Voxelisations are built with ``reuse=False``: a cache hit would compare the cache
 with itself.
 
@@ -57,6 +67,7 @@ DOCS = ["coaxial_line", "capacitor_es", "resistor_cap", "microstrip_line",
         "floating_shield_on_unshielded_coax_in_a_box_es"]
 # The two pre-existing modes, by their panel labels.
 MODES = {"fdtd": "Full wave (FDTD)", "electrostatic": "Electrostatic"}
+MS_LABEL = "Magnetostatic"
 
 RECORD = os.environ.get("WS_STATIC_RECORD",
                         os.path.join(HERE, "static_modes_baseline.json"))
@@ -119,13 +130,56 @@ def snapshot(doc, sim):
     }
 
 
+def check_magnetostatic(name, spec, arrays):
+    """The new mode's own contract; returns a list of failures."""
+    bad = []
+    if spec is None:
+        return ["no job built"]
+    if spec.get("mode") != "magnetostatic":
+        bad.append("mode is {!r}".format(spec.get("mode")))
+    ms = spec.get("magnetostatic") or {}
+    faces = {"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"}
+    bnd = ms.get("boundary") or {}
+    if set(bnd) != faces or not set(bnd.values()) <= {"flux_wall",
+                                                        "symmetry"}:
+        bad.append("boundary {!r}".format(bnd))
+    if (spec.get("pml") or {}).get("faces"):
+        bad.append("absorber faces {!r}".format(spec["pml"]["faces"]))
+    for key in ("loops", "ports", "slices", "inductance"):
+        if key not in ms:
+            bad.append("magnetostatic.{} missing".format(key))
+    for s in ms.get("slices") or []:
+        if s.get("field") not in ("A", "B", "H", "J"):
+            bad.append("slice {!r} field {!r}".format(s.get("name"),
+                                                      s.get("field")))
+    if "pec_id" in (arrays or {}) and not spec.get("pec_names"):
+        bad.append("pec_id written without pec_names")
+    return bad
+
+
 def build_all():
     record = {}
+    ms_failures = []
     for name in DOCS:
         path = os.path.join(DOC_DIR, name + ".FCStd")
         if not os.path.exists(path):
             say("SKIP {} (not found)".format(path))
             continue
+        doc = FreeCAD.openDocument(path)
+        try:
+            sim = cmd.active_simulation(doc)
+            cmd.apply_simulation_settings(sim, solver_mode_label=MS_LABEL)
+            dom = domain_mod.find_domain(sim)
+            if dom is not None:
+                dom.touch()
+            doc.recompute()
+            spec, arrays = vox_mod.build_job_from_document(doc, reuse=False)
+            bad = check_magnetostatic(name, spec, arrays)
+            for item in bad:
+                ms_failures.append("{}/magnetostatic: {}".format(name, item))
+            say("{} {}/magnetostatic".format("FAIL" if bad else "ok  ", name))
+        finally:
+            FreeCAD.closeDocument(doc.Name)
         for mode, label in MODES.items():
             doc = FreeCAD.openDocument(path)
             try:
@@ -139,7 +193,7 @@ def build_all():
                 say("built {}/{}".format(name, mode))
             finally:
                 FreeCAD.closeDocument(doc.Name)
-    return record
+    return record, ms_failures
 
 
 def first_difference(a, b, where=""):
@@ -166,8 +220,10 @@ def first_difference(a, b, where=""):
 
 
 def main():
-    record = build_all()
-    failed = False
+    record, ms_failures = build_all()
+    failed = bool(ms_failures)
+    for item in ms_failures:
+        say("FAIL " + item)
     if not os.path.exists(RECORD):
         with open(RECORD, "w", encoding="utf-8") as handle:
             json.dump(record, handle, indent=1, sort_keys=True)
@@ -180,6 +236,15 @@ def main():
                 say("FAIL {}: present on one side only".format(key))
                 failed = True
                 continue
+            # New Domain properties are allowed (listed, not failed); every
+            # property the baseline had must still match.
+            new_dom = record[key].get("domain") or {}
+            old_dom = base[key].get("domain") or {}
+            added = sorted(set(new_dom) - set(old_dom))
+            if added:
+                say("     {}: new Domain properties {}".format(key, added))
+                record[key]["domain"] = {k: v for k, v in new_dom.items()
+                                         if k in old_dom}
             diff = first_difference(base[key], record[key])
             if diff:
                 where, old, new = diff

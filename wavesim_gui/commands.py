@@ -331,8 +331,19 @@ ES_PROGRESS_STEPS = 1000
 # What the property editor and the panel show, in enumeration order. The stored
 # value is the label -- a plain string a user can read in the property editor --
 # and :func:`solver_mode` is the one place it becomes a job token.
-MODE_LABELS = ["Full wave (FDTD)", "Electrostatic"]
-_MODE_TOKENS = dict(zip(MODE_LABELS, (MODE_FDTD, MODE_ELECTROSTATIC)))
+MODE_LABELS = ["Full wave (FDTD)", "Electrostatic", "Magnetostatic"]
+_MODE_TOKENS = dict(zip(MODE_LABELS, (MODE_FDTD, MODE_ELECTROSTATIC,
+                                      MODE_MAGNETOSTATIC)))
+
+
+_SOLVER_MODE_DOC = (
+    "What to solve. 'Full wave (FDTD)' time-steps Maxwell's equations; "
+    "'Electrostatic' solves div(eps grad phi) = 0 once, with each PEC body held "
+    "at the potential set on it, and reports the fields, the conductor charges "
+    "and the capacitance matrix; 'Magnetostatic' solves curl(nu curl A) = J "
+    "once, driven by Set Current loops and Current Ports, and reports the "
+    "fields, the port resistances and the inductance matrix."
+)
 
 
 def _ensure_solver_mode_props(obj):
@@ -341,17 +352,43 @@ def _ensure_solver_mode_props(obj):
     Idempotent; called from ``__init__``, ``onDocumentRestored`` and the task
     panel, so a document saved before electrostatics existed picks them up and
     reads as full-wave -- which is what it was.
+
+    A document saved while the enumeration was shorter keeps its stored
+    *value* but would keep offering only the old *choices*: an enumeration's
+    list is saved with the document, so adding a label to ``MODE_LABELS``
+    reaches new documents only. The list is therefore re-written whenever it
+    differs, restoring the selection afterwards.
     """
     if not hasattr(obj, "SolverMode"):
         obj.addProperty(
             "App::PropertyEnumeration", "SolverMode", "Run",
-            "What to solve. 'Full wave (FDTD)' time-steps Maxwell's equations; "
-            "'Electrostatic' solves div(eps grad phi) = 0 once, with each PEC "
-            "body held at the potential set on it, and reports the fields, the "
-            "conductor charges and the capacitance matrix.",
+            _SOLVER_MODE_DOC,
         )
         obj.SolverMode = MODE_LABELS
         obj.SolverMode = MODE_LABELS[0]
+    else:
+        try:
+            choices = list(obj.getEnumerationsOfProperty("SolverMode") or [])
+        except Exception:                                      # noqa: BLE001
+            choices = list(MODE_LABELS)
+        if choices != MODE_LABELS:
+            current = str(obj.SolverMode)
+            obj.SolverMode = MODE_LABELS
+            obj.SolverMode = (current if current in MODE_LABELS
+                              else MODE_LABELS[0])
+            try:
+                obj.setDocumentationOfProperty("SolverMode", _SOLVER_MODE_DOC)
+            except Exception:                                  # noqa: BLE001
+                pass
+    if not hasattr(obj, "ExtractInductance"):
+        obj.addProperty(
+            "App::PropertyBool", "ExtractInductance", "Run",
+            "Magnetostatic mode only: extract the inductance matrix by driving "
+            "each current source in turn at 1 A. Costs one extra solve per "
+            "source, so it is worth clearing for a large model whose fields "
+            "are all that is wanted.",
+        )
+        obj.ExtractInductance = True
     if not hasattr(obj, "ExtractCapacitance"):
         obj.addProperty(
             "App::PropertyBool", "ExtractCapacitance", "Run",
@@ -444,10 +481,16 @@ def extract_capacitance(sim):
     return bool(getattr(sim, "ExtractCapacitance", True))
 
 
+def extract_inductance(sim):
+    """True when a magnetostatic run should also extract the L matrix."""
+    return bool(getattr(sim, "ExtractInductance", True))
+
+
 def apply_simulation_settings(sim, time_unit=None, frequency_unit=None,
                               max_time_s=None, max_frequency_hz=None,
                               subpixel=None, conformal_pec=None,
                               solver_mode_label=None, extract_cap=None,
+                              extract_ind=None,
                               previous_max_frequency_hz=None):
     """Write the simulation-wide settings the Simulation panel edits.
 
@@ -489,6 +532,8 @@ def apply_simulation_settings(sim, time_unit=None, frequency_unit=None,
         sim.SolverMode = solver_mode_label
     if extract_cap is not None:
         sim.ExtractCapacitance = bool(extract_cap)
+    if extract_ind is not None:
+        sim.ExtractInductance = bool(extract_ind)
     _drop_mode_convergence_props(sim)
     if max_frequency_hz is not None \
             and not expressions.is_bound(sim, "MaxFrequency"):
@@ -651,7 +696,11 @@ if _GUI_AVAILABLE:
                 "Electrostatic: solve for the potential once, with each PEC "
                 "body held at the potential set on it. Sources, ports and "
                 "time-series monitors are ignored; a snapshot monitor draws "
-                "phi, E or D on its plane."
+                "phi, E or D on its plane.\n"
+                "Magnetostatic: solve for the magnetic field once, driven by "
+                "Set Current loops and Current Ports. PEC expels the flux; a "
+                "conductor with a conductivity carries DC current. A snapshot "
+                "monitor draws A, B, H or J on its plane."
             )
 
             self._capacitance = QtWidgets.QCheckBox(
@@ -664,6 +713,21 @@ if _GUI_AVAILABLE:
                 "Energise each conductor in turn at 1 V with the rest grounded "
                 "and read a column of the Maxwell capacitance matrix off the "
                 "resulting charges. One extra solve per conductor."
+            )
+
+            self._inductance = QtWidgets.QCheckBox(
+                "Extract the inductance matrix"
+            )
+            self._inductance.setChecked(
+                bool(getattr(obj, "ExtractInductance", True))
+            )
+            self._inductance.setToolTip(
+                "Drive each current source in turn at 1 A with the rest open "
+                "and read a column of the inductance matrix off the flux each "
+                "one links. One extra solve per source. A Set Current loop's "
+                "own entry (its self-inductance) depends on the mesh -- it is "
+                "a wire a fraction of a cell thick -- so only its mutual "
+                "inductances are meaningful."
             )
 
             # Subpixel smoothing of dielectric interfaces (off for a new
@@ -714,6 +778,7 @@ if _GUI_AVAILABLE:
             layout.addRow("Max frequency:", self._max_freq)
             layout.addRow("Time steps:", self._steps)
             layout.addRow(self._capacitance)
+            layout.addRow(self._inductance)
             layout.addRow(self._subpixel)
             layout.addRow(self._conformal)
 
@@ -757,7 +822,24 @@ if _GUI_AVAILABLE:
                            self._freq, self._max_freq):
                 self._set_row_visible(widget, not static)
             self._set_row_visible(self._capacitance, electrostatic)
-            if electrostatic:
+            self._set_row_visible(self._inductance,
+                                  token == MODE_MAGNETOSTATIC)
+            if token == MODE_MAGNETOSTATIC:
+                self._info.setText(
+                    "Magnetostatic: solves curl(nu curl A) = J once on the "
+                    "same grid, driven by Set Current loops and Current Ports. "
+                    "A PEC body expels the flux (the high-frequency limit, "
+                    "external inductance only); a material with a conductivity "
+                    "carries DC current through its body, so the field enters "
+                    "it. Full-wave sources, ports and time-series monitors are "
+                    "ignored; a snapshot monitor draws A, B, H or J on its "
+                    "plane, and a Current Probe reads the loop integral of H. "
+                    "There is no max frequency: the Domain sizes its cell from "
+                    "the geometry, as in electrostatics. Boundary conditions "
+                    "are per-face on the Domain: Flux wall (B normal = 0, a "
+                    "perfectly conducting wall) or Symmetry (H tangential = 0)."
+                )
+            elif electrostatic:
                 self._info.setText(
                     "Electrostatic: solves div(eps grad phi) = 0 once on the "
                     "same grid, holding every PEC body at the potential set on "
@@ -824,6 +906,7 @@ if _GUI_AVAILABLE:
                 conformal_pec=self._conformal.isChecked(),
                 solver_mode_label=self._mode.currentText(),
                 extract_cap=self._capacitance.isChecked(),
+                extract_ind=self._inductance.isChecked(),
             )
             doc.commitTransaction()
             doc.recompute()
@@ -1087,7 +1170,27 @@ if _GUI_AVAILABLE:
             summary.get("Nx", "?"), summary.get("Ny", "?"), summary.get("Nz", "?"),
         )
         es = summary.get("electrostatic")
-        if es:
+        ms = summary.get("magnetostatic")
+        if ms:
+            lines = [grid_line]
+            for name, src in sorted((ms.get("sources") or {}).items()):
+                text = "  {}: {:.4g} A".format(
+                    name, float(src.get("current", 0.0)))
+                if src.get("resistance") is not None:
+                    text += ", R = {:.4g} ohm".format(
+                        float(src["resistance"]))
+                lines.append(text)
+            lines.append("Field energy: {:.6g} J".format(
+                ms.get("energy", 0.0)))
+            if ms.get("inductance"):
+                lines.append("Inductance matrix: {} sources".format(
+                    len(ms["inductance"].get("names", []))))
+            elif ms.get("inductance_skipped"):
+                lines.append("No inductance matrix -- {}".format(
+                    ms["inductance_skipped"]))
+            lines.append("Wall time: {:.2f} s".format(
+                summary.get("wall_time_s", 0.0)))
+        elif es:
             lines = [grid_line]
             charges = es.get("charges") or {}
             potentials = es.get("potentials") or {}
