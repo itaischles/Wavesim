@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="bar" x1="0" y1="4" x2="0" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c9d2dc"/><stop offset="1" stop-color="#7f8b97"/>
+    </linearGradient>
+  </defs>
+  <!-- the conductor, cut by a gap -->
+  <rect x="1.5" y="8" width="7.5" height="8" rx="1" fill="url(#bar)" stroke="#55606b"/>
+  <rect x="15" y="8" width="7.5" height="8" rx="1" fill="url(#bar)" stroke="#55606b"/>
+  <!-- terminal A (green) and terminal B (red): the two faces of the gap -->
+  <rect x="8.2" y="8" width="1.6" height="8" fill="#1fbf3a"/>
+  <rect x="14.2" y="8" width="1.6" height="8" fill="#e0453a"/>
+  <!-- the current driven across the gap, amber like every source -->
+  <path d="M9.6 12 H14 M11.8 9.8 L14.2 12 L11.8 14.2" fill="none" stroke="#d97706"
+        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

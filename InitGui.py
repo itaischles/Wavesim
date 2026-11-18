@@ -99,6 +99,7 @@ class WavesimWorkbench(Gui.Workbench):
                 "Wavesim_AddSpiceLinePort",
                 "Wavesim_SetPotential",
                 "Wavesim_SetCurrent",
+                "Wavesim_AddCurrentPort",
             )
             # Monitors: everything that records, point to whole-domain. The
             # field-along-curve monitor is electrostatic-only and greys out in

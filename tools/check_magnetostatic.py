@@ -43,6 +43,19 @@ matrix's assembly into ``summary.json``. So:
    (``PROBE_TOL``), and one linking nothing reads ~0 to the same accuracy.
 4. **Reverse**: the job written for a loop with ``Reverse`` is the same polygon
    in the opposite order, with the same current.
+5. **Current Port on a closed coax.** One PEC solid: a can (cavity radius
+   ``COAX_B``, length ``COAX_LEN``) whose inner rod (radius ``COAX_A``) is cut
+   by a ``COAX_GAP`` gap halfway along; the port sits across the gap, its two
+   faces picked with the API's face selectors. Current crosses the gap, runs
+   along the rod, and returns through the can, so the field lives only in
+   the cavity and the box walls do not matter. The inductance is the coax
+   formula over the whole length plus the gap's own internal part (the
+   channel carries the current as a uniform volume current, not on a PEC
+   surface): ``mu0/2pi ln(b/a) len + mu0/8pi gap``, conformal on, within
+   ``COAX_TOL``. Also: no resistance (an all-PEC circuit), the energy is
+   ``0.5 L I^2``, a circle around the rod reads +I (the sign, A to B along
+   +z) and one around the whole can reads ~0 (the return current cancels
+   it).
 
 ``freecadcmd`` swallows ``stdout``, so the report is also written to
 ``tools/magnetostatic.txt``. Exits non-zero on any failure.
@@ -86,6 +99,12 @@ M_TOL = 0.15          # relative, see the module docstring
 PROBE_TOL = 0.03      # off-grid circle, 6 cells in radius
 EXACT_TOL = 1.0e-6    # grid-aligned rectangle, relative to I1
 MU0 = 4.0e-7 * math.pi
+
+COAX_A, COAX_B, COAX_WALL = 1.0, 3.0, 1.0    # mm
+COAX_LEN, COAX_GAP = 10.0, 0.5               # mm, cavity length and rod gap
+COAX_CELL = 0.25
+COAX_I = 3.0                                 # A
+COAX_TOL = 0.02
 
 _lines = []
 _fail = []
@@ -230,6 +249,98 @@ def add_dual_rectangle(sim, spec):
         [x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]])
 
 
+def build_coax(doc):
+    """The closed coax with a gap in its rod, and a Current Port across it."""
+    import Part
+
+    r_out = COAX_B + COAX_WALL
+    can = Part.makeCylinder(r_out, COAX_LEN + 2 * COAX_WALL,
+                            FreeCAD.Vector(0, 0, -COAX_WALL))
+    can = can.cut(Part.makeCylinder(COAX_B, COAX_LEN))
+    z_gap = 0.5 * (COAX_LEN - COAX_GAP)
+    rod1 = Part.makeCylinder(COAX_A, z_gap)
+    rod2 = Part.makeCylinder(COAX_A, z_gap,
+                             FreeCAD.Vector(0, 0, z_gap + COAX_GAP))
+    solid = can.fuse([rod1, rod2]).removeSplitter()
+    coax = doc.addObject("Part::Feature", "Coax")
+    coax.Shape = solid
+    doc.recompute()
+    sim = api.new_simulation(doc, mode="magnetostatic")
+    api.assign_material(sim, bodies=[coax], material="PEC")
+    api.set_run_settings(sim, conformal_pec=True)
+    port = api.add_current_port(
+        sim, current=COAX_I, label="Gap",
+        terminal_a={"object": "Coax",
+                    "face": {"normal": "+z", "at_z": z_gap}},
+        terminal_b={"object": "Coax",
+                    "face": {"normal": "-z", "at_z": z_gap + COAX_GAP}})
+    zc = 0.25 * COAX_LEN
+    api.add_current_monitor(sim, label="Around rod", circle={
+        "center": [0, 0, zc], "radius": 0.5 * (COAX_A + COAX_B),
+        "normal": "z"})
+    api.add_current_monitor(sim, label="Around can", circle={
+        "center": [0, 0, zc], "radius": r_out + 0.6, "normal": "z"})
+    api.set_domain(sim, spacing=1.0, ms_boundaries="flux wall")
+    api.set_mesh(sim, cell_size=COAX_CELL)
+    doc.recompute()
+    return sim, port
+
+
+def check_coax():
+    doc = FreeCAD.newDocument("ws_ms_coax")
+    try:
+        sim, port = build_coax(doc)
+        spec, arrays = vox_mod.build_job_from_document(doc, reuse=False)
+        ports = spec["magnetostatic"]["ports"]
+        check(len(ports) == 1 and ports[0]["name"] == "Gap",
+              "job carries the Current Port")
+        p = ports[0]
+        n_a = p["terminals"]["a"]["normal"]
+        n_b = p["terminals"]["b"]["normal"]
+        check(n_a[2] > 0.999 and n_b[2] < -0.999,
+              "terminal A faces +z, terminal B faces -z")
+        ideal = math.pi * (COAX_A / COAX_CELL) ** 2 * (COAX_GAP / COAX_CELL)
+        cells = p["channel"]["cells"]
+        check(0.8 * ideal < cells < 1.2 * ideal,
+              "the gap is {} cells (a {:.0f}-cell cylinder)".format(
+                  cells, ideal))
+        check(abs(p["gap_m"] - COAX_GAP / 1000.0) < 1e-12,
+              "gap recorded as {} mm".format(COAX_GAP))
+
+        workdir, summary = run_job(spec, arrays)
+        m = summary["magnetostatic"]
+        say("coax run ({} x {} x {} cells, {:.1f} s, conformal {})".format(
+            summary["Nx"], summary["Ny"], summary["Nz"],
+            summary["wall_time_s"], summary["conformal_pec"]))
+        src = m["sources"]["Gap"]
+        check(all(n > 0 for n in src["terminal_nodes"]),
+              "both terminals found on the grid ({} / {} nodes)".format(
+                  *src["terminal_nodes"]))
+        check(src.get("resistance") is None,
+              "all-PEC circuit has no resistance")
+        L = m["inductance"]["matrix"][0][0]
+        exact = (MU0 / (2 * math.pi) * math.log(COAX_B / COAX_A) * COAX_LEN
+                 + MU0 / (8 * math.pi) * COAX_GAP) / 1000.0
+        rel = (L - exact) / exact
+        check(abs(rel) < COAX_TOL,
+              "coax L {:.6g} H vs {:.6g} H ({:+.2%}, tol {:.0%})".format(
+                  L, exact, rel, COAX_TOL))
+        w = 0.5 * L * COAX_I ** 2
+        check(abs(w - m["energy"]) <= 1e-6 * w,
+              "energy {:.6g} J = 0.5 L I^2 {:.6g} J".format(m["energy"], w))
+        rod = m["currents"].get("Around rod")
+        check(rod is not None and abs(rod - COAX_I) <= PROBE_TOL * COAX_I,
+              "circle around the rod reads {:.6g} A (expect +{} A)".format(
+                  rod if rod is not None else float("nan"), COAX_I))
+        out = m["currents"].get("Around can")
+        check(out is not None and abs(out) <= PROBE_TOL * COAX_I,
+              "circle around the whole can reads {:.3g} A".format(
+                  out if out is not None else float("nan")))
+        shutil.rmtree(workdir, ignore_errors=True)
+    finally:
+        FreeCAD.closeDocument(doc.Name)
+
+
 def main():
     doc = FreeCAD.newDocument("ws_ms_gate")
     try:
@@ -330,6 +441,12 @@ def main():
         _fail.append("exception: {}".format(exc))
     finally:
         FreeCAD.closeDocument(doc.Name)
+    try:
+        check_coax()
+    except Exception as exc:                                   # noqa: BLE001
+        import traceback
+        say(traceback.format_exc())
+        _fail.append("exception: {}".format(exc))
     say("FAILED ({})".format(len(_fail)) if _fail else "PASS")
     with open(REPORT, "w", encoding="utf-8") as handle:
         handle.write("\n".join(_lines) + "\n")

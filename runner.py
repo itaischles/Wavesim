@@ -181,7 +181,13 @@ job.json schema (Session 2)
         "method": "auto",                     # 'auto'|'direct'|'cg'
         "loops": [{"name":.., "path": [[x,y,z], ...],   # closed filament,
                    "current": 1.0}, ...],     # solver m, A, flows in point order
-        "ports": [...],                       # Current Ports (see Magnetostatics)
+        "ports": [{"name":.., "current": 1.0, # A, a -> b across the gap
+                   "terminals": {"a": {"point": [x,y,z], "normal": [..]},
+                                 "b": {...}},  # the two face planes, solver m
+                   "channel": {"lo": [i,j,k], "shape": [ni,nj,nk],
+                               "bits": "<base64 np.packbits, C order>",
+                               "cells": n},   # the gap's cells, a sub-block
+                   "gap_m": ..}, ...],
         "slices": [{"name":.., "field":"A"|"B"|"H"|"J",
                     "normal":"z", "position":..}, ...],
       },
@@ -419,7 +425,11 @@ high-frequency limit); a material with sigma carries the DC current of a port's
 return path.
 
 The sources are ``loops`` (closed filaments: their self-inductance depends on the
-mesh, their mutual inductance does not) and ``ports``. Slices are saved under the
+mesh, their mutual inductance does not) and ``ports``. A port's gap travels as a
+packed cell block in job.json (a voxel-cache hit copies materials.npz verbatim, so
+it cannot carry per-run extras); its terminals are derived here, as the gap's node
+closure on conductor nodes, split by the nearer face plane
+(:func:`_ms_port_masks`). Slices are saved under the
 same one-frame ``snapshot_*`` keys as the electrostatic ones, collocated to the
 nodes (``A_nodes`` .. ``J_nodes``), so they share the dual-cell edges and the
 results window draws them unchanged. Each Current Probe path in
@@ -1741,6 +1751,105 @@ def _ms_probe_currents(ws, np, grid, sol, specs):
     return out
 
 
+def _ms_unpack_mask(np, packed, shape):
+    """A full-grid cell mask from the voxeliser's packed block (``_pack_mask``)."""
+    import base64
+
+    lo = [int(v) for v in packed["lo"]]
+    sub_shape = tuple(int(v) for v in packed["shape"])
+    if any(l < 0 or l + s > n for l, s, n in zip(lo, sub_shape, shape)):
+        raise ValueError(
+            "a Current Port's gap block {} at {} does not fit the {} grid; "
+            "rebuild the job.".format(sub_shape, lo, shape))
+    bits = np.frombuffer(base64.b64decode(packed["bits"]), dtype=np.uint8)
+    sub = np.unpackbits(bits, count=int(np.prod(sub_shape))).astype(bool)
+    full = np.zeros(shape, dtype=bool)
+    full[lo[0]:lo[0] + sub_shape[0], lo[1]:lo[1] + sub_shape[1],
+         lo[2]:lo[2] + sub_shape[2]] = sub.reshape(sub_shape)
+    return full
+
+
+def _ms_node_closure(np, cells):
+    """Every node a corner of some cell in *cells* (the N-th node dropped).
+
+    Same convention as the solver's node masks: node ``(i,j,k)`` is the low
+    corner of cell ``(i,j,k)``, so cell ``(i,j,k)`` owns nodes ``i..i+1`` on
+    each axis, and a corner at index ``N`` is not carried.
+    """
+    nodes = np.array(cells, dtype=bool)
+    for axis in range(3):
+        lo = [slice(None)] * 3
+        hi = [slice(None)] * 3
+        lo[axis] = slice(0, -1)
+        hi[axis] = slice(1, None)
+        grown = nodes.copy()
+        grown[tuple(hi)] |= nodes[tuple(lo)]
+        nodes = grown
+    return nodes
+
+
+def _ms_port_masks(ws, np, grid, port):
+    """``(terminal_a, terminal_b, channel)`` for one Current Port job entry.
+
+    The channel is the gap's cells, less any PEC. A terminal is where that gap
+    meets a conductor: the channel's node closure restricted to conductor
+    nodes (the solver's own :func:`wavesim.parts.pec_node_mask`, plus the
+    nodes of sigma cells above the solver's conductor threshold), each such
+    node going to whichever of the two face planes it is nearer. By
+    construction the channel's closure then holds nodes of both terminals,
+    which is what ``add_port`` requires; whether each terminal is one contact
+    and the circuit closes is the solver's to decide, and it names the parts.
+    """
+    from wavesim.parts import pec_node_mask
+    from wavesim.magnetostatics import CONDUCTOR_SIGMA_THRESHOLD
+
+    name = str(port["name"])
+    shape = (grid.Nx, grid.Ny, grid.Nz)
+    channel = _ms_unpack_mask(np, port["channel"], shape)
+    if grid.pec_mask is not None:
+        channel &= ~np.asarray(grid.pec_mask, dtype=bool)
+    if not channel.any():
+        raise ValueError(
+            "Current Port {!r}: its gap holds no cell outside PEC. The gap "
+            "between the two faces must be empty.".format(name))
+
+    conductor_nodes = np.asarray(pec_node_mask(grid), dtype=bool)
+    if grid.is_lossy:
+        sigma = (np.asarray(grid.sigma_x, np.float64) + grid.sigma_y
+                 + grid.sigma_z) / 3.0
+        cells = (sigma > CONDUCTOR_SIGMA_THRESHOLD) & ~channel
+        if cells.any():
+            conductor_nodes |= _ms_node_closure(np, cells)
+    touch = _ms_node_closure(np, channel) & conductor_nodes
+
+    idx = np.nonzero(touch)
+    pts = np.stack([np.asarray(grid.x)[idx[0]], np.asarray(grid.y)[idx[1]],
+                    np.asarray(grid.z)[idx[2]]], axis=1)
+
+    def distance(key):
+        plane = port["terminals"][key]
+        p = np.asarray(plane["point"], dtype=np.float64)
+        n = np.asarray(plane["normal"], dtype=np.float64)
+        return np.abs((pts - p) @ (n / np.linalg.norm(n)))
+
+    d_a, d_b = distance("a"), distance("b")
+    term_a = np.zeros(shape, dtype=bool)
+    term_b = np.zeros(shape, dtype=bool)
+    near_a = d_a < d_b
+    near_b = d_b < d_a
+    term_a[tuple(i[near_a] for i in idx)] = True
+    term_b[tuple(i[near_b] for i in idx)] = True
+    for key, mask in (("A", term_a), ("B", term_b)):
+        if not mask.any():
+            raise ValueError(
+                "Current Port {!r}: terminal {}'s face meets no conductor on "
+                "the grid -- the gap's cells touch no PEC or conductive cell "
+                "on that side. Check that the face belongs to a PEC body or "
+                "one above {:g} S/m.".format(name, key,
+                                            CONDUCTOR_SIGMA_THRESHOLD))
+    return term_a, term_b, channel
+
+
 def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
     """Solve the magnetostatic problem described by *job* and write the results.
 
@@ -1770,6 +1879,17 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
         current = float(loop.get("current", 1.0))
         ms.add_loop(name, np.asarray(loop["path"], dtype=np.float64), current)
         sources[name] = {"kind": "loop", "current": current}
+    for port in ports:
+        name = str(port["name"])
+        current = float(port.get("current", 1.0))
+        term_a, term_b, channel = _ms_port_masks(ws, np, grid, port)
+        ms.add_port(name, term_a, term_b, channel, current)
+        sources[name] = {
+            "kind": "port", "current": current,
+            "channel_cells": int(np.count_nonzero(channel)),
+            "terminal_nodes": [int(np.count_nonzero(term_a)),
+                               int(np.count_nonzero(term_b))],
+        }
 
     n_sources = len(sources)
     inductance = bool(cfg.get("inductance")) and n_sources >= 1

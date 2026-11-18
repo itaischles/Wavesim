@@ -230,6 +230,7 @@ def combined_bbox_mm(sim, materials):
     bbox = _expand_bbox_points(bbox, spice_line_port_points_mm(sim))
     bbox = _expand_bbox_points(bbox, lumped_port_points_mm(sim))
     bbox = _expand_bbox_points(bbox, current_loop_points_mm(sim))
+    bbox = _expand_bbox_points(bbox, current_port_points_mm(sim))
     bbox = _expand_bbox_axis(bbox, snapshot_axis_offsets(sim))
     return bbox
 
@@ -246,6 +247,20 @@ def current_loop_points_mm(sim):
     from wavesim_gui import current_loop as loop_mod
 
     return loop_mod.loop_points_mm(sim)
+
+
+def current_port_points_mm(sim):
+    """World-mm bbox corners of every Current Port's gap, in every mode.
+
+    The gap lies between faces of bodies the materials already bound, so this
+    normally changes nothing; it is here for the same reason as
+    :func:`current_loop_points_mm`.
+    """
+    if sim is None:
+        return []
+    from wavesim_gui import current_port as port_mod
+
+    return port_mod.port_points_mm(sim)
 
 
 def _grid_extent(bbox, cell_mm, spacing_lo_mm, spacing_hi_mm, pad_lo, pad_hi):
@@ -2591,6 +2606,7 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
     """
     from wavesim_gui import domain as domain_mod
     from wavesim_gui import current_loop as loop_mod
+    from wavesim_gui import current_port as port_mod
     from wavesim_gui import monitors as monitors_mod
     from wavesim_gui.commands import MODE_MAGNETOSTATIC, extract_inductance
 
@@ -2602,7 +2618,10 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
     deflection = monitors_mod._path_deflection_mm(sim)
     loops = [s for s in (loop_mod.loop_spec(o, origin_m, deflection)
                          for o in loop_mod.find_current_loops(sim)) if s]
-    ports = []
+    ports = [s for s in (_current_port_spec(o, vox)
+                         for o in port_mod.find_current_ports(sim)) if s]
+    for message in port_mod.return_path_warnings(sim):
+        FreeCAD.Console.PrintWarning("Wavesim: " + message + "\n")
     # Unlike capacitance, one source is already a matrix worth having: a lone
     # port's 1x1 entry *is* its inductance. Only a model with no source at all
     # has nothing to extract (and nothing to solve -- the runner refuses it).
@@ -2646,6 +2665,128 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
         # The part labels behind ``pec_id``: the solver names bodies in its
         # return-path (KCL) refusals and splits surface current by part.
         "pec_names": dict(vox.get("pec_names") or {}),
+    }
+
+
+def _node_axes_mm(vox):
+    """World-mm node coordinates (``N + 1`` per axis) of the voxelised grid."""
+    import numpy as np
+
+    grid = vox["grid"]
+    out = []
+    for axis, o in zip("xyz", vox["origin_m"]):
+        if axis in grid:
+            out.append((np.asarray(grid[axis], dtype=np.float64) + o)
+                       * _MM_PER_M)
+        else:
+            n = int(grid["N" + axis])
+            d = float(grid["d" + axis])
+            out.append((o + np.arange(n + 1, dtype=np.float64) * d)
+                       * _MM_PER_M)
+    return out
+
+
+def _port_channel(solid, vox):
+    """``(lo, mask)``: the cells of *solid* (a port's gap), PEC cells removed.
+
+    A cell belongs to the channel when its centre is inside the solid -- the
+    rule the coarse sweep uses for every body, so the channel and the
+    conductors either side of it tile the grid without overlap or a sliver of
+    air between them. Tested one z-layer at a time through the voxeliser's own
+    section test over the solid's bounding block only, which is all a gap
+    occupies. *lo* is the block's first cell index and *mask* a boolean block;
+    ``None`` when no cell centre falls inside (a gap thinner than a cell).
+    """
+    import numpy as np
+
+    nodes = _node_axes_mm(vox)
+    centres = [0.5 * (n[:-1] + n[1:]) for n in nodes]
+    bb = solid.BoundBox
+    spans = []
+    for c, lo, hi in zip(centres, (bb.XMin, bb.YMin, bb.ZMin),
+                         (bb.XMax, bb.YMax, bb.ZMax)):
+        idx = np.nonzero((c >= lo) & (c <= hi))[0]
+        if idx.size == 0:
+            return None
+        spans.append((int(idx[0]), int(idx[-1]) + 1))
+    (i0, i1), (j0, j1), (k0, k1) = spans
+    xs, ys = centres[0][i0:i1], centres[1][j0:j1]
+    dmin = min(float(np.min(np.diff(nodes[0]))),
+               float(np.min(np.diff(nodes[1]))))
+    deflection = max(dmin * COARSE_CHORD_FRACTION, dmin * 1.0e-6)
+    z_axis = FreeCAD.Vector(0.0, 0.0, 1.0)
+    mask = np.zeros((i1 - i0, j1 - j0, k1 - k0), dtype=bool)
+    for kk, k in enumerate(range(k0, k1)):
+        inside = _layer_inside_lattice(solid, z_axis, float(centres[2][k]),
+                                       xs, ys, deflection)
+        if inside is not None:
+            mask[:, :, kk] = inside
+    pec = (vox.get("arrays") or {}).get("pec_mask")
+    if pec is not None:
+        mask &= ~np.asarray(pec[i0:i1, j0:j1, k0:k1], dtype=bool)
+    if not mask.any():
+        return None
+    return (i0, j0, k0), mask
+
+
+def _pack_mask(lo, mask):
+    """A cell-mask block as JSON: first index, shape, and base64 packed bits.
+
+    The channel travels in job.json rather than materials.npz because a voxel
+    cache hit copies the cached materials.npz verbatim: an extra array there
+    would mean recompressing every array on every run that has a port.
+    """
+    import base64
+
+    import numpy as np
+
+    return {
+        "lo": [int(v) for v in lo],
+        "shape": [int(v) for v in mask.shape],
+        "bits": base64.b64encode(
+            np.packbits(mask.ravel(order="C")).tobytes()).decode("ascii"),
+        "cells": int(np.count_nonzero(mask)),
+    }
+
+
+def _current_port_spec(obj, vox):
+    """The job.json port dict for one Current Port, or ``None`` (warned)."""
+    import numpy as np
+
+    from wavesim_gui import current_port as port_mod
+
+    problem = port_mod.port_problem(obj)
+    if problem is not None:
+        FreeCAD.Console.PrintWarning(
+            "Wavesim: {} is skipped: {}.\n".format(obj.Label, problem))
+        return None
+    solid = port_mod.channel_solid(obj)
+    channel = _port_channel(solid, vox)
+    gap = port_mod.gap_mm(obj) or 0.0
+    # The finest cell the gap's normal can cross: on a graded grid the gap is
+    # usually where the snapper put fine cells, so the smallest one is fair.
+    fa, _fb, _p = port_mod.terminal_faces(obj)
+    normal = port_mod.lumped_mod._face_plane(fa)[1]
+    axis = max(range(3), key=lambda a: abs((normal.x, normal.y, normal.z)[a]))
+    cell = float(np.min(np.diff(_node_axes_mm(vox)[axis])))
+    if channel is None:
+        FreeCAD.Console.PrintWarning(
+            "Wavesim: {} is skipped: its {:.4g} mm gap holds no whole cell "
+            "(the finest cell along {} is {:.4g} mm). Widen the gap or refine "
+            "the mesh there.\n".format(obj.Label, gap, "xyz"[axis], cell))
+        return None
+    if gap < cell * (1.0 - 1.0e-6):
+        FreeCAD.Console.PrintWarning(
+            "Wavesim: {}: its {:.4g} mm gap is thinner than a cell ({:.4g} mm "
+            "along {}), so the gap is rounded to one cell layer.\n".format(
+                obj.Label, gap, cell, "xyz"[axis]))
+    lo, mask = channel
+    return {
+        "name": str(obj.Label or obj.Name),
+        "current": float(obj.Current),
+        "terminals": port_mod.terminal_planes_m(obj, vox["origin_m"]),
+        "channel": _pack_mask(lo, mask),
+        "gap_m": gap / _MM_PER_M,
     }
 
 

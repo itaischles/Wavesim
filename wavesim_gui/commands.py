@@ -1237,6 +1237,7 @@ if _GUI_AVAILABLE:
     from wavesim_gui import refine  # noqa: F401  (registers Wavesim_RefineBody)
     from wavesim_gui import potentials  # noqa: F401  (registers Wavesim_SetPotential)
     from wavesim_gui import current_loop  # noqa: F401  (registers Wavesim_SetCurrent)
+    from wavesim_gui import current_port  # noqa: F401  (registers Wavesim_AddCurrentPort)
     from wavesim_gui import source  # noqa: F401  (registers Wavesim_AddSource)
     from wavesim_gui import modal_port  # noqa: F401  (registers Wavesim_AddModalPort)
     from wavesim_gui import gaussian_beam  # noqa: F401  (registers Wavesim_AddGaussianBeam)

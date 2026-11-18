@@ -61,7 +61,7 @@ from wavesim_gui.api_common import ApiError, api_function
 __all__ = [
     "add_source", "add_gaussian_beam", "add_lumped_port", "add_modal_port",
     "add_spice_line_port", "add_spice_tem_port", "set_excitation",
-    "set_potential", "add_current_loop",
+    "set_potential", "add_current_loop", "add_current_port",
     "configure_port_matrix", "port_matrix_plan",
     "export_port_matrix_jobs", "load_port_matrix_results",
 ]
@@ -1188,6 +1188,53 @@ def add_current_loop(sim=None, *, curve=None, current=1.0, reverse=False,
         if problem is not None:
             raise ApiError("{!r} was created but cannot drive a run: "
                            "{}.".format(obj.Label, problem))
+    return obj
+
+
+@api_function("magnetostatics")
+def add_current_port(sim=None, *, terminal_a=None, terminal_b=None,
+                     current=1.0, label=None):
+    """Drive a DC current across a gap in a conductor (magnetostatic mode).
+
+    Same as *Add Current Port*. Positive current leaves ``terminal_a``,
+    crosses the gap to ``terminal_b``, and returns from B to A through the
+    conductor (PEC, a conductive body, or the flux walls). The gap between
+    the two faces is the port's channel and must hold no metal.
+
+    :param terminal_a: ``{"object": ref, "face": selector}`` -- the flat face
+        on the side the current leaves from, e.g. ``{"object": "Wire",
+        "face": {"normal": "+z", "at_z": 4}}``.
+    :param terminal_b: the flat face across the gap from it.
+    :param current: amperes, a number or a quantity such as ``"500 mA"``.
+    :param label: optional label for the new object.
+    :returns: the new Current Port object.
+    """
+    from wavesim_gui import commands
+    from wavesim_gui import current_port as port_mod
+
+    sim = c.get_sim(sim)
+    doc = sim.Document
+    if not commands.is_magnetostatic(sim):
+        raise ApiError("A Current Port only applies to a magnetostatic "
+                       "simulation; switch the solver mode to "
+                       "'magnetostatic' first.")
+    if terminal_a is None or terminal_b is None:
+        raise ApiError("A Current Port needs both terminal_a and terminal_b: "
+                       "the two flat faces either side of the gap.")
+    link_a = _link_sub(doc, terminal_a, "terminal_a", kinds=("face",))
+    link_b = _link_sub(doc, terminal_b, "terminal_b", kinds=("face",))
+    amps = _amperes(current)
+    label = _new_label(doc, label, "current port")
+    with _creating(doc, "Wavesim: Add Current Port"):
+        obj = port_mod.new_current_port(sim, link_a, link_b)
+        obj.Current = amps
+        if label:
+            obj.Label = label
+    doc.recompute()
+    problem = port_mod.port_problem(obj)
+    if problem is not None:
+        raise ApiError("{!r} was created but cannot drive a run: "
+                       "{}.".format(obj.Label, problem))
     return obj
 
 
