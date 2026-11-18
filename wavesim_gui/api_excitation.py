@@ -75,17 +75,18 @@ c.register_dimensions({"WavesimPotential": "voltage"})
 # --------------------------------------------------------------------------- #
 
 def _require_fdtd(sim, what):
-    """Refuse a full-wave-only object in an electrostatic simulation.
+    """Refuse a full-wave-only object in a static simulation.
 
     Mirrors the commands' ``IsActive`` (``commands.fdtd_only_active``): the
-    toolbar greys sources and ports out in electrostatic mode.
+    toolbar greys sources and ports out in either static mode.
     """
     from wavesim_gui import commands
 
-    if commands.is_electrostatic(sim):
+    if commands.is_static(sim):
         raise ApiError(
             "{} only applies to a full-wave (FDTD) simulation, and this one is "
-            "electrostatic. Switch the solver mode to 'fdtd' first.".format(what))
+            "{}. Switch the solver mode to 'fdtd' first.".format(
+                what, commands.solver_mode(sim)))
 
 
 def _new_label(doc, label, what):

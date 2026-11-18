@@ -322,6 +322,7 @@ def conformal_pec(sim):
 # nothing about it changes.
 MODE_FDTD = "fdtd"
 MODE_ELECTROSTATIC = "electrostatic"
+MODE_MAGNETOSTATIC = "magnetostatic"
 
 # Units an electrostatic run's PROGRESS lines count in: thousandths of the run.
 # Must match ``ES_PROGRESS_STEPS`` in runner.py.
@@ -390,7 +391,7 @@ def unset_conductor_mode(sim):
 
 
 def solver_mode(sim):
-    """``MODE_FDTD`` or ``MODE_ELECTROSTATIC`` for *sim*.
+    """``MODE_FDTD``, ``MODE_ELECTROSTATIC`` or ``MODE_MAGNETOSTATIC`` for *sim*.
 
     A document with no ``SolverMode`` (or an unrecognised one) is full-wave:
     that is what every simulation was before the property existed.
@@ -405,18 +406,37 @@ def is_electrostatic(sim):
     return solver_mode(sim) == MODE_ELECTROSTATIC
 
 
+def is_magnetostatic(sim):
+    """True when *sim* is set to solve magnetostatics rather than time-step."""
+    return solver_mode(sim) == MODE_MAGNETOSTATIC
+
+
+def is_static(sim):
+    """True when *sim* solves a static problem: there is no time axis.
+
+    The question most mode checks actually ask. A static run of either kind has
+    no absorber, sizes its cells from the geometry rather than a wavelength,
+    hides the max frequency, and has nothing for a source, port or beam to
+    drive. Use :func:`is_electrostatic` / :func:`is_magnetostatic` only where the
+    answer depends on *which* static problem it is -- potentials and phi/E/D on
+    one side, currents and A/B/H/J on the other, each with its own boundary
+    set and its own matrix.
+    """
+    return solver_mode(sim) in (MODE_ELECTROSTATIC, MODE_MAGNETOSTATIC)
+
+
 def fdtd_only_active(doc=None):
     """``IsActive`` for a command that only means something in a full-wave run.
 
-    Sources, ports and beams all drive a time axis, and an electrostatic run has
-    none -- ``voxelize._electrostatic_warnings`` says as much before the solve
-    and the runner ignores them. Greying the buttons says it earlier, at the
+    Sources, ports and beams all drive a time axis, and a static run (either
+    kind) has none -- the static job builders' warnings say as much before the
+    solve and the runner ignores them. Greying the buttons says it earlier, at the
     point where one would be added, and does it the way FreeCAD says to: a
     disabled command stays visible, so the toolbar does not change shape as the
     solver mode is switched.
     """
     sim = active_simulation(FreeCAD.ActiveDocument if doc is None else doc)
-    return sim is not None and not is_electrostatic(sim)
+    return sim is not None and not is_static(sim)
 
 
 def extract_capacitance(sim):
@@ -730,10 +750,12 @@ if _GUI_AVAILABLE:
             unit follows it -- nothing else in an electrostatic run displays a
             frequency.
             """
-            electrostatic = _MODE_TOKENS.get(str(label)) == MODE_ELECTROSTATIC
+            token = _MODE_TOKENS.get(str(label))
+            electrostatic = token == MODE_ELECTROSTATIC
+            static = token in (MODE_ELECTROSTATIC, MODE_MAGNETOSTATIC)
             for widget in (self._time, self._max_time, self._steps,
                            self._freq, self._max_freq):
-                self._set_row_visible(widget, not electrostatic)
+                self._set_row_visible(widget, not static)
             self._set_row_visible(self._capacitance, electrostatic)
             if electrostatic:
                 self._info.setText(
@@ -939,7 +961,9 @@ if _GUI_AVAILABLE:
             FreeCAD.Console.PrintMessage(
                 "Wavesim: running job in {}\n".format(workdir)
             )
-            electrostatic = spec.get("mode") == MODE_ELECTROSTATIC
+            # Either static mode: one solve, no time steps, no partial results.
+            static = spec.get("mode") in (MODE_ELECTROSTATIC,
+                                          MODE_MAGNETOSTATIC)
 
             # The default: the solver in its own console window, FreeCAD free
             # meanwhile. The Results tree is built when the run ends -- unless
@@ -977,17 +1001,17 @@ if _GUI_AVAILABLE:
                 run_mod.start_console_run(
                     workdir, on_done, parent=Gui.getMainWindow(),
                     title="Wavesim - {}".format(doc.Label),
-                    percent=electrostatic,
-                    # An electrostatic solve has no "so far" to show.
-                    on_partial=None if electrostatic else on_partial,
+                    percent=static,
+                    # A static solve has no "so far" to show.
+                    on_partial=None if static else on_partial,
                 )
                 return
 
-            # An electrostatic job has no time steps to count: the runner
-            # reports how far each solve's residual has fallen toward its
-            # tolerance instead, in thousandths of the whole run, so the dialog
-            # shows a percentage rather than a step count.
-            if electrostatic:
+            # A static job has no time steps to count: the runner reports how
+            # far each solve's residual has fallen toward its tolerance instead,
+            # in thousandths of the whole run, so the dialog shows a percentage
+            # rather than a step count.
+            if static:
                 summary = run_mod.run_job(
                     workdir, ES_PROGRESS_STEPS, parent=Gui.getMainWindow(),
                     message="Solving electrostatics...", percent=True,

@@ -36,7 +36,7 @@ closing the document. And the shape is copied without its mesh first, so
 whether the 3D view has tessellated it yet cannot change the answer. Hashing
 takes ~2 ms a document.
 
-One slot per solver mode (``fdtd``, ``electrostatic``): the two never share a
+One slot per solver mode (``fdtd``, ``electrostatic``, ``magnetostatic``): they never share a
 voxelisation -- electrostatics drops the PML shell, which moves grid lines, and
 adds a conductor-label array -- so a single slot would be overwritten every time
 a document alternates between them.

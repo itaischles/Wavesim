@@ -267,7 +267,7 @@ def _sizing_for(sim, default_padding):
     (so a document without a domain runs as before).
     """
     from wavesim_gui import domain as domain_mod
-    from wavesim_gui.commands import is_electrostatic
+    from wavesim_gui.commands import is_static
 
     dom = domain_mod.find_domain(sim) if sim else None
     if dom is not None:
@@ -275,7 +275,7 @@ def _sizing_for(sim, default_padding):
             dom,
             force_pml_faces=domain_mod.pml_port_faces(sim),
             modal_faces=domain_mod.modal_port_faces(sim),
-            electrostatic=is_electrostatic(sim),
+            static=is_static(sim),
         )
         return p["spacing_lo"], p["spacing_hi"], p["pad_lo"], p["pad_hi"], dom
     pad = (default_padding, default_padding, default_padding)
@@ -2310,17 +2310,20 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     # the single source of truth, so the grid padding *and* the emitted boundary
     # (below) agree with the drawn box and node arrays, which are built from the
     # same two face lists.
-    # Needed here, before the grid params: an electrostatic run has no absorber,
-    # and the shell of uniform coarse cells a PML thickness reserves at each face
-    # would otherwise discard the feature snaps there (see domain_grid_params).
-    from wavesim_gui.commands import is_electrostatic
+    # Needed here, before the grid params: a static run (either kind) has no
+    # absorber, and the shell of uniform coarse cells a PML thickness reserves
+    # at each face would otherwise discard the feature snaps there (see
+    # domain_grid_params).
+    from wavesim_gui.commands import (is_electrostatic, is_static,
+                                      solver_mode)
 
+    static = is_static(sim)
     electrostatic = is_electrostatic(sim)
     grid_params = domain_mod.domain_grid_params(
         dom,
         force_pml_faces=domain_mod.pml_port_faces(sim),
         modal_faces=domain_mod.modal_port_faces(sim),
-        electrostatic=electrostatic,
+        static=static,
     )
     spacing_lo = grid_params["spacing_lo"]
     spacing_hi = grid_params["spacing_hi"]
@@ -2358,11 +2361,13 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     from wavesim_gui.commands import conformal_pec
 
     want_conformal, area_threshold = conformal_pec(sim)
-    # Electrostatics: the solve addresses conductors by name, so every PEC body
-    # is labelled. Only in that mode -- a full-wave materials.npz gains nothing
-    # from an identity the FDTD update cannot read.
+    # Static modes address conductors by name -- electrostatics to hold each at
+    # a potential, magnetostatics to name the bodies in its return-path (KCL)
+    # messages and to split surface current by part -- so every PEC body is
+    # labelled. Only there: a full-wave materials.npz gains nothing from an
+    # identity the FDTD update cannot read.
     conductor_names = None
-    if electrostatic:
+    if static:
         conductor_names = {
             str(body.Name): name
             for body, name, _volts in materials_mod.conductors(sim)
@@ -2372,7 +2377,9 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     if reuse:
         from wavesim_gui import voxcache
 
-        mode = "electrostatic" if electrostatic else "fdtd"
+        # One cache slot per solver mode: the job token, so the two static
+        # modes do not evict each other's voxelisation.
+        mode = solver_mode(sim)
         sweep = (lambda *args, **kwargs:
                  voxcache.voxelize(doc, mode, *args, **kwargs))
     else:

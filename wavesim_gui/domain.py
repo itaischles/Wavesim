@@ -394,15 +394,14 @@ class DomainObject:
         # absorber and the background gap on their face entirely.
         force_faces = pml_port_faces(sim)
         modal_faces = modal_port_faces(sim)
-        # An electrostatic run has no absorber at all: no drawn PML box, and --
-        # the part that moves numbers -- no reserved shell of uniform coarse
-        # cells eating the feature snaps at each face.
-        from wavesim_gui.commands import is_electrostatic
+        # A static run (either kind) has no absorber at all: no drawn PML box,
+        # and -- the part that moves numbers -- no reserved shell of uniform
+        # coarse cells eating the feature snaps at each face.
+        from wavesim_gui.commands import is_static
 
-        es = is_electrostatic(sim)
         params = domain_grid_params(
             obj, force_pml_faces=force_faces, modal_faces=modal_faces,
-            electrostatic=es)
+            static=is_static(sim))
         sp_lo = tuple(s * _MM_PER_M for s in params["spacing_lo"])
         sp_hi = tuple(s * _MM_PER_M for s in params["spacing_hi"])
         pad_lo, pad_hi = params["pad_lo"], params["pad_hi"]
@@ -790,7 +789,8 @@ def suggested_cell_size_m(sim, domain=None, cells_per_wavelength=None,
                           cells_per_feature=None):
     """Cell size (metres) to fill the Domain's ``Dx/Dy/Dz`` automatically.
 
-    **Electrostatic mode** takes a different driver entirely:
+    **Static modes** (electrostatic and magnetostatic) take a different driver
+    entirely:
     :func:`feature_cell_size_m`, cells across the model's thinnest feature.
     There is no wavelength to count against, and a permittivity does not change
     what a Laplace solve needs from its mesh -- only the geometry does. The same
@@ -809,13 +809,13 @@ def suggested_cell_size_m(sim, domain=None, cells_per_wavelength=None,
       without meshing the whole domain that fine.
 
     Returns ``None`` when the driver has nothing to work from -- an unset max
-    frequency in full wave, no assigned geometry in electrostatics.
+    frequency in full wave, no assigned geometry in a static mode.
     """
-    from wavesim_gui.commands import is_electrostatic
+    from wavesim_gui.commands import is_static
 
     if domain is None:
         domain = find_domain(sim)
-    if is_electrostatic(sim):
+    if is_static(sim):
         return feature_cell_size_m(sim, domain, cells_per_feature)
     if domain is not None and getattr(domain, "UseNonuniformGrid", False):
         eps_bg, mu_bg = background_eps_mu(domain)
@@ -1106,13 +1106,13 @@ def shell_geometry_warnings(sim, domain):
 
     if domain is None or sim is None:
         return []
-    from wavesim_gui.commands import is_electrostatic
+    from wavesim_gui.commands import is_static
 
     params = domain_grid_params(
         domain, force_pml_faces=pml_port_faces(sim),
         modal_faces=modal_port_faces(sim),
-        electrostatic=is_electrostatic(sim))
-    # In electrostatic mode ``pml_faces`` is empty by construction, so this
+        static=is_static(sim))
+    # In a static mode ``pml_faces`` is empty by construction, so this
     # falls out here: there is no absorber for a body to be buried in.
     pml_faces = set(params["pml_faces"])
     if not pml_faces:
@@ -1185,7 +1185,7 @@ def electrostatic_boundary(domain):
 
 
 def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
-                       electrostatic=False):
+                       static=False):
     """Map a domain's per-face boundary settings to grid/solver parameters.
 
     Returns a dict with ``spacing_lo``/``spacing_hi`` (per-axis background gaps in
@@ -1215,7 +1215,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
     plane must cut. *modal_faces* wins over *force_pml_faces* for a face named by
     both (a port cannot both terminate a face and hide behind an absorber).
 
-    *electrostatic* strips the absorber out entirely: no ``pml_faces``, zero
+    *static* (electrostatic or magnetostatic) strips the absorber out entirely: no ``pml_faces``, zero
     ``pad_*``, ``d_pml`` 0. Not merely cosmetic. The absorber costs a static
     solve no *extent* -- it lies inside the box -- but ``pad_lo``/``pad_hi``
     reserve those cells as **uniform coarse** ones and
@@ -1225,7 +1225,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
     where a conductor run out to a face lands. A static field has no curl for an
     absorber to correct, so there is nothing to keep.
     """
-    d_pml = 0 if electrostatic else int(getattr(domain, "PMLThickness", 8))
+    d_pml = 0 if static else int(getattr(domain, "PMLThickness", 8))
     bc = {face: getattr(domain, prop) for face, prop, _doc in _FACE_PROPS}
     for face in force_pml_faces or ():
         if face in bc:
@@ -1238,7 +1238,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
     # coloured grid lines to mark, so the list is empty rather than a set of
     # faces whose shell happens to be zero cells deep -- ``execute`` reads it to
     # decide whether to draw an inner box at all.
-    pml_faces = [] if electrostatic else [f for f in _FACES
+    pml_faces = [] if static else [f for f in _FACES
                                           if bc.get(f) == "PML"]
     pec_faces = [f for f in _FACES if bc.get(f) == "PEC"]
     modal = [f for f in _FACES if bc.get(f) == _BC_MODAL]
@@ -1334,13 +1334,13 @@ def notify_materials_changed(doc):
                 bodies.append(body)
     if hasattr(domain, "TrackedBodies"):
         domain.TrackedBodies = bodies
-    # In electrostatics the geometry *is* the cell-size driver, the way the max
+    # In a static mode the geometry *is* the cell-size driver, the way the max
     # frequency is in full wave, so a change to the assigned set re-derives the
     # size just as the Simulation panel does when the frequency changes.
-    # Without this, switching to electrostatic before assigning anything (the
+    # Without this, switching to a static mode before assigning anything (the
     # natural order) found no feature to measure and left the 1 mm default.
-    from wavesim_gui.commands import is_electrostatic
-    if is_electrostatic(sim):
+    from wavesim_gui.commands import is_static
+    if is_static(sim):
         size_m = feature_cell_size_m(sim, domain)
         if size_m is not None:
             domain.Dx = domain.Dy = domain.Dz = "{} mm".format(size_m * 1000.0)
@@ -1849,9 +1849,16 @@ if _GUI_AVAILABLE:
             # driver this panel offers (a wavelength has no meaning in a static
             # solve), whether the absorber rows exist at all, and which of the
             # two per-face boundary property sets the combos below edit.
-            from wavesim_gui.commands import active_simulation, is_electrostatic
+            from wavesim_gui.commands import (active_simulation,
+                                              is_electrostatic, is_static)
 
-            self._es = is_electrostatic(active_simulation(obj.Document))
+            _mode_sim = active_simulation(obj.Document)
+            # Two different questions. ``_static``: is there a time axis at all
+            # (resolution driver, absorber rows, port-locked faces)? ``_es``:
+            # which per-face boundary set this panel edits, and what it says
+            # about it -- the one place the kind of static problem matters.
+            self._static = is_static(_mode_sim)
+            self._es = is_electrostatic(_mode_sim)
 
             form = QtWidgets.QWidget()
             form.setWindowTitle("Wavesim Domain")
@@ -1910,7 +1917,7 @@ if _GUI_AVAILABLE:
             )
 
             self._default_btn = QtWidgets.QPushButton(
-                "Default from geometry" if self._es
+                "Default from geometry" if self._static
                 else "Default from max frequency"
             )
             self._default_btn.clicked.connect(self._apply_default_cell_size)
@@ -2035,8 +2042,8 @@ if _GUI_AVAILABLE:
             layout.addRow("Cell size dz:", self._dz)
             layout.addRow("Resolution:", self._cpw)
             layout.addRow("Resolution:", self._cpf)
-            self._set_row_visible(self._cpw, not self._es)
-            self._set_row_visible(self._cpf, self._es)
+            self._set_row_visible(self._cpw, not self._static)
+            self._set_row_visible(self._cpf, self._static)
             layout.addRow("", self._default_btn)
             layout.addRow(self._nonuniform)
             layout.addRow("Max grading ratio:", self._ratio)
@@ -2057,7 +2064,7 @@ if _GUI_AVAILABLE:
             # than left inert: a leftover thickness used to reserve a shell of
             # uniform coarse cells at each face and throw away the feature snaps
             # inside it, so the row read as free and was not.
-            self._set_row_visible(self._dpml, not self._es)
+            self._set_row_visible(self._dpml, not self._static)
 
             # Per-face boundary conditions. A "same on all faces" checkbox drives
             # every face from the first (X min) combo and greys the rest out.
@@ -2086,8 +2093,9 @@ if _GUI_AVAILABLE:
             # as its own locked entry rather than an editable combo that silently
             # does not apply. Electrostatics ignores ports entirely, so nothing is
             # locked there.
-            self._modal_faces = set() if self._es else set(modal_port_faces(_sim))
-            self._port_faces = (set() if self._es
+            self._modal_faces = (set() if self._static
+                                 else set(modal_port_faces(_sim)))
+            self._port_faces = (set() if self._static
                                 else set(pml_port_faces(_sim)) - self._modal_faces)
             self._combos = {}
             for face, prop, _doc in self._bc_props:
@@ -2429,7 +2437,7 @@ if _GUI_AVAILABLE:
             from wavesim_gui.commands import active_simulation
 
             sim = active_simulation(self.obj.Document)
-            if self._es:
+            if self._static:
                 size_m = feature_cell_size_m(
                     sim, self.obj, cells_per_feature=self._cpf.value()
                 )
@@ -2487,9 +2495,9 @@ if _GUI_AVAILABLE:
                 QtWidgets.QMessageBox.warning(
                     Gui.getMainWindow(), "Wavesim Domain",
                     "Assign at least one body to a material first: an "
-                    "electrostatic mesh is sized from the geometry, so with "
+                    "static mesh is sized from the geometry, so with "
                     "nothing assigned there is no feature to resolve."
-                    if self._es else
+                    if self._static else
                     "Set a positive max frequency on the Simulation first "
                     "(double-click the Simulation object).",
                 )

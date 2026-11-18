@@ -425,7 +425,7 @@ def mesh_info(sim=None):
                                   domain_mod.min_spacings_m(domain)]
     except Exception:
         info["min_spacing_mm"] = info["cell_size_mm"]
-    if commands.is_electrostatic(sim):
+    if commands.is_static(sim):
         info["dt_s"] = None
         info["steps"] = None
     else:
@@ -917,6 +917,7 @@ def validate_setup(sim=None, max_cells=None, throughput=None):
     errors, warnings = [], []
     domain = _domain(sim)
     electrostatic = commands.is_electrostatic(sim)
+    static = commands.is_static(sim)
     mats = materials_mod.find_materials(sim)
     assigned = []
     for mat in mats:
@@ -987,7 +988,7 @@ def validate_setup(sim=None, max_cells=None, throughput=None):
             errors.append("{!r} at {} mm is outside the domain {}..{} "
                           "mm.".format(obj.Label, _fmt(point), _fmt(lo),
                                        _fmt(hi)))
-        elif not electrostatic and not _inside(point, ilo, ihi):
+        elif not static and not _inside(point, ilo, ihi):
             warnings.append("{!r} at {} mm lies inside the PML; move it into "
                             "the interior {}..{} mm or add spacing.".format(
                                 obj.Label, _fmt(point), _fmt(ilo),
@@ -1002,7 +1003,7 @@ def validate_setup(sim=None, max_cells=None, throughput=None):
             warnings.append("No conductor has a potential set; every "
                             "conductor is at the default condition "
                             "(set_potential).")
-    else:
+    elif not static:
         if float(getattr(sim, "MaxTime", 0.0)) <= 0:
             errors.append("Max time must be positive (set_run_settings).")
         if commands.max_frequency_hz(sim) <= 0:
@@ -1037,7 +1038,7 @@ def validate_setup(sim=None, max_cells=None, throughput=None):
         "dt_s": info["dt_s"], "steps": info["steps"],
     }
     rate = float(throughput or _DEFAULT_THROUGHPUT)
-    if not electrostatic and info["steps"]:
+    if not static and info["steps"]:
         estimates["runtime_s"] = round(total * info["steps"] / rate, 1)
     else:
         estimates["runtime_s"] = None
