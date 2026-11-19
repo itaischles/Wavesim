@@ -1900,8 +1900,14 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
     extract_solves = n_sources if (inductance and n_sources > 1) else 0
     n_solves = 1 + extract_solves
 
-    _emit_status("Solving magnetostatics ({:,} cells, {} source(s))...".format(
-        grid.Nx * grid.Ny * grid.Nz, n_sources))
+    # Say how much work there is: on a large model each solve takes minutes,
+    # and the bar (how far the residual has fallen) can sit near 0% for a
+    # good part of the first one.
+    _emit_status(
+        "Solving magnetostatics ({:,} cells, {} source(s)): solve 1 of {}{}..."
+        .format(grid.Nx * grid.Nz * grid.Ny, n_sources, n_solves,
+                ", then one per source for the inductance matrix"
+                if extract_solves else ""))
     _emit_progress(0, ES_PROGRESS_STEPS)
     t0 = time.perf_counter()
     sol = ms.solve(boundary=boundary, method=method,
