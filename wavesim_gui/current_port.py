@@ -54,6 +54,18 @@ _PARALLEL_COS = 1.0 - 1.0e-9
 
 _TERMINALS = ("TerminalA", "TerminalB")
 
+# How the port is driven. A voltage drive sets I = V/R from the circuit's own
+# DC resistance, so it needs a resistive (sigma) path; see the runner.
+DRIVE_CURRENT = "Current"
+DRIVE_VOLTAGE = "Voltage"
+DRIVE_CHOICES = [DRIVE_CURRENT, DRIVE_VOLTAGE]
+
+# Shown in the panel when a voltage drive shares the model with other sources.
+TWO_SOLVE_NOTE = ("Voltage drive with more than one source needs an extra "
+                  "solve to find this port's resistance first (none when the "
+                  "inductance matrix is extracted, which finds it anyway). "
+                  "With this port alone it needs one.")
+
 
 # --------------------------------------------------------------------------- #
 # Document object
@@ -66,7 +78,11 @@ class CurrentPortObject:
         ``TerminalA`` / ``TerminalB`` -- the two planar faces either side of
             the gap (``App::PropertyLinkSubGlobal``, so a face of a PartDesign
             Body can be picked).
+        ``Drive`` -- ``Current`` (a current source) or ``Voltage``.
         ``Current`` -- amperes, positive across the gap from A to B.
+        ``Voltage`` -- volts, the EMF driving I = V/R in that same direction;
+            R is the circuit's DC resistance, so it needs a conductive body
+            in the circuit (an all-PEC one has R = 0).
     """
 
     def __init__(self, obj):
@@ -113,6 +129,36 @@ def _ensure_props(obj):
             "DC current in amperes, positive across the gap from terminal A to "
             "terminal B (and back from B to A through the conductor)")
         obj.Current = 1.0
+    if not hasattr(obj, "Drive"):
+        obj.addProperty(
+            "App::PropertyEnumeration", "Drive", "Current",
+            "Current: a DC current source. Voltage: an EMF that drives "
+            "I = V/R, R being the circuit's DC resistance")
+        obj.Drive = list(DRIVE_CHOICES)
+        obj.Drive = DRIVE_CURRENT
+    if not hasattr(obj, "Voltage"):
+        obj.addProperty(
+            "App::PropertyFloat", "Voltage", "Current",
+            "EMF in volts when Drive is Voltage, positive driving current "
+            "across the gap from terminal A to terminal B")
+        obj.Voltage = 1.0
+
+
+def drive_mode(obj):
+    """``"current"`` or ``"voltage"``: the job token for the port's drive."""
+    return "voltage" if str(getattr(obj, "Drive", DRIVE_CURRENT)) \
+        == DRIVE_VOLTAGE else "current"
+
+
+def other_sources(obj):
+    """How many sources besides *obj* the port's simulation has."""
+    from wavesim_gui import current_loop as loop_mod
+
+    sim = active_simulation(obj.Document)
+    if sim is None:
+        return 0
+    return (len(loop_mod.find_current_loops(sim))
+            + len([p for p in find_current_ports(sim) if p is not obj]))
 
 
 def is_current_port(obj):
@@ -229,7 +275,10 @@ def port_problem(obj):
     _fa, _fb, problem = terminal_faces(obj)
     if problem is not None:
         return problem
-    if float(getattr(obj, "Current", 0.0)) == 0.0:
+    if drive_mode(obj) == "voltage":
+        if float(getattr(obj, "Voltage", 0.0)) == 0.0:
+            return "its voltage is 0 V"
+    elif float(getattr(obj, "Current", 0.0)) == 0.0:
         return "its current is 0 A"
     if channel_solid(obj) is None:
         return "no gap volume could be built between its two faces"
@@ -314,7 +363,9 @@ def _arrow_frame(obj):
         return None
     a = FreeCAD.Vector(fa.CenterOfMass)
     b = FreeCAD.Vector(fb.CenterOfMass)
-    if float(getattr(obj, "Current", 0.0)) < 0.0:
+    value = (getattr(obj, "Voltage", 0.0) if drive_mode(obj) == "voltage"
+             else getattr(obj, "Current", 0.0))
+    if float(value) < 0.0:
         a, b = b, a
     return a, b
 
@@ -326,29 +377,37 @@ def _arrow_frame(obj):
 def _conductive_bodies(sim):
     """``[(body, kind)]`` for the solids a port's current can return through.
 
-    PEC bodies always; sigma bodies above the solver's own conductor threshold
-    (1e3 S/m), which is what decides it until a per-material choice exists.
+    PEC bodies always; sigma bodies whose material carries current in
+    magnetostatics (its ``MSConductor`` choice, see
+    :func:`wavesim_gui.materials.ms_carries_current`).
+
+    One entry per **solid**, not per object: a part whose shape is two
+    disjoint solids (a ring cut through at two gaps) is two conductors, and
+    treating it as one would join the two sides of the gap it was cut by.
     """
     from wavesim_gui import materials as materials_mod
 
     out = []
     for body, _name, _volts in materials_mod.conductors(sim):
-        out.append((body, "PEC"))
-    for mat in materials_mod.find_materials(sim):
-        if materials_mod.is_pec(mat):
-            continue
-        if materials_mod.material_sigma(mat) <= SIGMA_CONDUCTOR_S_PER_M:
-            continue
-        for body in getattr(mat, "Bodies", []) or []:
-            shape = getattr(body, "Shape", None)
-            if shape is not None and getattr(shape, "Solids", None):
-                out.append((body, "sigma"))
+        out.extend((piece, "PEC") for piece in _solid_pieces(body))
+    for body in materials_mod.ms_conductor_bodies(sim):
+        out.extend((piece, "sigma") for piece in _solid_pieces(body))
     return out
 
 
-# Mirrors ``wavesim.magnetostatics.CONDUCTOR_SIGMA_THRESHOLD`` (the workbench
-# cannot import the solver). Bodies above it carry current by default.
-SIGMA_CONDUCTOR_S_PER_M = 1.0e3
+class _Piece(object):
+    """One solid of a body, shaped like a document object for the sweep."""
+
+    def __init__(self, body, shape, index, count):
+        self.Shape = shape
+        self.Label = (body.Label if count == 1
+                      else "{} (solid {})".format(body.Label, index + 1))
+
+
+def _solid_pieces(body):
+    shape = getattr(body, "Shape", None)
+    solids = list(getattr(shape, "Solids", []) or []) if shape else []
+    return [_Piece(body, s, i, len(solids)) for i, s in enumerate(solids)]
 
 
 def _face_touches(face, body, tol):
@@ -365,8 +424,11 @@ def _face_touches(face, body, tol):
         return False
 
 
-def return_path_warnings(sim, ports=None):
+def return_path_warnings(sim, ports=None, drive=None):
     """Console warnings about each port's circuit, read off the CAD solids.
+
+    *drive* (``"current"``/``"voltage"``) overrides every given port's stored
+    drive: the panel asks about what it shows, before OK stores it.
 
     A terminal face that touches no conductor, and two terminals whose
     conductors never meet, are both refusals the solver will make later with
@@ -376,37 +438,72 @@ def return_path_warnings(sim, ports=None):
     """
     from wavesim_gui import potentials as pot_mod
 
+    whole = ports is None
     ports = find_current_ports(sim) if ports is None else ports
-    if not ports:
-        return []
     bodies = _conductive_bodies(sim)
+    if not ports and not (whole and any(k == "sigma" for _b, k in bodies)):
+        return []
     groups = pot_mod.touching_groups([b for b, _k in bodies]) if bodies else []
     group_of = {}
     for gi, members in enumerate(groups):
         for i in members:
             group_of[i] = gi
+    # The same bodies, joined through PEC only: a voltage drive whose two
+    # terminals share one of these has R = 0.
+    pec_idx = [i for i, (_b, k) in enumerate(bodies) if k == "PEC"]
+    pec_groups = (pot_mod.touching_groups([bodies[i][0] for i in pec_idx])
+                  if pec_idx else [])
+    pec_group_of = {}
+    for gi, members in enumerate(pec_groups):
+        for m in members:
+            pec_group_of[pec_idx[m]] = gi
     tol = max(pot_mod.TOUCH_TOL_MM, 1.0e-6)
     out = []
+    reached = set()
     for port in ports:
         fa, fb, problem = terminal_faces(port)
         if problem is not None:
             continue
-        on = {}
+        on, touching = {}, {}
         for key, face in (("A", fa), ("B", fb)):
-            on[key] = {group_of[i] for i, (body, _k) in enumerate(bodies)
-                       if _face_touches(face, body, tol)}
+            touching[key] = [i for i, (body, _k) in enumerate(bodies)
+                             if _face_touches(face, body, tol)]
+            on[key] = {group_of[i] for i in touching[key]}
+            reached |= on[key]
             if not on[key]:
                 out.append(
-                    "Current Port '{}': terminal {} touches no conductor (PEC "
-                    "or a body above {:g} S/m), so the current has nowhere to "
-                    "go. Pick a face of the conductor either side of the gap."
-                    .format(port.Label, key, SIGMA_CONDUCTOR_S_PER_M))
+                    "Current Port '{}': terminal {} touches no conductor (PEC, "
+                    "or a material that carries current), so the current has "
+                    "nowhere to go. Pick a face of the conductor either side "
+                    "of the gap.".format(port.Label, key))
         if on["A"] and on["B"] and not (on["A"] & on["B"]):
             out.append(
                 "Current Port '{}': the conductors at its two terminals do not "
                 "touch each other, so the current has no way back from B to A "
                 "unless both reach a flux wall. Close the circuit with PEC or "
                 "a conductive body.".format(port.Label))
+        if (drive or drive_mode(port)) == "voltage":
+            pa ={pec_group_of[i] for i in touching["A"] if i in pec_group_of}
+            pb = {pec_group_of[i] for i in touching["B"] if i in pec_group_of}
+            if pa & pb:
+                out.append(
+                    "Current Port '{}' is driven by voltage, but PEC alone "
+                    "joins its two terminals, so its circuit has no "
+                    "resistance and I = V/R is infinite; the run will refuse "
+                    "it. Drive it by current, or put a resistor (a body set "
+                    "to Conductor) in the circuit.".format(port.Label))
+    if whole:
+        # A conductor no port's circuit reaches carries nothing: statics has
+        # no EMF, so a closed sigma loop without a port in it -- or a resistor
+        # off on its own -- has no current, whatever links it.
+        for i, (body, kind) in enumerate(bodies):
+            if kind == "sigma" and group_of.get(i) not in reached:
+                out.append(
+                    "'{}' conducts but no Current Port's circuit runs "
+                    "through it, so it carries no current (a static field "
+                    "induces none). Put a Current Port in its circuit, or "
+                    "leave it as it is if that is intended.".format(
+                        body.Label))
     return out
 
 
@@ -546,7 +643,8 @@ if _GUI_AVAILABLE:
             self._scale.scaleFactor.setValue(size, size, size)
 
         def updateData(self, obj, prop):
-            if prop in ("TerminalA", "TerminalB", "Current"):
+            if prop in ("TerminalA", "TerminalB", "Current", "Voltage",
+                        "Drive"):
                 self._rebuild()
 
         def getDisplayModes(self, vobj):
@@ -628,6 +726,12 @@ if _GUI_AVAILABLE:
             swap.clicked.connect(self._swap)
             layout.addRow("", swap)
 
+            self._drive = QtWidgets.QComboBox()
+            self._drive.addItems(DRIVE_CHOICES)
+            self._drive.setCurrentText(str(getattr(obj, "Drive",
+                                                   DRIVE_CURRENT)))
+            layout.addRow("Drive:", self._drive)
+
             self._current = QtWidgets.QDoubleSpinBox()
             self._current.setRange(-1.0e9, 1.0e9)
             self._current.setDecimals(6)
@@ -635,6 +739,21 @@ if _GUI_AVAILABLE:
             self._current.setValue(float(getattr(obj, "Current", 1.0)))
             self._current.valueChanged.connect(self._refresh)
             layout.addRow("Current:", self._current)
+
+            self._voltage = QtWidgets.QDoubleSpinBox()
+            self._voltage.setRange(-1.0e9, 1.0e9)
+            self._voltage.setDecimals(6)
+            self._voltage.setSuffix(" V")
+            self._voltage.setValue(float(getattr(obj, "Voltage", 1.0)))
+            self._voltage.valueChanged.connect(self._refresh)
+            layout.addRow("Voltage:", self._voltage)
+            self._layout = layout
+
+            # Re-evaluated whenever the panel opens and the drive changes.
+            self._drive_note = QtWidgets.QLabel(TWO_SOLVE_NOTE)
+            self._drive_note.setWordWrap(True)
+            layout.addRow(self._drive_note)
+            self._drive.currentTextChanged.connect(self._sync_drive)
 
             self._status = QtWidgets.QLabel()
             self._status.setWordWrap(True)
@@ -649,10 +768,27 @@ if _GUI_AVAILABLE:
                 "gap's volume between the two faces carries the source "
                 "current, so leave it empty (no metal in it). The results "
                 "give the circuit's inductance, and its resistance when the "
-                "return path runs through a conductive body rather than PEC."
+                "return path runs through a conductive body rather than PEC.\n"
+                "A voltage drive sets the current to I = V/R from that "
+                "resistance, so its circuit needs a conductive body; an "
+                "all-PEC circuit has R = 0."
             )
             info.setWordWrap(True)
             layout.addRow(info)
+            self._sync_drive()
+
+        def _voltage_driven(self):
+            return self._drive.currentText() == DRIVE_VOLTAGE
+
+        def _sync_drive(self, *_):
+            volt = self._voltage_driven()
+            for widget, show in ((self._current, not volt),
+                                 (self._voltage, volt)):
+                widget.setVisible(show)
+                label = self._layout.labelForField(widget)
+                if label is not None:
+                    label.setVisible(show)
+            self._drive_note.setVisible(volt and other_sources(self.obj) > 0)
             self._refresh()
 
         def _pick_row(self, prop):
@@ -696,8 +832,12 @@ if _GUI_AVAILABLE:
                 desc = _link_desc(getattr(self.obj, prop, None))
                 self._labels[prop].setText(desc or "(none)")
             fa, fb, problem = terminal_faces(self.obj)
-            if problem is None and self._current.value() == 0.0:
-                problem = "its current is 0 A"
+            if problem is None:
+                if self._voltage_driven():
+                    if self._voltage.value() == 0.0:
+                        problem = "its voltage is 0 V"
+                elif self._current.value() == 0.0:
+                    problem = "its current is 0 A"
             if problem is None and channel_solid(self.obj) is None:
                 problem = "no gap volume could be built between the two faces"
             if problem is not None:
@@ -708,7 +848,11 @@ if _GUI_AVAILABLE:
                 gap_mm(self.obj))]
             sim = active_simulation(self.obj.Document)
             if sim is not None:
-                for message in return_path_warnings(sim, [self.obj]):
+                # Judged on what the panel shows, not the stored drive.
+                messages = return_path_warnings(
+                    sim, [self.obj],
+                    drive="voltage" if self._voltage_driven() else "current")
+                for message in messages:
                     lines.append("<b>Note:</b> " + message.split(": ", 1)[-1])
             self._status.setText(" ".join(lines))
 
@@ -732,6 +876,8 @@ if _GUI_AVAILABLE:
             for p in _TERMINALS:
                 setattr(self.obj, p, new[p])
             self.obj.Current = float(self._current.value())
+            self.obj.Voltage = float(self._voltage.value())
+            self.obj.Drive = self._drive.currentText()
             labels_mod.retitle(self.obj, old_auto, auto_label(self.obj))
             doc.commitTransaction()
             doc.recompute()

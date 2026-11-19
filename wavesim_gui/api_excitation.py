@@ -1193,7 +1193,7 @@ def add_current_loop(sim=None, *, curve=None, current=1.0, reverse=False,
 
 @api_function("magnetostatics")
 def add_current_port(sim=None, *, terminal_a=None, terminal_b=None,
-                     current=1.0, label=None):
+                     current=None, voltage=None, label=None):
     """Drive a DC current across a gap in a conductor (magnetostatic mode).
 
     Same as *Add Current Port*. Positive current leaves ``terminal_a``,
@@ -1206,11 +1206,20 @@ def add_current_port(sim=None, *, terminal_a=None, terminal_b=None,
         "face": {"normal": "+z", "at_z": 4}}``.
     :param terminal_b: the flat face across the gap from it.
     :param current: amperes, a number or a quantity such as ``"500 mA"``.
+        The default when neither ``current`` nor ``voltage`` is given: 1 A.
+    :param voltage: volts instead: an EMF driving I = V/R, R being the
+        circuit's DC resistance, so the circuit needs a conductive body (an
+        all-PEC circuit has R = 0 and the run refuses it). Give one of
+        ``current`` and ``voltage``, not both.
     :param label: optional label for the new object.
     :returns: the new Current Port object.
     """
     from wavesim_gui import commands
     from wavesim_gui import current_port as port_mod
+
+    if current is not None and voltage is not None:
+        raise ApiError("Give a Current Port either current= or voltage=, "
+                       "not both.")
 
     sim = c.get_sim(sim)
     doc = sim.Document
@@ -1223,11 +1232,23 @@ def add_current_port(sim=None, *, terminal_a=None, terminal_b=None,
                        "the two flat faces either side of the gap.")
     link_a = _link_sub(doc, terminal_a, "terminal_a", kinds=("face",))
     link_b = _link_sub(doc, terminal_b, "terminal_b", kinds=("face",))
-    amps = _amperes(current)
+    volts = None
+    if isinstance(voltage, (int, float)):
+        volts = float(voltage)
+    elif voltage is not None:
+        try:
+            volts = float(FreeCAD.Units.Quantity(str(voltage)).getValueAs("V"))
+        except Exception as exc:                               # noqa: BLE001
+            raise ApiError("voltage must be a number (V) or a voltage such "
+                           "as '5 mV', not {!r} ({}).".format(voltage, exc))
+    amps = _amperes(1.0 if current is None else current)
     label = _new_label(doc, label, "current port")
     with _creating(doc, "Wavesim: Add Current Port"):
         obj = port_mod.new_current_port(sim, link_a, link_b)
         obj.Current = amps
+        if volts is not None:
+            obj.Drive = port_mod.DRIVE_VOLTAGE
+            obj.Voltage = volts
         if label:
             obj.Label = label
     doc.recompute()

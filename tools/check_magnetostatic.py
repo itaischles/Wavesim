@@ -56,6 +56,17 @@ matrix's assembly into ``summary.json``. So:
    ``0.5 L I^2``, a circle around the rod reads +I (the sign, A to B along
    +z) and one around the whole can reads ~0 (the return current cancels
    it).
+6. **The same coax with a sigma rod** (copper, set to *Conductor*; the can
+   stays PEC). The terminals now sit on sigma bodies, not PEC, and the DC
+   current fills the rod instead of riding its surface, which adds the
+   rod's internal inductance: ``L_sigma - L_PEC = mu0/8pi (len - gap)``,
+   within ``INTERNAL_TOL``. That part converges slowly, roughly as the
+   square root of the cell size, and always from below (measured 2026-11-19:
+   -21 %, -14 %, -10 % at 2, 4 and 8 cells of rod radius). The gate runs at
+   4, so the tolerance is loose; what it catches is a wiring slip -- a
+   missing conductor mask gives no internal part at all, a unit slip
+   misses by orders. The port reports a resistance, the rods'
+   ``(len - gap) / (sigma pi a^2)`` on the staircased section.
 
 ``freecadcmd`` swallows ``stdout``, so the report is also written to
 ``tools/magnetostatic.txt``. Exits non-zero on any failure.
@@ -105,6 +116,8 @@ COAX_LEN, COAX_GAP = 10.0, 0.5               # mm, cavity length and rod gap
 COAX_CELL = 0.25
 COAX_I = 3.0                                 # A
 COAX_TOL = 0.02
+COAX_SIGMA = 5.8e7                           # S/m, the sigma rod
+INTERNAL_TOL = 0.16
 
 _lines = []
 _fail = []
@@ -249,8 +262,12 @@ def add_dual_rectangle(sim, spec):
         [x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]])
 
 
-def build_coax(doc):
-    """The closed coax with a gap in its rod, and a Current Port across it."""
+def build_coax(doc, rod_sigma=None):
+    """The closed coax with a gap in its rod, and a Current Port across it.
+
+    With *rod_sigma* the two rod halves are their own bodies of that
+    conductivity (set to carry current) and only the can is PEC.
+    """
     import Part
 
     r_out = COAX_B + COAX_WALL
@@ -261,18 +278,30 @@ def build_coax(doc):
     rod1 = Part.makeCylinder(COAX_A, z_gap)
     rod2 = Part.makeCylinder(COAX_A, z_gap,
                              FreeCAD.Vector(0, 0, z_gap + COAX_GAP))
-    solid = can.fuse([rod1, rod2]).removeSplitter()
     coax = doc.addObject("Part::Feature", "Coax")
-    coax.Shape = solid
+    rods = []
+    if rod_sigma is None:
+        coax.Shape = can.fuse([rod1, rod2]).removeSplitter()
+        ends = ("Coax", "Coax")
+    else:
+        coax.Shape = can
+        for name, shape in (("Rod1", rod1), ("Rod2", rod2)):
+            rod = doc.addObject("Part::Feature", name)
+            rod.Shape = shape
+            rods.append(rod)
+        ends = ("Rod1", "Rod2")
     doc.recompute()
     sim = api.new_simulation(doc, mode="magnetostatic")
     api.assign_material(sim, bodies=[coax], material="PEC")
+    if rods:
+        api.create_material(sim, label="Copper", sigma=rod_sigma,
+                            carries_current="conductor", bodies=rods)
     api.set_run_settings(sim, conformal_pec=True)
     port = api.add_current_port(
         sim, current=COAX_I, label="Gap",
-        terminal_a={"object": "Coax",
+        terminal_a={"object": ends[0],
                     "face": {"normal": "+z", "at_z": z_gap}},
-        terminal_b={"object": "Coax",
+        terminal_b={"object": ends[1],
                     "face": {"normal": "-z", "at_z": z_gap + COAX_GAP}})
     zc = 0.25 * COAX_LEN
     api.add_current_monitor(sim, label="Around rod", circle={
@@ -336,6 +365,39 @@ def check_coax():
         check(out is not None and abs(out) <= PROBE_TOL * COAX_I,
               "circle around the whole can reads {:.3g} A".format(
                   out if out is not None else float("nan")))
+        shutil.rmtree(workdir, ignore_errors=True)
+        return L
+    finally:
+        FreeCAD.closeDocument(doc.Name)
+
+
+def check_coax_sigma(L_pec):
+    """Case 6: the sigma rod adds its internal inductance."""
+    doc = FreeCAD.newDocument("ws_ms_coax_sigma")
+    try:
+        build_coax(doc, rod_sigma=COAX_SIGMA)
+        spec, arrays = vox_mod.build_job_from_document(doc, reuse=False)
+        workdir, summary = run_job(spec, arrays)
+        m = summary["magnetostatic"]
+        src = m["sources"]["Gap"]
+        check(all(n > 0 for n in src["terminal_nodes"]),
+              "sigma rod: both terminals found on sigma bodies ({} / {} "
+              "nodes)".format(*src["terminal_nodes"]))
+        R = src.get("resistance")
+        rod_len = (COAX_LEN - COAX_GAP) / 1000.0
+        R_est = rod_len / (COAX_SIGMA * math.pi * (COAX_A / 1000.0) ** 2)
+        check(R is not None and 0.8 * R_est < R < 1.25 * R_est
+              and src.get("inductance_kind") == "dc",
+              "sigma rod: R {} ohm (round rod {:.4g} ohm; staircased), "
+              "labelled DC".format("None" if R is None else
+                                   "{:.4g}".format(R), R_est))
+        L = m["inductance"]["matrix"][0][0]
+        d_exact = MU0 / (8 * math.pi) * rod_len
+        rel = (L - L_pec - d_exact) / d_exact
+        check(abs(rel) < INTERNAL_TOL,
+              "sigma rod adds {:.5g} H over PEC vs internal mu0/8pi len "
+              "{:.5g} H ({:+.1%}, tol {:.0%})".format(
+                  L - L_pec, d_exact, rel, INTERNAL_TOL))
         shutil.rmtree(workdir, ignore_errors=True)
     finally:
         FreeCAD.closeDocument(doc.Name)
@@ -442,7 +504,8 @@ def main():
     finally:
         FreeCAD.closeDocument(doc.Name)
     try:
-        check_coax()
+        L_pec = check_coax()
+        check_coax_sigma(L_pec)
     except Exception as exc:                                   # noqa: BLE001
         import traceback
         say(traceback.format_exc())

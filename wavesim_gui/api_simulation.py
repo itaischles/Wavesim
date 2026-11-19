@@ -506,7 +506,7 @@ def refine_body(sim=None, body=None, cells=None):
 
 @api_function("material")
 def create_material(sim=None, label=None, eps=1.0, mu=1.0, sigma=0.0,
-                    pec=False, color=None, bodies=None):
+                    pec=False, color=None, bodies=None, carries_current=None):
     """Create a Material and return it.
 
     :param label: unique label, e.g. ``"FR4"``. Required.
@@ -517,6 +517,9 @@ def create_material(sim=None, label=None, eps=1.0, mu=1.0, sigma=0.0,
     :param color: ``[r, g, b]`` floats 0..1 (optional).
     :param bodies: optional bodies to assign right away (see
         :func:`assign_material`).
+    :param carries_current: magnetostatics: ``"auto"`` (default; only above
+        1000 S/m), ``"conductor"`` (any sigma > 0 -- a resistor) or
+        ``"insulator"`` (never).
 
     ``eps``/``mu``/``sigma`` also accept param expressions (``"=EPS_SUB"``).
     """
@@ -530,6 +533,7 @@ def create_material(sim=None, label=None, eps=1.0, mu=1.0, sigma=0.0,
             doc, sim, label, pec=bool(pec),
             color=tuple(float(x) for x in color) if color else None)
         _set_material_params(mat, eps=eps, mu=mu, sigma=sigma)
+        _set_carries_current(mat, carries_current)
         c.set_label(mat, label)
         if bodies:
             assign_material(sim, bodies, mat)
@@ -551,6 +555,23 @@ def _set_material_params(mat, eps=None, mu=None, sigma=None):
                 raise ApiError("Sigma must be >= 0 S/m (got {}).".format(
                     number))
         c.set_quantity(mat, prop, value, dim)
+
+
+def _set_carries_current(mat, value):
+    """Set ``MSConductor`` from an API token; refuse a Conductor at 0 S/m."""
+    from wavesim_gui import materials as materials_mod
+
+    if value is None:
+        return
+    choices = {c_.lower(): c_ for c_ in materials_mod.MS_CONDUCTOR_CHOICES}
+    mode = choices.get(str(value).strip().lower())
+    if mode is None:
+        raise ApiError("carries_current must be one of {}, not {!r}.".format(
+            ", ".join(repr(k) for k in choices), value))
+    problem = materials_mod.ms_conductor_problem(mat, mode=mode)
+    if problem is not None:
+        raise ApiError("{!r}: {}.".format(mat.Label, problem))
+    mat.MSConductor = mode
 
 
 def _as_list(value):
@@ -640,10 +661,11 @@ def list_materials(sim=None):
 
 @api_function("material")
 def set_material(sim=None, material=None, label=None, eps=None, mu=None,
-                 sigma=None, pec=None, color=None):
+                 sigma=None, pec=None, color=None, carries_current=None):
     """Edit an existing material (the New/Edit Material panel's fields).
 
-    ``None`` leaves a field unchanged. Units as in :func:`create_material`.
+    ``None`` leaves a field unchanged. Units and ``carries_current`` as in
+    :func:`create_material`.
     Turning ``pec`` on gives its bodies conductor (potential) properties.
     """
     from wavesim_gui import domain as domain_mod
@@ -660,6 +682,7 @@ def set_material(sim=None, material=None, label=None, eps=None, mu=None,
         if pec is not None:
             mat.Pec = bool(pec)
         _set_material_params(mat, eps=eps, mu=mu, sigma=sigma)
+        _set_carries_current(mat, carries_current)
         if color is not None:
             mat.Color = tuple(float(x) for x in color)
         if label is not None and label != mat.Label:

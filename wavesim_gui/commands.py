@@ -1176,6 +1176,10 @@ if _GUI_AVAILABLE:
             for name, src in sorted((ms.get("sources") or {}).items()):
                 text = "  {}: {:.4g} A".format(
                     name, float(src.get("current", 0.0)))
+                if src.get("voltage") is not None:
+                    text = "  {}: {:.4g} V drives {:.4g} A".format(
+                        name, float(src["voltage"]),
+                        float(src.get("current", 0.0)))
                 if src.get("resistance") is not None:
                     text += ", R = {:.4g} ohm".format(
                         float(src["resistance"]))

@@ -182,6 +182,7 @@ job.json schema (Session 2)
         "loops": [{"name":.., "path": [[x,y,z], ...],   # closed filament,
                    "current": 1.0}, ...],     # solver m, A, flows in point order
         "ports": [{"name":.., "current": 1.0, # A, a -> b across the gap
+                   "drive": "current"|"voltage", "voltage": ..,  # V, I = V/R
                    "terminals": {"a": {"point": [x,y,z], "normal": [..]},
                                  "b": {...}},  # the two face planes, solver m
                    "channel": {"lo": [i,j,k], "shape": [ni,nj,nk],
@@ -1788,7 +1789,50 @@ def _ms_node_closure(np, cells):
     return nodes
 
 
-def _ms_port_masks(ws, np, grid, port):
+def _ms_scaled(quantities, scale):
+    """``(components, arrays)`` with every array multiplied by *scale*."""
+    comps, arrays = quantities
+    if scale == 1.0:
+        return comps, arrays
+    return comps, [a * scale for a in arrays]
+
+
+def _ms_drive_resistance(name, r):
+    """A voltage-driven port's R, or a refusal when its circuit has none."""
+    if r is None or not r > 0.0:
+        raise ValueError(
+            "Current Port {!r} is driven by voltage, but its current returns "
+            "through PEC only, so its circuit has no resistance and I = V/R "
+            "would be infinite. Drive it by current, or put a conductive "
+            "body (a resistor) in its circuit.".format(name))
+    return float(r)
+
+
+def _ms_conductor_mask(np, workdir, grid):
+    """The ``ms_conductor`` cell mask from materials.npz, PEC cells removed.
+
+    ``None`` when the job has none (written before the per-material choice
+    existed): the solver's own 1e3 S/m rule then decides, as it always did.
+    An all-False mask is kept as it is -- "nothing here conducts" is a real
+    answer when every lossy body is set to Insulator.
+    """
+    path = os.path.join(workdir, "materials.npz")
+    if not os.path.isfile(path):
+        return None
+    with np.load(path) as data:
+        if "ms_conductor" not in data.files:
+            return None
+        mask = np.asarray(data["ms_conductor"], dtype=bool)
+    if mask.shape != (grid.Nx, grid.Ny, grid.Nz):
+        raise ValueError("materials.npz's ms_conductor is {} but the grid is "
+                         "{}; rebuild the job.".format(
+                             mask.shape, (grid.Nx, grid.Ny, grid.Nz)))
+    if grid.pec_mask is not None:
+        mask = mask & ~np.asarray(grid.pec_mask, dtype=bool)
+    return mask
+
+
+def _ms_port_masks(ws, np, grid, port, conductor=None):
     """``(terminal_a, terminal_b, channel)`` for one Current Port job entry.
 
     The channel is the gap's cells, less any PEC. A terminal is where that gap
@@ -1814,12 +1858,15 @@ def _ms_port_masks(ws, np, grid, port):
             "between the two faces must be empty.".format(name))
 
     conductor_nodes = np.asarray(pec_node_mask(grid), dtype=bool)
-    if grid.is_lossy:
+    cells = None
+    if conductor is not None:
+        cells = conductor & ~channel
+    elif grid.is_lossy:
         sigma = (np.asarray(grid.sigma_x, np.float64) + grid.sigma_y
                  + grid.sigma_z) / 3.0
         cells = (sigma > CONDUCTOR_SIGMA_THRESHOLD) & ~channel
-        if cells.any():
-            conductor_nodes |= _ms_node_closure(np, cells)
+    if cells is not None and cells.any():
+        conductor_nodes |= _ms_node_closure(np, cells)
     touch = _ms_node_closure(np, channel) & conductor_nodes
 
     idx = np.nonzero(touch)
@@ -1845,8 +1892,8 @@ def _ms_port_masks(ws, np, grid, port):
                 "Current Port {!r}: terminal {}'s face meets no conductor on "
                 "the grid -- the gap's cells touch no PEC or conductive cell "
                 "on that side. Check that the face belongs to a PEC body or "
-                "one above {:g} S/m.".format(name, key,
-                                            CONDUCTOR_SIGMA_THRESHOLD))
+                "to a material that conducts in magnetostatics (its "
+                "'Carries current' setting).".format(name, key))
     return term_a, term_b, channel
 
 
@@ -1872,24 +1919,55 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
             "magnetostatic run with no current source: nothing drives the "
             "field. Add a Set Current loop or a Current Port.")
 
-    ms = ws.Magnetostatics(grid)
-    sources = {}
+    # Which cells may carry a port's return current: the workbench's own
+    # per-material verdict (Conductor / Insulator / Auto), passed to every
+    # port. Absent only from a job written before it existed.
+    conductor = _ms_conductor_mask(np, workdir, grid)
+    port_masks = {}
+    for port in ports:
+        port_masks[str(port["name"])] = _ms_port_masks(ws, np, grid, port,
+                                                       conductor)
+
+    sources, currents, volts = {}, {}, {}
     for loop in loops:
         name = str(loop["name"])
-        current = float(loop.get("current", 1.0))
-        ms.add_loop(name, np.asarray(loop["path"], dtype=np.float64), current)
-        sources[name] = {"kind": "loop", "current": current}
+        currents[name] = float(loop.get("current", 1.0))
+        sources[name] = {"kind": "loop"}
     for port in ports:
         name = str(port["name"])
-        current = float(port.get("current", 1.0))
-        term_a, term_b, channel = _ms_port_masks(ws, np, grid, port)
-        ms.add_port(name, term_a, term_b, channel, current)
+        term_a, term_b, channel = port_masks[name]
+        drive = str(port.get("drive", "current"))
+        if drive == "voltage":
+            # Solved at 1 A until its resistance is known; see below.
+            volts[name] = float(port.get("voltage", 0.0))
+            currents[name] = 1.0
+        else:
+            currents[name] = float(port.get("current", 1.0))
         sources[name] = {
-            "kind": "port", "current": current,
+            "kind": "port", "drive": drive,
             "channel_cells": int(np.count_nonzero(channel)),
             "terminal_nodes": [int(np.count_nonzero(term_a)),
                                int(np.count_nonzero(term_b))],
         }
+
+    def build(amps):
+        """A Magnetostatics carrying every source at the currents *amps*."""
+        out = ws.Magnetostatics(grid)
+        for loop in loops:
+            name = str(loop["name"])
+            out.add_loop(name, np.asarray(loop["path"], dtype=np.float64),
+                         amps[name])
+        for port in ports:
+            name = str(port["name"])
+            term_a, term_b, channel = port_masks[name]
+            # The channel is added to the mask only so it is never empty (the
+            # solver refuses an empty one, and None would bring back its own
+            # 1e3 S/m rule, overriding an Insulator); add_port strips the
+            # channel from it again.
+            out.add_port(name, term_a, term_b, channel, amps[name],
+                         conductor=(None if conductor is None
+                                    else conductor | channel))
+        return out
 
     n_sources = len(sources)
     inductance = bool(cfg.get("inductance")) and n_sources >= 1
@@ -1898,53 +1976,113 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
     # is (1/I) int A.J). Extraction would only repeat the same solve at 1 A,
     # and on a model of a few million edges that is minutes for nothing.
     extract_solves = n_sources if (inductance and n_sources > 1) else 0
-    n_solves = 1 + extract_solves
+    # Voltage drive. I = V/R needs R, which only a solve reports. With the
+    # port alone, the field at V/R is the 1 A field times V/R, so one solve
+    # is rescaled. With other sources a superposed solution cannot be
+    # rescaled per source, so R is found first: by the matrix extraction when
+    # it runs anyway (it reports every port's R), else by a solve at 1 A.
+    resistance_pass = bool(volts) and n_sources > 1 and not extract_solves
+    n_solves = 1 + extract_solves + int(resistance_pass)
+    stage = 0
+    ind = None
+
+    ms = build(currents)
+    t0 = time.perf_counter()
+    _emit_progress(0, ES_PROGRESS_STEPS)
+    if volts and n_sources > 1:
+        if extract_solves:
+            _emit_status(
+                "Extracting the inductance matrix first ({} sources, {} "
+                "solves): it also gives each voltage-driven port's "
+                "resistance, which sets its current I = V/R...".format(
+                    n_sources, extract_solves))
+            ind = ws.inductance_matrix(
+                ms, boundary=boundary, method=method,
+                **_es_progress_stage(ws.inductance_matrix, stage,
+                                     extract_solves, n_solves))
+            stage += extract_solves
+            found = dict(ind.resistances or {})
+        else:
+            _emit_status(
+                "Voltage drive with {} sources needs two solves: solve 1 of "
+                "2 finds each voltage-driven port's resistance at 1 A, solve "
+                "2 applies I = V/R ({:,} cells)...".format(
+                    n_sources, grid.Nx * grid.Ny * grid.Nz))
+            pre = ms.solve(boundary=boundary, method=method,
+                           **_es_progress_stage(ws.Magnetostatics.solve,
+                                                stage, 1, n_solves))
+            stage += 1
+            found = {name: pre.resistance(name) for name in volts}
+        for name, v in volts.items():
+            currents[name] = v / _ms_drive_resistance(name, found.get(name))
+        ms = build(currents)
 
     # Say how much work there is: on a large model each solve takes minutes,
     # and the bar (how far the residual has fallen) can sit near 0% for a
     # good part of the first one.
+    later = (", then one per source for the inductance matrix"
+             if extract_solves and ind is None else "")
     _emit_status(
-        "Solving magnetostatics ({:,} cells, {} source(s)): solve 1 of {}{}..."
-        .format(grid.Nx * grid.Nz * grid.Ny, n_sources, n_solves,
-                ", then one per source for the inductance matrix"
-                if extract_solves else ""))
-    _emit_progress(0, ES_PROGRESS_STEPS)
-    t0 = time.perf_counter()
+        "Solving magnetostatics ({:,} cells, {} source(s)): solve {} of {}{}..."
+        .format(grid.Nx * grid.Ny * grid.Nz, n_sources, stage + 1, n_solves,
+                later))
     sol = ms.solve(boundary=boundary, method=method,
-                   **_es_progress_stage(ws.Magnetostatics.solve, 0, 1,
+                   **_es_progress_stage(ws.Magnetostatics.solve, stage, 1,
                                         n_solves))
+    stage += 1
     wall_time = time.perf_counter() - t0
+
+    # A lone voltage-driven port was solved at 1 A: everything linear in the
+    # current scales by k = V/R on the way out (energy by k squared), and
+    # what is per ampere -- L, R -- does not.
+    scale = 1.0
+    if volts and n_sources == 1:
+        (name, v), = volts.items()
+        scale = v / _ms_drive_resistance(name, sol.resistance(name))
+        currents[name] = scale
 
     result_arrays = {}
     snapshot_meta = _save_static_slices(
         np, grid, cfg.get("slices") or [], tuple(sol.B_nodes[0].shape),
-        lambda field: _ms_quantities(sol, field), "B", result_arrays)
+        lambda field: _ms_scaled(_ms_quantities(sol, field), scale),
+        "B", result_arrays)
 
     for name, src in sources.items():
-        src["flux_linkage"] = float(sol.flux_linkage(name))
+        src["current"] = float(currents[name])
+        if name in volts:
+            src["voltage"] = volts[name]
+        src["flux_linkage"] = float(sol.flux_linkage(name)) * scale
         if src["kind"] == "port":
             r = sol.resistance(name)
             src["resistance"] = None if r is None else float(r)
+            # PEC expels flux (the skin-effect limit) and a sigma path carries
+            # DC through its whole section: two different inductances.
+            src["inductance_kind"] = ("dc" if r is not None else "hf")
 
+    probes = _ms_probe_currents(
+        ws, np, grid, sol, (job.get("monitors") or {}).get("currents"))
     ms_summary = {
         "sources": sources,
-        "energy": float(sol.energy),
-        "energy_AJ": float(sol.energy_AJ),
+        "energy": float(sol.energy) * scale * scale,
+        "energy_AJ": float(sol.energy_AJ) * scale * scale,
         "boundary": boundary,
         "method": str(getattr(sol, "method", method)),
         "iterations": int(getattr(sol, "iterations", 0) or 0),
         "unknowns": int(getattr(sol, "n_unknowns", 0) or 0),
-        "currents": _ms_probe_currents(
-            ws, np, grid, sol, (job.get("monitors") or {}).get("currents")),
+        "solves": n_solves,
+        "currents": {k: v * scale for k, v in probes.items()},
     }
+    if scale != 1.0:
+        ms_summary["voltage_scale"] = scale
 
     if inductance and extract_solves:
-        _emit_status("Extracting the inductance matrix ({} sources, {} "
-                     "solves)...".format(n_sources, extract_solves))
-        ind = ws.inductance_matrix(
-            ms, boundary=boundary, method=method,
-            **_es_progress_stage(ws.inductance_matrix, 1, extract_solves,
-                                 n_solves))
+        if ind is None:
+            _emit_status("Extracting the inductance matrix ({} sources, {} "
+                         "solves)...".format(n_sources, extract_solves))
+            ind = ws.inductance_matrix(
+                ms, boundary=boundary, method=method,
+                **_es_progress_stage(ws.inductance_matrix, stage,
+                                     extract_solves, n_solves))
         names = list(ind.names)
         matrix = np.asarray(ind.matrix, dtype=np.float64)
         resistances = dict(ind.resistances or {})

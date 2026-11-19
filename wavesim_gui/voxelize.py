@@ -1658,7 +1658,7 @@ def voxelize_materials(materials, cell_size_m,
                        bg_eps=1.0, bg_mu=1.0, bg_pec=False, bg_sigma=0.0,
                        nodes_m=None, subpixel=False, oversample=4,
                        conformal=False, conformal_oversample=None,
-                       conductor_names=None,
+                       conductor_names=None, ms_conductor_bodies=None,
                        max_total_cells=10_000_000, progress=None):
     """Voxelise *materials* onto a regular grid bounding all their bodies.
 
@@ -1737,6 +1737,14 @@ def voxelize_materials(materials, cell_size_m,
         Sub-samples per coarse cell per axis for the conformal fractions
         (default :data:`CONFORMAL_OVERSAMPLE`). An edge fraction is the mean of
         this many samples, so it is quantised to ``1/conformal_oversample``.
+    ms_conductor_bodies : list of str, optional
+        Magnetostatic mode only: the ``Name`` of every body whose material
+        carries a Current Port's DC current (see
+        :func:`wavesim_gui.materials.ms_carries_current`). When given, the
+        arrays gain an ``ms_conductor`` cell mask, true where one of these
+        bodies is the last to write its cells, and those bodies are
+        staircased rather than subpixel-smoothed, so the mask and their sigma
+        describe the same cells. ``None`` (every other mode) adds nothing.
     conductor_names : dict, optional
         ``{body.Name: "part label"}`` for the PEC bodies an **electrostatic** run
         must be able to address individually. Passing it adds a ``pec_id``
@@ -1877,6 +1885,14 @@ def voxelize_materials(materials, cell_size_m,
             part_ids[str(body_name)] = len(pec_names) + 1
             pec_names[str(label)] = part_ids[str(body_name)]
 
+    # The magnetostatic conductor mask (see ms_conductor_bodies).
+    ms_set = None
+    ms_conductor = None
+    if ms_conductor_bodies is not None:
+        ms_set = {str(n) for n in ms_conductor_bodies}
+        ms_conductor = np.zeros(shape, dtype=bool)
+        arrays["ms_conductor"] = ms_conductor
+
     # Subpixel oversampling factors (only used for dielectric bodies when on).
     if subpixel:
         from wavesim_gui import subpixel as _sp
@@ -1925,8 +1941,10 @@ def voxelize_materials(materials, cell_size_m,
         j_idx = cell_range(bb.YMin, bb.YMax, ys)
         k_idx = cell_range(bb.ZMin, bb.ZMax, zs)
         # Dielectric bodies are subpixel-smoothed when the option is on; PEC is
-        # always snapped (a hard field constraint, not a material average).
-        smooth = bool(subpixel) and not pec
+        # always snapped (a hard field constraint, not a material average), and
+        # so is a magnetostatic conductor, whose mask is a whole-cell answer.
+        msc = ms_set is not None and str(getattr(body, "Name", "")) in ms_set
+        smooth = bool(subpixel) and not pec and not msc
         span = None
         if smooth:
             span = (
@@ -1957,7 +1975,7 @@ def voxelize_materials(materials, cell_size_m,
         if pec and conductor_names:
             part = part_ids.get(str(getattr(body, "Name", "")), 0)
         plans.append((body_shape, eps, mu, pec, sigma, i_idx, j_idx, k_idx,
-                      smooth, span, c_span, part))
+                      smooth, span, c_span, part, msc))
         total_layers += n_layers
 
     done_layers = 0
@@ -1979,7 +1997,7 @@ def voxelize_materials(materials, cell_size_m,
     pool.plan(total_layers)
     try:
         for (body_shape, eps, mu, pec, sigma, i_idx, j_idx, k_idx, smooth,
-             span, c_span, part) in plans:
+             span, c_span, part, msc) in plans:
             # Conformal open fractions for a PEC body, alongside (not instead
             # of) the binary mask below: pec_mask stays in the contract as the
             # fully-covered test and as the staircase path's own geometry.
@@ -2013,6 +2031,9 @@ def voxelize_materials(materials, cell_size_m,
                     if inside is not None and inside.any():
                         ii, jj = np.nonzero(inside)
                         gi, gj = i_idx[ii], j_idx[jj]
+                        if ms_conductor is not None:
+                            # Later bodies win, as for every other array.
+                            ms_conductor[gi, gj, k] = msc
                         if pec:
                             pec_mask[gi, gj, k] = True
                             if pec_id is not None:
@@ -2370,8 +2391,12 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     # material whose conductivity has outrun the timestep. The solver warns too,
     # but by then the run is already going -- and its symptom is a plausible
     # decaying-looking field rather than a failure.
-    for message in materials_mod.loss_warnings(sim, dt=domain_mod.cfl_dt(dom)):
-        FreeCAD.Console.PrintWarning("Wavesim: " + message + "\n")
+    # Not in magnetostatics: there is no timestep, and a copper conductor there
+    # is the point rather than a mistake.
+    if not (static and not electrostatic):
+        for message in materials_mod.loss_warnings(
+                sim, dt=domain_mod.cfl_dt(dom)):
+            FreeCAD.Console.PrintWarning("Wavesim: " + message + "\n")
     # Non-uniform grid: when the Domain's snapper is enabled, hand its explicit
     # node arrays to the voxeliser (which then ignores cell size / spacing / PML
     # depth -- the snapper already baked them in). Off (the default) leaves
@@ -2402,6 +2427,13 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
             str(body.Name): name
             for body, name, _volts in materials_mod.conductors(sim)
         }
+    # Magnetostatics: which bodies carry a port's DC current. Only passed in
+    # that mode, so every other mode's voxelisation (and its cache key) is
+    # untouched. Sorted, so the cache key does not depend on tree order.
+    ms_kwargs = {}
+    if static and not electrostatic:
+        ms_kwargs["ms_conductor_bodies"] = sorted(
+            str(b.Name) for b in materials_mod.ms_conductor_bodies(sim))
     # Grow the grid to include every source position and snapshot slice, so an
     # input outside the material bounds still lands inside it.
     if reuse:
@@ -2424,6 +2456,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
         nodes_m=nodes_m, subpixel=subpixel, conformal=want_conformal,
         conductor_names=conductor_names,
         progress=progress,
+        **ms_kwargs
     )
     # What actually ran, not what was asked for: the fractions are absent when
     # the geometry cuts nothing (an axis-aligned model), when the background is
@@ -2784,6 +2817,8 @@ def _current_port_spec(obj, vox):
     return {
         "name": str(obj.Label or obj.Name),
         "current": float(obj.Current),
+        "drive": port_mod.drive_mode(obj),
+        "voltage": float(getattr(obj, "Voltage", 0.0)),
         "terminals": port_mod.terminal_planes_m(obj, vox["origin_m"]),
         "channel": _pack_mask(lo, mask),
         "gap_m": gap / _MM_PER_M,
@@ -2802,11 +2837,29 @@ def _magnetostatic_warnings(sim, boundary, loops, ports, shape):
     from wavesim_gui import monitors as monitors_mod
     from wavesim_gui import lumped_port as lumped_mod
 
+    from wavesim_gui import materials as materials_mod
+
     out = []
     if not loops and not ports:
         out.append(
             "magnetostatic run with no current source: nothing drives the "
             "field. Add a Set Current loop or a Current Port.")
+    for mat in materials_mod.find_materials(sim):
+        problem = materials_mod.ms_conductor_problem(mat)
+        if problem is not None and getattr(mat, "Bodies", None):
+            out.append("material '{}': {}; its bodies carry no current."
+                       .format(mat.Label, problem))
+    voltage = [p["name"] for p in ports if p.get("drive") == "voltage"]
+    if voltage and len(loops) + len(ports) > 1:
+        out.append(
+            "{} driven by voltage with other sources in the model: the run "
+            "needs one extra solve to find {} resistance before it can set "
+            "I = V/R (none when the inductance matrix is extracted, which "
+            "finds it anyway).".format(
+                ", ".join("'{}' is".format(n) for n in voltage)
+                if len(voltage) == 1 else
+                ", ".join("'{}'".format(n) for n in voltage) + " are",
+                "its" if len(voltage) == 1 else "their"))
     # A flux wall pins every edge lying in it. On an axis one cell thick (a
     # quasi-2D model) that is every edge of the layer, and the solver refuses
     # the problem as "every edge is pinned" -- say why before the voxeliser
