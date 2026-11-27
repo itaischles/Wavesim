@@ -4847,11 +4847,11 @@ if _GUI_AVAILABLE:
         readings = list(getattr(obj, "ProbeCurrents", []) or [])
         if probes:
             layout.addWidget(QtWidgets.QLabel(
-                "<b>Current Probes</b> -- the loop integral of H around each "
-                "probe's curve. By Ampere's law it is the current the curve "
+                "<b>Current Monitors</b> -- the loop integral of H around "
+                "each monitor's curve. By Ampere's law it is the current the curve "
                 "encloses, so it checks the run against the sources above."))
             p_table = QtWidgets.QTableWidget(len(probes), 2)
-            p_table.setHorizontalHeaderLabels(["Probe", "Loop integral of "
+            p_table.setHorizontalHeaderLabels(["Monitor", "Loop integral of "
                                                "H (A)"])
             p_table.verticalHeader().setVisible(False)
             for row, name in enumerate(probes):

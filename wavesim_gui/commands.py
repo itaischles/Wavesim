@@ -384,9 +384,10 @@ def _ensure_solver_mode_props(obj):
         obj.addProperty(
             "App::PropertyBool", "ExtractInductance", "Run",
             "Magnetostatic mode only: extract the inductance matrix by driving "
-            "each current source in turn at 1 A. Costs one extra solve per "
-            "source, so it is worth clearing for a large model whose fields "
-            "are all that is wanted.",
+            "each current source in turn at 1 A. With two or more sources the "
+            "run takes one solve per source instead of one in all, so it is "
+            "worth clearing for a large model whose fields are all that is "
+            "wanted.",
         )
         obj.ExtractInductance = True
     if not hasattr(obj, "ExtractCapacitance"):
@@ -724,7 +725,10 @@ if _GUI_AVAILABLE:
             self._inductance.setToolTip(
                 "Drive each current source in turn at 1 A with the rest open "
                 "and read a column of the inductance matrix off the flux each "
-                "one links. One extra solve per source. A Set Current loop's "
+                "one links. With one source this costs nothing; with several, "
+                "one solve per source instead of one in all, and the field "
+                "shown is their sum at the sources' own currents. A Set "
+                "Current loop's "
                 "own entry (its self-inductance) depends on the mesh -- it is "
                 "a wire a fraction of a cell thick -- so only its mutual "
                 "inductances are meaningful."
