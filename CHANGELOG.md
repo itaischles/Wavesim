@@ -15,12 +15,49 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ## [Unreleased]
 
+### Added
+
+- A magnetostatic solver mode, chosen in the Simulation panel next to Full wave
+  and Electrostatic. It solves for the DC magnetic field of the currents you
+  set up and reports each source's flux linkage, the field energy and, when
+  Extract inductance is on, the inductance matrix with coupling coefficients.
+  PEC expels the field (the high-frequency limit); a conductive body carries
+  its DC current through its whole section. The Domain panel has its own
+  magnetostatic boundary per face: Flux wall or Symmetry.
+- Set Current: a DC current around a closed sketch, carried as a filament
+  with an arrow showing its direction. Its mutual inductance with other
+  sources is reported; its own inductance depends on the mesh and is greyed
+  out in the results.
+- Current Port: a DC current driven across a gap in a conductor. Pick the two
+  flat faces facing each other across the gap; the gap volume is built
+  automatically. Drive it by current, or by voltage (I = V/R from the
+  circuit's own resistance). Its results include the circuit's inductance,
+  and its DC resistance when the current returns through a conductive body.
+- A "Carries current" choice on each material (Auto, Conductor, Insulator)
+  decides which bodies carry a Current Port's current. Conductor makes a body
+  of any conductivity a resistor in the circuit. The conductivity box now
+  reaches 1e8 S/m, so copper can be entered.
+- Magnetostatic snapshots of B, H, A and J, and Current Probes that report
+  the loop integral of H, a check of Ampere's law against the sources.
+- An Inductance matrix result window: the sources with their currents,
+  voltages, resistances and flux linkages, the inductance and coupling
+  matrices, and the probe readings. The exporter writes the same as
+  `sources.csv`, `inductance_matrix_H.csv`, `coupling.csv`,
+  `current_probes_A.csv` and a heat-map.
+- Scripting API: `set_solver_mode(..., "magnetostatic",
+  extract_inductance=...)`, `set_domain(..., ms_boundaries=...)`,
+  `add_current_loop`, `add_current_port` (current or voltage drive) and
+  `carries_current=` on `create_material` / `set_material`.
+
 ### Changed
 
 - The user manual is updated to v0.2 (`manual/wavesim-manual-v0.2.pdf`): the console-window
   run, Refresh Results, the Field Along Curve monitor, the new snapshot controls,
   voxelisation reuse and the new Settings rows, and a new appendix on the scripting API,
   the Agent bridge and the results exporter. It replaces the v0.1 PDF.
+- The run console keeps its elapsed-time clock moving through long static
+  solves, and a static run's status line says how many solves it needs, so a
+  slow solve no longer looks hung.
 
 ## [0.2.0] - 2026-11-08
 

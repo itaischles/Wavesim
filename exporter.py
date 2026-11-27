@@ -104,12 +104,14 @@ def _field_unit(comp):
         return "V"
     head = c[:1].upper()
     return {"E": "V_per_m", "H": "A_per_m", "S": "W_per_m2",
-            "D": "C_per_m2"}.get(head, "")
+            "D": "C_per_m2", "B": "T", "A": "T_m",
+            "J": "A_per_m2"}.get(head, "")
 
 
 def _unit_pretty(token):
     return {"V_per_m": "V/m", "A_per_m": "A/m", "W_per_m2": "W/m²",
-            "C_per_m2": "C/m²", "V": "V", "A": "A"}.get(token, token)
+            "C_per_m2": "C/m²", "V": "V", "A": "A", "T": "T",
+            "T_m": "T·m", "A_per_m2": "A/m²"}.get(token, token)
 
 
 def _comp_token(comp):
@@ -351,6 +353,8 @@ class Exporter(object):
 
         if summary.get("mode") == "electrostatic":
             self.kind = "electrostatic"
+        elif summary.get("mode") == "magnetostatic":
+            self.kind = "magnetostatic"
         elif summary.get("mode_only"):
             self.kind = "mode_only"
         else:
@@ -366,6 +370,7 @@ class Exporter(object):
         self.guard("snapshots", self.export_snapshots)
         self.guard("field lines", self.export_field_lines)
         self.guard("electrostatics", self.export_electrostatic)
+        self.guard("magnetostatics", self.export_magnetostatic)
 
     # ---- generic time series ---------------------------------------------- #
 
@@ -810,7 +815,8 @@ class Exporter(object):
         normal = self._snapshot_normal(idx, meta)
         ax0, ax1 = _INPLANE_AXES.get(normal, ("a", "b"))
         lab = self.label("snapshot", name)
-        if first.shape[0] <= 1 or self.kind == "electrostatic":
+        if first.shape[0] <= 1 or self.kind in ("electrostatic",
+                                                "magnetostatic"):
             self._static_slice(lab, name, meta, comps, stacks, e0, e1,
                                (ax0, ax1))
             return
@@ -823,8 +829,8 @@ class Exporter(object):
                       interior)
 
     def _snapshot_normal(self, idx, meta):
-        if self.kind == "electrostatic":
-            slices = (self.job.get("electrostatic") or {}).get("slices") or []
+        if self.kind in ("electrostatic", "magnetostatic"):
+            slices = (self.job.get(self.kind) or {}).get("slices") or []
         else:
             slices = (self.job.get("monitors") or {}).get("snapshots") or []
         if idx < len(slices):
@@ -950,8 +956,9 @@ class Exporter(object):
         self.save_fig(fig, lab + ".png",
                       "Slice '{}': {} ({})".format(name, shown,
                                                    "static field"
-                                                   if self.kind ==
-                                                   "electrostatic"
+                                                   if self.kind in (
+                                                       "electrostatic",
+                                                       "magnetostatic")
                                                    else "single frame"))
         # The numbers themselves, long format, for a reader that wants values.
         cx = 0.5 * (e0[:-1] + e0[1:])
@@ -1066,6 +1073,93 @@ class Exporter(object):
         if cap and cap.get("fused"):
             self.warnings.append("capacitance: fused conductor groups {}".format(
                 cap["fused"]))
+
+    # ---- magnetostatics -------------------------------------------------- #
+
+    def export_magnetostatic(self):
+        ms = self.summary.get("magnetostatic")
+        if not ms:
+            return
+        sources = ms.get("sources") or {}
+        rows = []
+        for name, src in sources.items():
+            rows.append([name, src.get("kind"), src.get("drive", ""),
+                         _num(src.get("current")), _num(src.get("voltage")),
+                         _num(src.get("resistance")),
+                         _num(src.get("flux_linkage")),
+                         src.get("inductance_kind", "")])
+        if rows:
+            self.write_rows(
+                "csv", "sources.csv",
+                ["source", "kind", "drive", "current_A", "voltage_V",
+                 "resistance_ohm", "flux_linkage_Wb", "inductance_kind"],
+                rows, "table",
+                "Each source: a Set Current filament ('loop') or a Current "
+                "Port ('port'), the current it carried, a voltage drive's "
+                "volts, the port's DC resistance (empty for an all-PEC "
+                "circuit), the flux it links, and whether its inductance is "
+                "'dc' (sigma return path) or 'hf' (PEC only)")
+        ind = ms.get("inductance")
+        if ind:
+            names = list(ind.get("names") or [])
+            matrix = np.asarray(ind.get("matrix") or [], dtype=float)
+            filaments = set(ind.get("filaments") or [])
+            out = [[name] + [_num(v) for v in row]
+                   for name, row in zip(names, matrix.tolist())]
+            self.write_rows(
+                "csv", "inductance_matrix_H.csv", ["source"] + names, out,
+                "inductance",
+                "Inductance matrix in henries: diagonal = self-inductance, "
+                "off-diagonal = mutual (flux linked by the row source per "
+                "ampere in the column source)")
+            if len(names) > 1 and matrix.shape == (len(names), len(names)):
+                diag = np.sqrt(np.clip(np.diag(matrix), 0.0, None))
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    k = matrix / np.outer(diag, diag)
+                self.write_rows(
+                    "csv", "coupling.csv", ["source"] + names,
+                    [[name] + [_num(v) for v in row]
+                     for name, row in zip(names, k.tolist())],
+                    "inductance",
+                    "Coupling coefficient k = M / sqrt(Li Lj)")
+            if filaments:
+                self.warnings.append(
+                    "inductance: {} {} a Set Current filament: its diagonal "
+                    "entry (and any coupling using it) depends on the mesh "
+                    "and is not a result; its mutual inductances are".format(
+                        ", ".join(sorted(filaments)),
+                        "is" if len(filaments) == 1 else "are each"))
+            self.guard("plot inductance", self._ind_plot, names, matrix)
+        elif ms.get("inductance_skipped"):
+            self.warnings.append("inductance skipped: {}".format(
+                ms["inductance_skipped"]))
+        probes = ms.get("currents") or {}
+        if probes:
+            self.write_rows(
+                "csv", "current_probes_A.csv",
+                ["probe", "loop_integral_of_H_A"],
+                [[name, _num(value)] for name, value in probes.items()],
+                "table",
+                "Each Current Probe's loop integral of the static H: the "
+                "current its curve encloses (Ampere's law)")
+
+    def _ind_plot(self, names, matrix):
+        if matrix.size == 0:
+            return
+        fig, ax = plt.subplots(figsize=(1.6 + 1.1 * len(names),
+                                        1.2 + 1.0 * len(names)))
+        im = ax.imshow(matrix * 1e9, cmap="Greens")
+        for i in range(len(names)):
+            for j in range(len(names)):
+                ax.text(j, i, "{:.4g}".format(matrix[i, j] * 1e9),
+                        ha="center", va="center", fontsize=9)
+        ax.set_xticks(range(len(names)), names, rotation=30)
+        ax.set_yticks(range(len(names)), names)
+        fig.colorbar(im, ax=ax, label="nH")
+        ax.set_title("Inductance matrix (nH)")
+        fig.tight_layout()
+        self.save_fig(fig, "inductance_matrix.png",
+                      "Inductance matrix heat-map (nH)")
 
     def _cap_plot(self, names, cap):
         m = np.asarray(cap.get("mutual") or [], dtype=float)
@@ -1413,6 +1507,13 @@ class Exporter(object):
             md["es_energy_J"] = es.get("energy")
             md["es_method"] = es.get("method")
             md["es_boundary"] = es.get("boundary")
+        if self.kind == "magnetostatic":
+            ms = summary.get("magnetostatic") or {}
+            md["ms_energy_J"] = ms.get("energy")
+            md["ms_method"] = ms.get("method")
+            md["ms_boundary"] = ms.get("boundary")
+            md["ms_solves"] = ms.get("solves")
+            md["ms_iterations"] = ms.get("iterations")
         # Run-level warnings the summary carries.
         if "conformal_area_threshold_requested" in summary:
             self.warnings.append(

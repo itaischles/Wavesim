@@ -39,6 +39,17 @@ tools/feature_edges.txt
 # Report written by tools/check_pml_inside.py
 tools/pml_inside.txt
 
+# Reports written by the static-mode gates, and the byte-identity baseline
+# tools/check_static_modes.py records (machine-local: it holds this machine's
+# test documents' builds)
+tools/static_modes.txt
+tools/static_modes_baseline.json
+tools/magnetostatic.txt
+tools/ms_conductors.txt
+
+# Plan for a feature in progress -- local working doc, like ARCHITECTURE.md
+MAGNETOSTATIC_PLAN.md
+
 # User manual: sources, figures and notes stay local. Only the built PDF and the
 # two example documents are tracked.
 manual/*
