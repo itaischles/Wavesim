@@ -1750,7 +1750,7 @@ class InductanceMatrix:
 
 def inductance_matrix(ms: Magnetostatics, names=None, *,
                       boundary='flux_wall', progress=None,
-                      **solve_kw) -> InductanceMatrix:
+                      return_solution: bool = False, **solve_kw):
     """Extract the inductance matrix by driving one source at a time at 1 A.
 
     The operator is assembled once and solved once per source. Every source's
@@ -1770,9 +1770,22 @@ def inductance_matrix(ms: Magnetostatics, names=None, *,
     progress : callable, optional
         ``progress(fraction)`` over the whole extraction, each solve an equal
         share.
+    return_solution : bool
+        Also return the field of every source at its own current, the same
+        :class:`MagnetostaticSolution` that :meth:`Magnetostatics.solve`
+        gives, built by superposing the unit solves (the problem is linear).
+        This saves the separate main solve: N solves instead of N + 1. A
+        source outside ``names`` that carries current is solved once more
+        so the field is complete; its ``iterations`` are the total over all
+        solves.
     **solve_kw
         ``method``, ``rtol``, ``maxiter``, ``gauge``, as for
         :meth:`Magnetostatics.solve`.
+
+    Returns
+    -------
+    InductanceMatrix, or ``(InductanceMatrix, MagnetostaticSolution)`` with
+    ``return_solution=True``.
     """
     if isinstance(ms, FDTDGrid):
         raise TypeError(
@@ -1795,19 +1808,37 @@ def inductance_matrix(ms: Magnetostatics, names=None, *,
 
     system = ms._system(boundary, method, maxiter, gauge)
     n = len(names)
+    currents = {nm: src.current for nm, src in
+                list(ms.loops.items()) + list(ms.ports.items())}
+    extra = ([nm for nm in ms.names if nm not in names and currents[nm] != 0.0]
+             if return_solution else [])
+    n_solves = n + len(extra)
     rhs = [system.rhs({nm: 1.0}) for nm in names]
     L = np.zeros((n, n))
-    for j, nm in enumerate(names):
+    total = np.zeros(3 * int(np.prod(system.shape)))
+    iters = 0
+    for j, nm in enumerate(names + tuple(extra)):
         sub = None
         if progress is not None:
             def sub(frac, j=j):
-                progress((j + frac) / n)
-        u, _ = system.solve(rhs[j], rtol, maxiter, sub)
-        uv = _edges_to_vector(u)[system.free_cols]
-        for i in range(n):
-            L[i, j] = float(rhs[i] @ uv)
+                progress((j + frac) / n_solves)
+        b = rhs[j] if j < n else system.rhs({nm: 1.0})
+        u, it = system.solve(b, rtol, maxiter, sub)
+        iters += it
+        uv = _edges_to_vector(u)
+        if return_solution and currents[nm] != 0.0:
+            total += currents[nm] * uv
+        if j < n:
+            uv = uv[system.free_cols]
+            for i in range(n):
+                L[i, j] = float(rhs[i] @ uv)
     if progress is not None:
         progress(1.0)
-    return InductanceMatrix(
+    result = InductanceMatrix(
         names=names, matrix=L,
         resistances={nm: system.resistances.get(nm) for nm in names})
+    if not return_solution:
+        return result
+    sol = ms._solution(system, _vector_to_edges(total, system.shape), iters,
+                       currents)
+    return result, sol

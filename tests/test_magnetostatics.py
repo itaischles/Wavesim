@@ -601,6 +601,33 @@ def test_inductance_matrix_is_symmetric_and_carries_the_energy():
     assert np.all(np.linalg.eigvalsh(0.5 * (L.matrix + L.matrix.T)) > 0)
 
 
+@pytest.mark.parametrize('names', [None, ('p',)])
+def test_inductance_matrix_returns_the_superposed_solution(names):
+    """return_solution=True gives the field of every source at its own
+    current, from the unit solves, equal to ms.solve to round-off. With a
+    subset of names the source left out is solved once more, not dropped."""
+    g, ms, info = _port_model(12, 6)
+    c = 0.5 * SPAN
+    x0, x1 = c + 4.2e-3, c + 6.2e-3
+    z0, z1 = 3.5e-3, 12.5e-3
+    rect = np.array([[x0, c, z0], [x1, c, z0], [x1, c, z1], [x0, c, z1]])
+    ms.add_loop('loop', rect, -0.5)
+    ms.ports['p'].current = 2.0
+    L, sol = inductance_matrix(ms, names, method='direct',
+                               return_solution=True)
+    ref = ms.solve(method='direct')
+    assert L.matrix.shape == ((2, 2) if names is None else (1, 1))
+    assert sol.currents == ref.currents == {'loop': -0.5, 'p': 2.0}
+    assert sol.energy == pytest.approx(ref.energy, rel=1e-11)
+    if names is None:
+        assert L.energy(sol.currents) == pytest.approx(sol.energy, rel=1e-11)
+    for a, b in zip(sol.B, ref.B):
+        assert np.allclose(a, b, rtol=0, atol=1e-11 * np.abs(b).max())
+    assert sol.resistance('p') == ref.resistance('p')
+    assert inductance_matrix(ms, names, method='direct').matrix == \
+        pytest.approx(L.matrix, rel=1e-14)
+
+
 def test_inductance_matrix_refuses_a_bare_grid():
     with pytest.raises(TypeError, match="needs the sources"):
         inductance_matrix(_box(6))
