@@ -32,7 +32,10 @@ matrix's assembly into ``summary.json``. So:
    nothing to do with the wiring. A square on the nodes is carried exactly,
    so only the walls separate the runs from the reference.
 2. **Inductance matrix**: symmetric, and the field energy equals
-   ``0.5 I^T L I`` for the currents the loops carry.
+   ``0.5 I^T L I`` for the currents the loops carry. On a solver with
+   ``inductance_matrix(..., return_solution=True)`` the run takes two solves,
+   not three, and that field is the superposition of the unit solves -- so
+   the energy check, and the exact probe below, are checks on the sum.
 3. **Current Probes.** A rectangle in the plane y = (a cell centre) with its
    corners at cell centres walks exactly the dual edges, so the probe's H
    quadrature is the discrete circulation and must read +I1 to the solver's
@@ -463,6 +466,9 @@ def main():
                       for i in range(len(names)) for j in range(len(names)))
         check(abs(w - m["energy"]) <= 1e-6 * abs(w),
               "energy {:.6g} J = 0.5 I^T L I {:.6g} J".format(m["energy"], w))
+        check(m.get("solves") == 2,
+              "two sources with the matrix: {} solves (expect 2 -- the field "
+              "is superposed from the extraction)".format(m.get("solves")))
         check(sorted(ind.get("filaments", [])) == ["L1", "L2"],
               "both loops flagged as filaments (mesh-dependent diagonal)")
         dual = m["currents"].get("Dual rectangle")

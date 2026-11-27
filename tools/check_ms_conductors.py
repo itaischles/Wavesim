@@ -30,11 +30,10 @@ of it lies on grid nodes, so the discrete R of the block is its continuum
    path; the run refuses with the solver's KCL message, and the workbench
    said so first.
 5. **High contrast**: the ring itself as a sigma copper conductor (5.8e7 S/m)
-   in series with a ``CONTRAST_BLOCK`` block -- the flow solve's
-   conditioning case. R is the block's plus the ring's. The same ring with a
-   1 S/m block (contrast 5.8e7) is past what the solver's flow solve can do
-   today; it is reported as KNOWN, not failed, and turns into a failure
-   asking to be promoted once it runs.
+   in series with a block of ``CONTRAST_BLOCKS`` S/m -- the flow solve's
+   conditioning case, up to a contrast of 5.8e7 (copper against 1 S/m). R
+   is the block's plus the ring's. Before the solver's 2026-11-27 fix
+   (411e285) anything past ~1e6 tripped its own KCL check.
 6. **Voltage on an all-PEC circuit** (no block: PEC fills the gap) is refused
    with the workbench's own message, not a division by zero.
 
@@ -80,7 +79,7 @@ R_TOL = 0.01
 SAME_TOL = 1e-6
 ARRAY_TOL = 1e-8
 PROBE_TOL = 0.03
-CONTRAST_BLOCK = 1.0e3         # S/m, against the copper ring's 5.8e7
+CONTRAST_BLOCKS = (1.0e3, 1.0)  # S/m, against the copper ring's 5.8e7
 
 _lines = []
 _fail = []
@@ -309,37 +308,22 @@ def main():
     shutil.rmtree(wd, ignore_errors=True)
 
     # 5. high contrast -------------------------------------------------- #
-    # A contrast of 5.8e4 (copper ring, 1e3 S/m block) is the gate. Past
-    # ~1e6 the solver's flow solve misses its own KCL check (measured
-    # 2026-11-19: 5.8e6 -> 5.6e-8 A, 5.8e7 -> 8.0e-7 A against 1e-9 A); that
-    # is a solver request, reported here as KNOWN until it is fixed.
-    spec, s, wd, log = run("msc_cu", sigma=CONTRAST_BLOCK, ring_sigma=5.8e7)
-    if s is None:
-        say(log["stderr"][-1500:])
-        check(False, "copper ring + {:g} S/m block: run failed".format(
-            CONTRAST_BLOCK))
-    else:
-        R = s["magnetostatic"]["sources"]["Port"]["resistance"]
-        rel = (R - r_block(CONTRAST_BLOCK)) / r_block(CONTRAST_BLOCK)
-        check(abs(rel) < R_TOL,
-              "copper ring + {:g} S/m block: R {:.6g} ohm vs block {:.6g} "
-              "({:+.3%}; the ring adds ~0.3 mohm)".format(
-                  CONTRAST_BLOCK, R, r_block(CONTRAST_BLOCK), rel))
-        check("timestep" not in log["warnings"].lower(),
-              "no full-wave timestep warning for copper in magnetostatics")
-    shutil.rmtree(wd, ignore_errors=True)
-    spec, s, wd, log = run("msc_cu1", sigma=1.0, ring_sigma=5.8e7,
-                           inductance=False)
-    if s is None and "discrete divergence" in log["stderr"]:
-        say("KNOWN copper ring + 1 S/m block (contrast 5.8e7): the solver's "
-            "flow solve misses its KCL check -- solver request pending")
-    else:
-        ok = s is not None and abs(
-            s["magnetostatic"]["sources"]["Port"]["resistance"]
-            - r_block(1.0)) < R_TOL * r_block(1.0)
-        check(ok, "copper ring + 1 S/m block now runs (the solver request "
-              "has landed: make it a gate)")
-    shutil.rmtree(wd, ignore_errors=True)
+    for block in CONTRAST_BLOCKS:
+        spec, s, wd, log = run("msc_cu", sigma=block, ring_sigma=5.8e7)
+        tag = "copper ring + {:g} S/m block (contrast {:.1e})".format(
+            block, 5.8e7 / block)
+        if s is None:
+            say(log["stderr"][-1500:])
+            check(False, tag + ": run failed")
+        else:
+            R = s["magnetostatic"]["sources"]["Port"]["resistance"]
+            rel = (R - r_block(block)) / r_block(block)
+            check(abs(rel) < R_TOL,
+                  "{}: R {:.6g} ohm vs block {:.6g} ({:+.3%}; the ring adds "
+                  "~0.3 mohm)".format(tag, R, r_block(block), rel))
+            check("timestep" not in log["warnings"].lower(),
+                  tag + ": no full-wave timestep warning for copper")
+        shutil.rmtree(wd, ignore_errors=True)
 
     # 6. voltage on an all-PEC circuit ---------------------------------- #
     spec, s, wd, log = run("msc_pecv", sigma=1.0, block=False, voltage=V)

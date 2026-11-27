@@ -1789,6 +1789,21 @@ def _ms_node_closure(np, cells):
     return nodes
 
 
+def _ms_can_superpose(ws):
+    """True when ``inductance_matrix`` can hand back the superposed field.
+
+    Added to the solver on 2026-11-27 (``return_solution``); an older solver
+    checkout keeps the separate main solve.
+    """
+    import inspect
+
+    try:
+        params = inspect.signature(ws.inductance_matrix).parameters
+    except (TypeError, ValueError):
+        return False
+    return "return_solution" in params
+
+
 def _ms_scaled(quantities, scale):
     """``(components, arrays)`` with every array multiplied by *scale*."""
     comps, arrays = quantities
@@ -1982,7 +1997,15 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
     # rescaled per source, so R is found first: by the matrix extraction when
     # it runs anyway (it reports every port's R), else by a solve at 1 A.
     resistance_pass = bool(volts) and n_sources > 1 and not extract_solves
-    n_solves = 1 + extract_solves + int(resistance_pass)
+    # The main field is the sum of the extraction's unit solves weighted by
+    # the currents, so a solver that hands it back (``return_solution``)
+    # saves the separate main solve: N solves instead of N + 1. Not with a
+    # voltage port among several sources: there the extraction runs first to
+    # find R, before the port's current -- and so the sum -- is known.
+    superpose = (bool(extract_solves) and not volts
+                 and _ms_can_superpose(ws))
+    n_solves = (1 + extract_solves + int(resistance_pass)
+                - int(superpose))
     stage = 0
     ind = None
 
@@ -2020,16 +2043,28 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
     # Say how much work there is: on a large model each solve takes minutes,
     # and the bar (how far the residual has fallen) can sit near 0% for a
     # good part of the first one.
-    later = (", then one per source for the inductance matrix"
-             if extract_solves and ind is None else "")
-    _emit_status(
-        "Solving magnetostatics ({:,} cells, {} source(s)): solve {} of {}{}..."
-        .format(grid.Nx * grid.Ny * grid.Nz, n_sources, stage + 1, n_solves,
-                later))
-    sol = ms.solve(boundary=boundary, method=method,
-                   **_es_progress_stage(ws.Magnetostatics.solve, stage, 1,
-                                        n_solves))
-    stage += 1
+    if superpose:
+        _emit_status(
+            "Solving magnetostatics ({:,} cells, {} sources): {} solves, one "
+            "per source at 1 A -- they give the inductance matrix, and their "
+            "sum at the sources' own currents is the field...".format(
+                grid.Nx * grid.Ny * grid.Nz, n_sources, n_solves))
+        ind, sol = ws.inductance_matrix(
+            ms, boundary=boundary, method=method, return_solution=True,
+            **_es_progress_stage(ws.inductance_matrix, stage, extract_solves,
+                                 n_solves))
+        stage += extract_solves
+    else:
+        later = (", then one per source for the inductance matrix"
+                 if extract_solves and ind is None else "")
+        _emit_status(
+            "Solving magnetostatics ({:,} cells, {} source(s)): solve {} of "
+            "{}{}...".format(grid.Nx * grid.Ny * grid.Nz, n_sources,
+                             stage + 1, n_solves, later))
+        sol = ms.solve(boundary=boundary, method=method,
+                       **_es_progress_stage(ws.Magnetostatics.solve, stage, 1,
+                                            n_solves))
+        stage += 1
     wall_time = time.perf_counter() - t0
 
     # A lone voltage-driven port was solved at 1 A: everything linear in the
