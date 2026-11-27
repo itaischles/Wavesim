@@ -205,7 +205,7 @@ from wavesim.grid import FDTDGrid
 from wavesim.parts import _edge_masks, conductor_bodies, body_parts, part_id
 from wavesim.pec import COVERED_FRACTION_TOL
 from wavesim.electrostatics import (
-    FACES, _assemble, _check_floating_coupled, _face_slices,
+    FACES, PROGRESS_INTERVAL, _assemble, _check_floating_coupled, _face_slices,
     _floating_reduction, _linear_solve, _node_dual,
     _open_lengths, _pad_face_array, _to_nodes, jacobi_preconditioner)
 
@@ -276,15 +276,63 @@ FLOW_RTOL = 1e-13
 AUTO_METHOD = 'cg'
 
 
-def _preconditioner(K: csr_matrix):
-    """The CG preconditioner for the curl-curl operator.
+# ---------------------------------------------------------------------- #
+# Why a workbench inductor took 1,302 iterations, and what was done.
+#
+# Reported: three PEC rings with ports, 1.58M unknowns, 1,302 Jacobi-CG
+# iterations (109 s), against the 241 at 155,797 unknowns in the table
+# above, which scaled with mesh size predicts ~500. Rebuilt and measured
+# (three stacked rings with 3 mm port gaps, flux-wall box, 0.45 mm cells,
+# 1.71M unknowns): 1,391 iterations, 131 s. Findings:
+#
+# * Not the conformal faces (the workbench saw 1,293 staircased), not the
+#   grading (654 vs 689 iterations uniform vs graded at 0.9 mm), not the
+#   gauge weight (x0.5: 721, x2: 960), not the group rows' weight (x1e3:
+#   1,054, x1e-3: 904). The defaults are already the best of those tried.
+# * The prediction was what was off. Jacobi-CG iterations grow with how
+#   many cells span the field region. The coax's field lives in a narrow
+#   annulus; the inductor fills an open 44 mm box. A filament loop alone in
+#   that box takes 274 iterations at 0.9 mm, one ring 469, three rings 689,
+#   and halving the cell doubles that (1,391), as for any Laplacian.
+# * Each PEC ring adds slow modes. The Ritz spectrum of the preconditioned
+#   operator shows one tiny eigenvalue per ring, localised in its port gap
+#   (the flux linked through the ring, carried by A across the gap), and a
+#   tail from the PEC surfaces, where the curl-curl and grad-div terms stop
+#   cancelling into a component-wise Laplacian. That cancellation cannot be
+#   restored there: one gauge row per PEC group is what makes B exactly
+#   gauge-independent (see "Gauge" above).
+#
+# Smoothed-aggregation AMG (geometric 2x2x2 aggregates on each edge
+# lattice, the group rows applied exactly by a Woodbury update) was built
+# and measured: 689 -> 86 iterations at 0.9 mm, 1,391 -> 134 at 0.45 mm.
+# But a V-cycle costs ~8 matvecs (operator complexity 2.6-2.9) and its
+# scipy setup took 28 s, so at workbench sizes it only broke even with
+# Jacobi. Deflating the true lowest Ritz vectors gave 86 -> 65 (3 vectors)
+# or 35 (12), so no cheap coarse-space fix was found either. AMG remains
+# the route for models several times larger, where Jacobi's count keeps
+# growing and AMG's barely does.
+#
+# What was done instead is to make each Jacobi-CG iteration cheaper:
+# wavesim._cg_numba, the same algorithm with the vector updates fused and
+# the matvec multithreaded. Same 1,391 iterations, 131 s -> 36.5 s. Used
+# whenever numba is installed; scipy's CG otherwise.
+# ---------------------------------------------------------------------- #
 
-    One function so it can be replaced wholesale. Algebraic multigrid (an
-    auxiliary-space AMG in the Hiptmair–Xu sense is the textbook choice for a
-    curl-curl operator) would go here. Today it is Jacobi, which is enough
-    because the grad-div gauge makes the operator Laplacian-like.
+def _preconditioner(K: csr_matrix):
+    """The CG preconditioner for the curl-curl operator (scipy path).
+
+    Jacobi. See the note above for what was measured against it.
     """
     return jacobi_preconditioner(K)
+
+
+def _fast_cg():
+    """:func:`wavesim._cg_numba.jacobi_cg`, or ``None`` without numba."""
+    try:
+        from wavesim._cg_numba import jacobi_cg
+    except ImportError:
+        return None
+    return jacobi_cg
 
 
 # ====================================================================== #
@@ -1248,8 +1296,16 @@ class _System:
                                      progress)
             x = x[:b.size]
         else:
-            x, iters = _linear_solve(self.K, b, 'cg', rtol, maxiter,
-                                     progress, preconditioner=_preconditioner)
+            fast = _fast_cg()
+            if fast is not None:
+                x, iters = fast(self.K.Ks, b, rtol, maxiter, Mg=self.K.Mg,
+                                tau=self.K.tau, diagonal=self.K.diagonal(),
+                                progress=progress,
+                                progress_interval=PROGRESS_INTERVAL)
+            else:
+                x, iters = _linear_solve(self.K, b, 'cg', rtol, maxiter,
+                                         progress,
+                                         preconditioner=_preconditioner)
         full = np.zeros(3 * int(np.prod(self.shape)))
         full[self.free_cols] = x
         return _vector_to_edges(full, self.shape), iters

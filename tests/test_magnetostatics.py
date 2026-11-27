@@ -628,6 +628,21 @@ def test_inductance_matrix_returns_the_superposed_solution(names):
         pytest.approx(L.matrix, rel=1e-14)
 
 
+def test_numba_cg_matches_scipy_cg(monkeypatch):
+    """The fused numba CG is the same algorithm as scipy's Jacobi-CG: same
+    iteration count, same field to well within the solve tolerance."""
+    pytest.importorskip('numba')
+    import wavesim.magnetostatics as msmod
+    _, ms, _ = _port_model(12, 6)
+    fast = ms.solve(method='cg', rtol=1e-11)
+    monkeypatch.setattr(msmod, '_fast_cg', lambda: None)
+    ref = ms.solve(method='cg', rtol=1e-11)
+    assert fast.iterations == ref.iterations
+    assert fast.energy == pytest.approx(ref.energy, rel=1e-12)
+    for a, b in zip(fast.B, ref.B):
+        assert np.allclose(a, b, rtol=0, atol=1e-10 * np.abs(b).max())
+
+
 def test_inductance_matrix_refuses_a_bare_grid():
     with pytest.raises(TypeError, match="needs the sources"):
         inductance_matrix(_box(6))
