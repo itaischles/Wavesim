@@ -439,6 +439,46 @@ def test_rectangular_sigma_bar_resistance_is_exact():
         info['ell'] / (sigma * (2 * A_IN) ** 2), rel=1e-12)
 
 
+def _copper_ring_with_block(sigma_b, h=0.5e-3):
+    """A square copper ring (2 x 2 mm bar), a port across one gap and a
+    resistor block of ``sigma_b`` filling a second, 1 mm long. The block
+    alone is ``1e-3 / (sigma_b * 4e-6) = 250 / sigma_b`` ohms."""
+    from wavesim.materials import _sigma_arrays
+    n, nz = 30, 12
+    xs, zs = np.arange(n + 1) * h, np.arange(nz + 1) * h
+    grid = ws.set_vacuum(ws.create_grid_rectilinear(xs, xs, zs))
+    sh = (grid.Nx, grid.Ny, grid.Nz)
+    I, J, K = np.ogrid[:sh[0], :sh[1], :sh[2]]
+    ring = ((I >= 5) & (I < 25) & (J >= 5) & (J < 25)
+            & ~((I >= 9) & (I < 21) & (J >= 9) & (J < 21))
+            & (K >= 4) & (K < 8))
+    gap = (I >= 14) & (I < 16)
+    channel = ring & gap & (J < 9)
+    block = ring & gap & (J >= 21)
+    for arr in _sigma_arrays(grid):
+        arr[ring & ~channel & ~block] = 5.8e7
+        arr[block] = sigma_b
+    face = (J >= 5) & (J <= 9) & (K >= 4) & (K <= 8)
+    ta = np.broadcast_to(face & (I == 14), sh).copy()
+    tb = np.broadcast_to(face & (I == 16), sh).copy()
+    ms = Magnetostatics(grid)
+    ms.add_port('p', ta, tb, channel, 1.0, conductor=ring & ~channel)
+    return ms
+
+
+@pytest.mark.parametrize('sigma_b', [1.0, 1e-6])
+def test_high_contrast_series_resistor_holds_kcl(sigma_b):
+    """Copper in series with a resistor 7 to 13 decades less conductive.
+
+    This used to fail _check_divergence (2e-7 A at a free node at 1 S/m):
+    the flow currents in near-equipotential copper are differences of
+    potentials near 1 V, and the round-off of those differences, divided by
+    the resistor's tiny conductance, exceeded the KCL tolerance. The
+    refinement in _flow_solve holds KCL to round-off instead."""
+    sol = _copper_ring_with_block(sigma_b).solve()
+    assert sol.resistance('p') == pytest.approx(250.0 / sigma_b, rel=1e-5)
+
+
 def test_pec_port_has_no_resistance():
     _, ms, _ = _port_model(12, 6)
     assert ms.solve(method='direct').resistance('p') is None

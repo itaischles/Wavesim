@@ -206,7 +206,7 @@ from wavesim.parts import _edge_masks, conductor_bodies, body_parts, part_id
 from wavesim.pec import COVERED_FRACTION_TOL
 from wavesim.electrostatics import (
     FACES, _assemble, _check_floating_coupled, _face_slices,
-    _floating_reduction, _linear_solve, _node_dual, _node_flux,
+    _floating_reduction, _linear_solve, _node_dual,
     _open_lengths, _pad_face_array, _to_nodes, jacobi_preconditioner)
 
 BOUNDARY_KINDS = ('flux_wall', 'symmetry')
@@ -790,35 +790,84 @@ def _cell_conductance(grid: FDTDGrid, s_cell: np.ndarray,
     return tuple(out)
 
 
+# ---------------------------------------------------------------------- #
+# Holding KCL in a high-contrast flow.
+#
+# A copper wire in series with a 1 S/m resistor failed _check_divergence
+# (5.6e-8 A at a free node, tolerance 1e-9 A). Two causes, both measured:
+#
+# 1. CG stops on ||r|| <= rtol*||b||, and b is dominated by the copper
+#    conductances next to the held terminals, so the per-node KCL error it
+#    leaves is rtol times the copper scale, not the resistor's.
+# 2. Even an exact V is not enough. The copper is nearly one potential, so
+#    its edge currents c·(V_lo − V_hi) are differences of two numbers near
+#    1 V, carrying c·ulp(1) ~ 3e4·1e-16 of round-off each. Divided by the
+#    resistor's tiny conductance G, that alone is ~1e-9 A at a contrast of 1e7.
+#
+# So the currents are refined in their own representation: compute the
+# currents, take their exact discrete divergence at the free nodes, solve
+# for the small potential correction that cancels it, and add that
+# correction's currents. The correction is small, so its differences carry
+# relative, not absolute, round-off, and each pass cuts the KCL error by
+# orders of magnitude. Measured on the copper + 1 S/m ring: one or two
+# passes take the error from 2e-7 A to round-off.
+# ---------------------------------------------------------------------- #
+FLOW_KCL_TOL = 1e-3 * DIVERGENCE_RTOL    # target, A per A of source
+FLOW_REFINE_MAX = 8
+
+
 def _flow_solve(coefs, fixed, V_fixed, float_groups, float_names,
-                method, maxiter):
+                method, maxiter, terminal):
     """Solve ``∇·(σ∇V) = 0`` with ``fixed`` nodes held and groups floating.
 
     ``fixed`` marks nodes held at ``V_fixed``, including every node outside
     the flow region, which has no coefficient and is just parked.
     ``float_groups`` labels floating equipotentials, 0… or −1. Built entirely
     from the electrostatic assembly, reduction and solver.
+
+    Returns ``(I, G)``: the edge currents (full layout) normalised to 1 A
+    leaving the ``terminal`` nodes, and the conductance ``G`` (A/V) between
+    the held potentials. The currents satisfy KCL at every free node and
+    every floating group to round-off, at any conductivity contrast, by the
+    refinement described above.
     """
+    shape = fixed.shape
     A, B, free_idx = _assemble(coefs, fixed)
     n_free = A.shape[0]
     n_float = len(float_names)
     P, n_unk = _floating_reduction(float_groups, free_idx, n_free, n_float)
     if method == 'auto':
         method = AUTO_METHOD
-    V = np.zeros(fixed.shape, dtype=np.float64)
+    if P is not None:
+        A = (P.T @ A @ P).tocsr()
+        _check_floating_coupled(A, n_float, float_names)
+    lift = (lambda x: x) if P is None else (lambda x: P @ x)
+    restrict = (lambda r: r) if P is None else (lambda r: P.T @ r)
+
+    def potential(rhs, rtol):
+        """Free-node solution of the (reduced) system, as a node array."""
+        V = np.zeros(shape, dtype=np.float64)
+        if n_free:
+            x, _ = _linear_solve(A, restrict(rhs), method, rtol, maxiter)
+            V[~fixed] = lift(x)
+        return V
+
+    V = potential(B @ V_fixed[fixed], FLOW_RTOL)
     V[fixed] = V_fixed[fixed]
-    if n_free:
-        b = B @ V_fixed[fixed]
-        if P is None:
-            x, _ = _linear_solve(A, b, method, FLOW_RTOL, maxiter)
-        else:
-            A_red = (P.T @ A @ P).tocsr()
-            _check_floating_coupled(A_red, n_float, float_names)
-            x_red, _ = _linear_solve(A_red, P.T @ b, method, FLOW_RTOL,
-                                     maxiter)
-            x = P @ x_red
-        V[~fixed] = x
-    return V
+    I = _flow_currents(coefs, V, shape)
+    G = float(_node_divergence(I)[terminal].sum())
+    if not G > 0.0:
+        return I, G                       # the caller refuses it
+
+    for _ in range(FLOW_REFINE_MAX if n_free else 0):
+        div = _node_divergence(I)[~fixed]
+        err = restrict(div)
+        if float(np.abs(err).max(initial=0.0)) <= FLOW_KCL_TOL * G:
+            break
+        dV = potential(-div, FLOW_RTOL)
+        I = tuple(i + d for i, d in zip(I, _flow_currents(coefs, dV, shape)))
+    G = float(_node_divergence(I)[terminal].sum())
+    return tuple(i / G for i in I), G
 
 
 def _flow_currents(coefs, V, shape) -> Tuple[np.ndarray, ...]:
@@ -1549,13 +1598,11 @@ class Magnetostatics:
                 f"with each terminal's nodes on the channel's surface.")
         fixed = ~region | a_nodes | b_nodes
         V_fix = np.where(a_nodes, 1.0, 0.0)
-        V = _flow_solve(coefs, fixed, V_fix, np.full(shape, -1), [],
-                        flow_method, maxiter)
-        G = float(_node_flux(coefs, V)[a_nodes].sum())
+        channel, G = _flow_solve(coefs, fixed, V_fix, np.full(shape, -1), [],
+                                 flow_method, maxiter, a_nodes)
         if not G > 0.0:
             raise ValueError(f"port {name!r}: no current flows through the "
                              f"channel from terminal a to terminal b")
-        channel = tuple(I / G for I in _flow_currents(coefs, V, shape))
 
         if ga == gb:                     # terminals joined by PEC
             return channel, None
@@ -1593,15 +1640,13 @@ class Magnetostatics:
         float_groups = np.full(shape, -1, dtype=np.int64)
         for i, g in enumerate(floaters):
             float_groups[labels == g] = i
-        V = _flow_solve(coefs, fixed, V_fix, float_groups,
-                        [(names(g),) for g in floaters],
-                        flow_method, maxiter)
-        G = float(_node_flux(coefs, V)[labels == gb].sum())
+        ret, G = _flow_solve(coefs, fixed, V_fix, float_groups,
+                             [(names(g),) for g in floaters],
+                             flow_method, maxiter, labels == gb)
         if not G > 0.0:
             raise ValueError(f"port {name!r}: no current flows through the "
                              f"conductor between its terminals")
-        ret = _flow_currents(coefs, V, shape)
-        return (tuple(c + r / G for c, r in zip(channel, ret)), 1.0 / G)
+        return (tuple(c + r for c, r in zip(channel, ret)), 1.0 / G)
 
     def _cell_sigma(self) -> np.ndarray:
         g = self.grid
