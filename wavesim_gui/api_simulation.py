@@ -114,8 +114,9 @@ def set_solver_mode(sim=None, mode="fdtd", extract_capacitance=None,
         potential set (and touching none that has one) does: ``'grounded'``
         (0 V) or ``'floating'`` (0 C).
     :param extract_inductance: magnetostatic only -- also extract the
-        inductance matrix (one extra solve per source when there are two or
-        more). Default unchanged.
+        inductance matrix. With two or more sources it takes one solve per
+        source, whose sum is the field (one solve fewer than the matrix plus
+        a separate field solve). Default unchanged.
     """
     from wavesim_gui import commands
 
@@ -1056,15 +1057,26 @@ def validate_setup(sim=None, max_cells=None, throughput=None):
                             "(set_potential).")
     elif static:
         from wavesim_gui import current_loop as loop_mod
+        from wavesim_gui import current_port as port_mod
         loops = loop_mod.find_current_loops(sim)
-        if not loops:
+        ports = port_mod.find_current_ports(sim)
+        if not loops and not ports:
             errors.append("Magnetostatic mode needs a current source: a Set "
                           "Current loop (add_current_loop) or a Current "
-                          "Port.")
-        for loop in loops:
-            problem = loop_mod.loop_problem(loop)
+                          "Port (add_current_port).")
+        for obj, problem_of in ([(o, loop_mod.loop_problem) for o in loops]
+                                + [(o, port_mod.port_problem) for o in ports]):
+            problem = problem_of(obj)
             if problem is not None:
-                errors.append("{!r}: {}.".format(loop.Label, problem))
+                errors.append("{!r}: {}.".format(obj.Label, problem))
+        for mat in mats:
+            problem = materials_mod.ms_conductor_problem(mat)
+            if problem is not None and getattr(mat, "Bodies", None):
+                warnings.append("Material {!r}: {}.".format(mat.Label,
+                                                            problem))
+        # The circuit checks read the CAD solids, as the run's own pre-run
+        # warnings do; the solver makes the final call on the voxelised grid.
+        warnings.extend(port_mod.return_path_warnings(sim))
     else:
         if float(getattr(sim, "MaxTime", 0.0)) <= 0:
             errors.append("Max time must be positive (set_run_settings).")

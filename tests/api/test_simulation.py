@@ -157,6 +157,12 @@ class SimulationTests(DocTestCase):
             api.set_material(sim, "Carbon", carries_current="sometimes")
         with self.assertRaises(api.ApiError):       # a 0 S/m conductor
             api.create_material(sim, label="Open", carries_current="conductor")
+        # Snapshots default to B here, and refuse the other modes' fields.
+        snap = api.add_snapshot(sim)
+        self.assertEqual(snap.Field, "B")
+        self.assertEqual(api.add_snapshot(sim, field="J").Field, "J")
+        with self.assertRaises(api.ApiError):
+            api.add_snapshot(sim, field="phi")
         # A material from before the property existed reads as Auto.
         mat.removeProperty("MSConductor")
         self.assertEqual(materials_mod.ms_conductor_mode(mat),

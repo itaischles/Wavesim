@@ -133,7 +133,7 @@ def _snapshot_plane(normal):
 
 
 @api_function("monitor")
-def add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None,
+def add_snapshot(sim=None, *, label=None, field=None, normal="z", offset=None,
                  record_interval=None, every_n_steps=None):
     """Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*).
 
@@ -145,8 +145,11 @@ def add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None,
 
     :param label: unique label; default is the GUI's auto label, e.g.
         ``"Snapshot (E XY @ z=0 mm, every 20 steps)"``.
-    :param field: full-wave: ``'E'`` (default), ``'H'`` or ``'S'`` (Poynting
+    :param field: default ``'E'``, or ``'B'`` in magnetostatic mode.
+        Full-wave: ``'E'``, ``'H'`` or ``'S'`` (Poynting
         vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``.
+        Magnetostatic: ``'B'``, ``'H'``, ``'A'`` (vector potential; only its
+        curl is physical) or ``'J'`` (the source and conductor current).
     :param normal: slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default),
         i.e. plane YZ, XZ or XY (the plane names are accepted too).
     :param offset: world position of the plane along its normal, a length
@@ -171,6 +174,8 @@ def add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None,
     doc = sim.Document
     label = _new_label(doc, label, "snapshot")
     allowed = m.fields_for_mode(sim)
+    if field is None:
+        field = "E" if "E" in allowed else "B"
     if str(field).strip().lower() not in [f.lower() for f in allowed]:
         from wavesim_gui.commands import MODE_FDTD, solver_mode
         mode = solver_mode(sim)

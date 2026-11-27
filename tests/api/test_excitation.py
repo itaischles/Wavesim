@@ -522,6 +522,12 @@ class MagnetostaticSourceTests(ExcitationTestCase):
         # Two plates with nothing joining them: the preview says so.
         warnings = port_mod.return_path_warnings(sim, [port])
         self.assertTrue(any("do not touch" in w for w in warnings), warnings)
+        # A port is a source to validate_setup, and its circuit is checked.
+        report = api.validate_setup(sim)
+        self.assertFalse(any("current source" in e
+                             for e in report["errors"]), report["errors"])
+        self.assertTrue(any("do not touch" in w
+                            for w in report["warnings"]), report["warnings"])
 
         with self.assertRaises(api.ApiError):
             api.add_current_port(sim, current=1, voltage=1, **faces)
