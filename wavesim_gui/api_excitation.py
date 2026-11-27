@@ -1144,8 +1144,8 @@ def _amperes(value, what="current"):
 
 
 @api_function("magnetostatics")
-def add_current_loop(sim=None, *, curve=None, current=1.0, reverse=False,
-                     label=None):
+def add_current_loop(sim=None, *, curve=None, path=None, circle=None,
+                     current=1.0, reverse=False, label=None):
     """Drive a DC current around a closed curve (magnetostatic mode).
 
     Same as *Set Current*: the current flows along the curve's own direction
@@ -1154,6 +1154,14 @@ def add_current_loop(sim=None, *, curve=None, current=1.0, reverse=False,
 
     :param curve: the closed curve (sketch, Draft wire, circle...; name or
         label). Optional: drag one onto the object later.
+    :param path: instead of *curve*: ``[[x, y, z], ...]`` (>= 3 points, mm
+        by default), creating a closed ``Part::Polygon``; the current flows
+        in point order.
+    :param circle: instead of *curve*: ``{"center": [x, y, z], "radius": r,
+        "normal": "z"}``, creating a ``Part::Circle`` that runs
+        counter-clockwise about *normal* -- the same circle
+        :func:`add_current_monitor` makes, so a probe given the same circle
+        reads +current.
     :param current: amperes, a number or a quantity such as ``"500 mA"``.
     :param reverse: run against the curve's direction.
     :param label: optional label for the new object.
@@ -1168,6 +1176,11 @@ def add_current_loop(sim=None, *, curve=None, current=1.0, reverse=False,
         raise ApiError("Set Current only applies to a magnetostatic "
                        "simulation; switch the solver mode to "
                        "'magnetostatic' first.")
+    given = [n for n, v in (("curve", curve), ("path", path),
+                            ("circle", circle)) if v is not None]
+    if len(given) > 1:
+        raise ApiError("Give the loop as one of curve=, path= or circle=, "
+                       "not {}.".format(" and ".join(given)))
     target = None
     if curve is not None:
         target = c.find_object(doc, curve, "curve")
@@ -1176,7 +1189,14 @@ def add_current_loop(sim=None, *, curve=None, current=1.0, reverse=False,
                            "solids).".format(target.Label))
     amps = _amperes(current)
     label = _new_label(doc, label, "current loop")
+    if path is not None or circle is not None:
+        from wavesim_gui import api_monitors
+
+        api_monitors._check_path_args(path, circle, "current")
     with c.transaction(doc, "Wavesim: Set Current"):
+        if path is not None or circle is not None:
+            target = api_monitors._make_path_object(
+                doc, path, circle, "current", label or "Set Current")
         obj = loop_mod.new_current_loop(sim, target)
         obj.Current = amps
         obj.Reverse = bool(reverse)

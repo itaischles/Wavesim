@@ -1011,7 +1011,11 @@ if _GUI_AVAILABLE:
             costs a whole run to discover otherwise.
             """
             sigma = self._sigma.value()
-            if self._pec.isChecked() or sigma <= 0.0:
+            # Not in magnetostatics: the check is about the full-wave
+            # timestep, which that mode does not have, and a copper resistor
+            # there is the point rather than a mistake.
+            if (self._pec.isChecked() or sigma <= 0.0
+                    or self._magnetostatic()):
                 self._loss_hint.setText("")
                 self._loss_hint.setVisible(False)
                 return

@@ -966,7 +966,7 @@ PEC material. Returns the resolved condition (`potentials.resolve`):
 unset_default, conflicts}` — conflicts are touching bodies asked for
 different conditions (the solver would refuse the run).
 
-##### Wavesim_SetCurrent → `add_current_loop(sim=None, *, curve=None, current=1.0, reverse=False, label=None)`
+##### Wavesim_SetCurrent → `add_current_loop(sim=None, *, curve=None, path=None, circle=None, current=1.0, reverse=False, label=None)`
 
 `App::FeaturePython` "CurrentLoop" in the Sources group, proxy
 `current_loop.CurrentLoopObject`, VP `CurrentLoopViewProvider` (an amber
@@ -975,7 +975,7 @@ Probe's is).
 
 | property | type | meaning |
 |---|---|---|
-| Sketch | Link | the closed curve (drag a sketch onto the object, or `curve=`) |
+| Sketch | Link | the closed curve (drag a sketch onto the object, or `curve=`; `path=` / `circle=` draw one, exactly as `add_current_monitor` does) |
 | Current | Float (A) | `current`: number in A or `"250 mA"` |
 | Reverse | Bool | run against the curve's own direction |
 
@@ -1547,7 +1547,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | Function | Category | Parameters (defaults) | Purpose |
 |---|---|---|---|
 | `active_document` | document | — | The active document (or ``None``). |
-| `add_current_loop` | magnetostatics | `sim=null, curve=null, current=1.0, reverse=false, label=null` | Drive a DC current around a closed curve (magnetostatic mode). |
+| `add_current_loop` | magnetostatics | `sim=null, curve=null, path=null, circle=null, current=1.0, reverse=false, label=null` | Drive a DC current around a closed curve (magnetostatic mode). |
 | `add_current_monitor` | monitor | `sim=null, label=null, path=null, circle=null` | Add a current monitor I(t) = loop integral of H.dl and return it. |
 | `add_current_port` | magnetostatics | `sim=null, terminal_a=null, terminal_b=null, current=null, voltage=null, label=null` | Drive a DC current across a gap in a conductor (magnetostatic mode). |
 | `add_dissipation_monitor` | monitor | `sim=null, label=null, interior=true, full=false` | Add the ohmic-dissipation monitor and return it (*Add Dissipation Monitor*). |

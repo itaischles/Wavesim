@@ -485,6 +485,18 @@ class MagnetostaticSourceTests(ExcitationTestCase):
         with self.assertRaises(api.ApiError):
             api.add_current_loop(sim, curve="LoopCurve", current="3 V")
 
+        # The loop drawn by the API, as add_current_monitor draws a path.
+        ring = api.add_current_loop(sim, label="Ring", circle={
+            "center": [0, 0, 5], "radius": 2, "normal": "z"})
+        self.assertIsNone(loop_mod.loop_problem(ring))
+        self.assertAlmostEqual(ring.Sketch.Radius.Value, 2.0)
+        square = api.add_current_loop(sim, label="Square", path=[
+            [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]])
+        self.assertIsNone(loop_mod.loop_problem(square))
+        with self.assertRaises(api.ApiError):
+            api.add_current_loop(sim, curve="LoopCurve", circle={
+                "center": [0, 0, 0], "radius": 1, "normal": "z"})
+
     def test_magnetostatic_sources_refused_in_other_modes(self):
         for mode in ("fdtd", "electrostatic"):
             self.tearDown()
