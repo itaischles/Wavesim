@@ -645,8 +645,11 @@ check. None of them corresponds to a command.
     when one exists (`set_excitation`, `set_domain`, `set_material`, …).
 * `delete_setup_object(sim=None, obj=None)` is the tree *Delete*, in the
   transaction `Wavesim: Delete <label>`.
-  * It refuses the Simulation, the Domain, the groups, and the background
-    material.
+  * It refuses the Simulation, the Domain, the Materials/Sources/Monitors
+    groups, and the background material.
+  * The **Results** or **Port Matrix** group is deleted whole, with every
+    leaf under it (`results._remove_results` / `_remove_matrix_results`, as
+    the next run would).
   * For a material it first detaches the bodies and restores their colour.
   * It then calls the matching domain notification.
 * `validate_setup(sim=None, max_cells=None, throughput=None)` checks the setup
@@ -1332,6 +1335,20 @@ Wavesim command):
   * `width` and `height` must be 64…4096 px.
   * `background` takes `White|Black|Transparent|Current`.
   * Returns `{path, view, width, height}`.
+* `capture_window(doc=None, *, obj, path, options=None, width=None, height=None)`
+  saves what a double-click opens, which `screenshot` cannot reach.
+  * **Needs the GUI.**
+  * A setup object: its task panel is opened (`setEdit`), the Tasks view
+    grabbed, and the panel closed **without OK** (nothing is written back).
+  * A result leaf: its window is opened (`results.open_result`), resized to
+    `width` × `height` if given, set up, grabbed and closed.
+  * `options`: `{"combo": [item, ...]}` picks the drop-down item with that
+    text, `{"check": {label: bool}}` sets a checkbox by its label, and
+    `"xlim"`/`"ylim"` zoom a result plot (plot units). Applied as a user
+    would click them, so the window's own redraws run.
+  * Only the panel or window is grabbed, never a title bar, so no file path
+    appears in the image.
+  * Returns `{path, kind: panel|result, width, height}`.
 * `set_visibility(doc=None, objects=None, visible=True)` replaces the Space
   bar / eye toggle. `objects` is one reference, a list, or `"domain"`. Returns
   `{objects, visible}`.
@@ -1541,7 +1558,7 @@ and `WAVESIM_BRIDGE_TOKEN` override absent stored values.
 The list below was generated from `wavesim_agent_mcp/api_catalog.json` in the
 [Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) repository (API version 1, workbench 0.2.0.dev0), which is
 a dump of the bridge's `list_functions`, plus the two magnetostatic functions
-added since (`add_current_loop`, `add_current_port`): 81 functions. The first
+added since (`add_current_loop`, `add_current_port`) and `capture_window`: 82 functions. The first
 argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-module-docstring).
 
 | Function | Category | Parameters (defaults) | Purpose |
@@ -1609,6 +1626,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `rename_object` | geometry | `doc=null, obj="__required__", new_label="__required__"` | Give a geometry object a new unique label and return it. |
 | `runner_path` | run | — | Absolute path of the workbench's ``runner.py`` (and ``exporter.py`` directory), so an external launcher uses the matching solver bridge. |
 | `save_document` | document | `doc=null, path=null` | Save the document (to *path* when given, as ``.FCStd``). |
+| `capture_window` | preview | `doc=null, obj=null, path=null, options=null, width=null, height=null` | Save a PNG of an object's task panel, or of a result's window. |
 | `screenshot` | preview | `doc=null, view="iso", path=null, width=1280, height=960, fit=true, background="White"` | Save a PNG of the 3D view from a standard direction. |
 | `set_active_document` | document | `doc=null` | Make an open document the active one. |
 | `set_domain` | simulation | `sim=null, spacing=null, boundaries=null, pml_cells=null, background=null, es_boundaries=null, ms_boundaries=null` | Set the Domain box padding, boundary conditions and background medium. |

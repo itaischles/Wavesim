@@ -882,6 +882,20 @@ def delete_setup_object(sim=None, obj=None):
     sim = c.get_sim(sim)
     doc = sim.Document
     target = c.find_object(doc, obj)
+    # The Results and Port Matrix groups go whole, with every leaf under
+    # them, as the next run would remove them -- a group left without its
+    # leaves (or leaves without their group) points at nothing.
+    from wavesim_gui import results as results_mod
+    for find, remove in ((results_mod.find_results,
+                          results_mod._remove_results),
+                         (results_mod.find_matrix_results,
+                          results_mod._remove_matrix_results)):
+        if find(sim) is target:
+            label = target.Label
+            with c.transaction(doc, "Wavesim: Delete {}".format(label)):
+                remove(doc, sim)
+            doc.recompute()
+            return {"deleted": label}
     _require_setup_object(sim, target)
     domain = _domain(sim)
     if target is domain:
