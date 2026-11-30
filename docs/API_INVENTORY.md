@@ -1556,7 +1556,7 @@ and `WAVESIM_BRIDGE_TOKEN` override absent stored values.
 ## 5. Alphabetical list of every registered API function
 
 The list below was generated from `wavesim_agent_mcp/api_catalog.json` in the
-[Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) repository (API version 1, workbench 0.2.0.dev0), which is
+[Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) repository (API version 1, taken at workbench 0.2.0), which is
 a dump of the bridge's `list_functions`, plus the two magnetostatic functions
 added since (`add_current_loop`, `add_current_port`) and `capture_window`: 82 functions. The first
 argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-module-docstring).

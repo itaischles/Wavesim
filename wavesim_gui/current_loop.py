@@ -17,10 +17,10 @@ Two things a user has to know, and the panel says both:
   for. A real conductor's own inductance needs a Current Port across a gap in
   a solid conductor.
 * **Direction** follows the curve's own direction, the order its points come
-  in: the same convention a Current Probe uses for its sign, so a probe drawn
+  in: the same convention a Current Monitor uses for its sign, so a probe drawn
   on the same sketch reads +I. ``Reverse`` flips it without redrawing.
 
-Assignment mirrors the Current Probe: drag a sketch onto the object in the tree
+Assignment mirrors the Current Monitor: drag a sketch onto the object in the tree
 (or have one selected when pressing Set Current). The object draws an arrow on
 the curve showing the current's direction.
 
@@ -311,7 +311,7 @@ if _GUI_AVAILABLE:
         """The loop's curve is the user's own sketch; this draws only an arrow.
 
         The sketch is claimed as a tree child (and its eye follows the
-        object's), as a Current Probe's is. The arrow sits a quarter of the
+        object's), as a Current Monitor's is. The arrow sits a quarter of the
         way round the curve, pointing the way positive current flows.
         """
 

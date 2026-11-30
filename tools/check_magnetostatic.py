@@ -36,7 +36,7 @@ matrix's assembly into ``summary.json``. So:
    ``inductance_matrix(..., return_solution=True)`` the run takes two solves,
    not three, and that field is the superposition of the unit solves -- so
    the energy check, and the exact probe below, are checks on the sum.
-3. **Current Probes.** A rectangle in the plane y = (a cell centre) with its
+3. **Current Monitors.** A rectangle in the plane y = (a cell centre) with its
    corners at cell centres walks exactly the dual edges, so the probe's H
    quadrature is the discrete circulation and must read +I1 to the solver's
    tolerance (``EXACT_TOL``) -- discrete Ampere's law. That pins the static H

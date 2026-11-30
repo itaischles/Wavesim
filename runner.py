@@ -433,7 +433,7 @@ closure on conductor nodes, split by the nearer face plane
 (:func:`_ms_port_masks`). Slices are saved under the
 same one-frame ``snapshot_*`` keys as the electrostatic ones, collocated to the
 nodes (``A_nodes`` .. ``J_nodes``), so they share the dual-cell edges and the
-results window draws them unchanged. Each Current Probe path in
+results window draws them unchanged. Each Current Monitor path in
 ``monitors.currents`` is evaluated as the loop integral of the static H -- exact
 by discrete Ampere's law -- and saved in ``summary["magnetostatic"]["currents"]``.
 
@@ -1725,7 +1725,7 @@ def _ms_quantities(sol, field):
 
 
 def _ms_probe_currents(ws, np, grid, sol, specs):
-    """Loop integral of the static H around each Current Probe path.
+    """Loop integral of the static H around each Current Monitor path.
 
     Evaluated with the solver's own ``CurrentMonitor`` quadrature -- the one the
     full-wave run records with -- by lending it the static H in the grid's H

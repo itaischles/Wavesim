@@ -1136,11 +1136,11 @@ class Exporter(object):
         probes = ms.get("currents") or {}
         if probes:
             self.write_rows(
-                "csv", "current_probes_A.csv",
-                ["probe", "loop_integral_of_H_A"],
+                "csv", "current_monitors_A.csv",
+                ["monitor", "loop_integral_of_H_A"],
                 [[name, _num(value)] for name, value in probes.items()],
                 "table",
-                "Each Current Probe's loop integral of the static H: the "
+                "Each Current Monitor's loop integral of the static H: the "
                 "current its curve encloses (Ampere's law)")
 
     def _ind_plot(self, names, matrix):

@@ -71,7 +71,7 @@ from wavesim_gui.commands import active_simulation
 _WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
 _RESOURCES_DIR = os.path.join(_WB_DIR, "Resources")
 # The 24x24 SVG icon set (grouped by colour: blue setup, amber sources,
-# teal monitors). The retired PNGs are still in Resources/ alongside it.
+# teal monitors).
 _ICONS_DIR = os.path.join(_RESOURCES_DIR, "icons")
 # Generic monitor icon. Every monitor kind below names its own; this one is the
 # fallback a path monitor's view provider returns when the object is neither a

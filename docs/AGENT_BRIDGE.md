@@ -1,8 +1,8 @@
-# Agent bridge and scripting API — manual addendum
+# Agent bridge and scripting API
 
-This addendum to the Wavesim manual (v0.1) covers two additions on the
-`agent-bridge` branch: a **scripting API** for the Python console, and the
-**Agent bridge** that lets an AI agent use that API to drive FreeCAD.
+A short guide to the **scripting API** for the Python console and the
+**Agent bridge** that lets an AI agent use that API to drive FreeCAD. The user
+manual covers both in Appendix C.
 
 ## Scripting API
 

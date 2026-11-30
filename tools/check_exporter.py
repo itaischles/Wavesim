@@ -21,7 +21,7 @@ checked too):
 4. ``matrix`` -- two lumped ports, one run per drive (``drive_000``,
    ``drive_001``): Z matrix, ``.s2p``, ``zmatrix.csv``.
 5. ``magnetostatic`` -- two square filament loops, inductance matrix, a B
-   slice and a Current Probe: sources/inductance/coupling/probe CSVs.
+   slice and a Current Monitor: sources/inductance/coupling/probe CSVs.
 
 Plus the unusable-input path (an empty folder must exit 2) and a run with one
 corrupt item (exported anyway, error recorded). Scratch data goes
@@ -501,8 +501,8 @@ def case_magnetostatic(root, repo):
     check("filament warning in the manifest",
           any("filament" in w for w in m.get("warnings", [])),
           str(m.get("warnings")))
-    pcsv = os.path.join(out, "csv", "current_probes_A.csv")
-    if check("current_probes_A.csv", os.path.isfile(pcsv)):
+    pcsv = os.path.join(out, "csv", "current_monitors_A.csv")
+    if check("current_monitors_A.csv", os.path.isfile(pcsv)):
         _h, rows = read_csv(pcsv)
         check("dual-grid probe reads loop A's 2 A",
               rows and abs(float(rows[0][1]) - 2.0) < 1e-6, str(rows))

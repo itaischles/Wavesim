@@ -20,8 +20,8 @@ import FreeCADGui as Gui
 WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
 RESOURCES_DIR = os.path.join(WB_DIR, "Resources")
 
-# Workbench icon, from the 24x24 SVG set in Resources/icons (the retired PNGs
-# and the old placeholder wavesim_workbench.svg are still in Resources/).
+# Workbench icon, from the 24x24 SVG set in Resources/icons (the old
+# placeholder wavesim_workbench.svg is still in Resources/).
 WB_ICON = os.path.join(RESOURCES_DIR, "icons", "wavesim.svg")
 
 

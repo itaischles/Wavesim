@@ -47,13 +47,10 @@ tools/static_modes_baseline.json
 tools/magnetostatic.txt
 tools/ms_conductors.txt
 
-# Plan for a feature in progress -- local working doc, like ARCHITECTURE.md
-MAGNETOSTATIC_PLAN.md
-
 # User manual: sources, figures and notes stay local. Only the built PDF and the
-# two example documents are tracked.
+# example documents are tracked.
 manual/*
-!manual/wavesim-manual-v0.2.pdf
+!manual/wavesim-manual-v0.3.pdf
 !manual/examples/
 manual/examples/*
 !manual/examples/*.FCStd

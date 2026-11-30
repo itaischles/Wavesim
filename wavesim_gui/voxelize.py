@@ -2633,7 +2633,7 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
 
     The sources -- Set Current loops and Current Ports -- are the ``loops`` and
     ``ports`` lists; the runner hands them to ``wavesim.Magnetostatics``. The
-    Current Probes' closed paths are read from ``monitors.currents``, where the
+    Current Monitors' closed paths are read from ``monitors.currents``, where the
     full-wave job already puts them: in this mode each one is evaluated as the
     loop integral of the static H, a check against the current it encloses.
     """
@@ -2645,7 +2645,7 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
 
     boundary = domain_mod.magnetostatic_boundary(dom)
     origin_m = vox["origin_m"]
-    # The same chordal tolerance the Current Probe paths are discretised to
+    # The same chordal tolerance the Current Monitor paths are discretised to
     # (a quarter of the smallest cell), so a probe drawn on a loop's own
     # sketch walks the same polygon the source current does.
     deflection = monitors_mod._path_deflection_mm(sim)

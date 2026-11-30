@@ -62,7 +62,7 @@ from wavesim_gui import voxelize as vox_mod                    # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOC_DIR = os.environ.get("WS_TEST_DOCS",
-                         r"C:\Users\itais\Desktop\wavesim-test")
+                         os.path.expanduser("~/Desktop/wavesim-test"))
 DOCS = ["coaxial_line", "capacitor_es", "resistor_cap", "microstrip_line",
         "floating_shield_on_unshielded_coax_in_a_box_es"]
 # The two pre-existing modes, by their panel labels.

@@ -54,7 +54,7 @@ from wavesim_gui.commands import active_simulation
 _WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
 _RESOURCES_DIR = os.path.join(_WB_DIR, "Resources")
 # The 24x24 SVG icon set (grouped by colour: blue setup, amber sources,
-# teal monitors). The retired PNGs are still in Resources/ alongside it.
+# teal monitors).
 _ICONS_DIR = os.path.join(_RESOURCES_DIR, "icons")
 
 
@@ -104,7 +104,7 @@ _KIND_ZMATRIX = "zmatrix"
 # quadratic form.
 _KIND_CAPACITANCE = "capacitance"
 # The magnetostatic run's scalar results: each source's current, resistance and
-# flux linkage, the field energy, the inductance matrix and the Current Probe
+# flux linkage, the field energy, the inductance matrix and the Current Monitor
 # readings. One leaf, for the reason the capacitance one is one.
 _KIND_INDUCTANCE = "inductance"
 # phi / E / D sampled along a curve by an electrostatic run, plotted against the
@@ -1034,7 +1034,7 @@ def build_results(doc, sim, workdir, summary):
             _store_electrostatic_meta(leaf, es_meta)
 
         # Magnetostatics: likewise one leaf, whenever the run was one. Its
-        # Current Probes are read here too: a static run has no time series,
+        # Current Monitors are read here too: a static run has no time series,
         # so a probe's answer is one number, the loop integral of H.
         ms_meta = summary.get("magnetostatic")
         if ms_meta:
@@ -4842,7 +4842,7 @@ if _GUI_AVAILABLE:
                 "No inductance matrix: Extract inductance was off for this "
                 "run."))
 
-        # -- current probes -------------------------------------------- #
+        # -- current monitors ------------------------------------------ #
         probes = list(getattr(obj, "Probes", []) or [])
         readings = list(getattr(obj, "ProbeCurrents", []) or [])
         if probes:

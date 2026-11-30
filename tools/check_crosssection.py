@@ -62,7 +62,7 @@ except Exception:
 
 from wavesim_gui import crosssection as xs
 
-DOCS = r"C:\Users\itais\Desktop\wavesim-test"
+DOCS = os.path.expanduser("~/Desktop/wavesim-test")
 
 # Volumes are mm^3 over models spanning tens of mm, so a relative bound is the
 # only meaningful one; OCC's own boolean tolerance is far above float epsilon.

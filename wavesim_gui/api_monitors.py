@@ -435,6 +435,22 @@ def _make_path_object(doc, path, circle, kind, mon_label):
     return obj
 
 
+def _drop_generated_path(doc, previous, curve):
+    """Delete *previous* if :func:`_make_path_object` made it and it is unused.
+
+    Only generated curves are named ``MonitorPath``. A group merely lists its
+    members, so being in one does not count as a use.
+    """
+    if previous is None or previous.Name == curve.Name:
+        return
+    if not previous.Name.startswith("MonitorPath"):
+        return
+    if any(not (o.isDerivedFrom("App::DocumentObjectGroup")
+                or o.isDerivedFrom("App::Part")) for o in previous.InList):
+        return
+    doc.removeObject(previous.Name)
+
+
 def _add_path_monitor(sim, label, path, circle, kind):
     m = _mon()
     sim = c.get_sim(sim)
@@ -611,8 +627,9 @@ def set_monitor_path(sim=None, monitor=None, *, path=None, circle=None):
 
     The equivalent of dropping a sketch onto the monitor in the tree: the
     curve is linked, an auto label is updated, a field-along-curve monitor's
-    vertex range restarts (0 .. end), and the domain re-sizes. The previous
-    path object is left in the document.
+    vertex range restarts (0 .. end), and the domain re-sizes. A previous
+    path that the API generated is deleted if nothing else uses it; a curve
+    of your own is left in the document.
 
     :param monitor: the monitor (name or label).
     :param path: points or an existing curve object, as in
@@ -638,6 +655,8 @@ def set_monitor_path(sim=None, monitor=None, *, path=None, circle=None):
                        "monitor.".format(mon.Label))
     _check_path_args(path, circle, kind)
     with c.transaction(doc, "Wavesim: Set Monitor Path"):
+        previous = mon.Sketch
         curve = _make_path_object(doc, path, circle, kind, mon.Label)
-        m.attach_path(mon, curve)
+        if m.attach_path(mon, curve):
+            _drop_generated_path(doc, previous, curve)
     return mon
