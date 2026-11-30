@@ -1,14 +1,16 @@
 # Wavesim
 
 A compact, validated **FDTD electromagnetic solver** in Python + NumPy, with an
-optional multithreaded **Numba** backend (~10–12× faster, same results).
+optional multithreaded **Numba** backend (substantially faster at 3D sizes, same
+results).
 
 Wavesim integrates Maxwell's equations on a Yee grid with a functional design:
 one `FDTDGrid` state object and a set of pure functions that advance it. The full
 3D arrays can run as a thin 2D slice (`Nz = 1`) or as a true 3D domain (`Nz > 1`)
-on the same code. Boundaries are **CPML** (convolutional perfect matched layer)
-and **PEC** (perfect electric conductor); sources are soft-injected Gaussian
-pulses.
+on the same code, with uniform or graded spacing. Boundaries are **CPML**
+(convolutional perfect matched layer), **PEC** (perfect electric conductor) and
+modal ports. The same grid and geometry also feed 3D **electrostatic** and
+**magnetostatic** solvers for capacitance and inductance extraction.
 
 The import package is named `wavesim`.
 
@@ -18,22 +20,42 @@ The import package is named `wavesim`.
 
 - **Functional core** — `FDTDGrid` dataclass + pure update functions; you write
   the time loop, there is no hidden framework. An optional `Simulation` class
-  runs the canonical loop for you (same physics, bit-identical results).
+  runs the canonical loop for you (same physics, bit-identical results); `run`
+  takes a per-step callback and an optional progress line.
 - **Full 3D Yee curl** operators, vectorised with NumPy slicing (no cell loops).
 - **Optional Numba backend** — JIT, multithreaded drop-in kernels for the hot
-  update functions (`Simulation(backend='numba')`), **~10–12× faster** than NumPy
-  at 3D sizes and **bit-identical** to it. NumPy stays the default and the
+  update functions (`Simulation(backend='numba')`), **substantially faster** than
+  NumPy at 3D sizes and **bit-identical** to it. NumPy stays the default and the
   reference; Numba is opt-in.
+- **Uniform and rectilinear grids** — `create_grid` for constant spacing,
+  `create_grid_rectilinear` for per-axis node coordinates (graded meshes).
+- **Materials** — per-axis ε, µ and σ, set with `set_dielectric` (whole domain),
+  `set_box`, `set_cylinder` and `set_coax`, or as arrays with
+  `set_material_arrays`.
+- **Subpixel smoothing** (Kottke) of lossless dielectric interfaces:
+  `subpixel=True` on boxes and cylinders, or any ε function or shape through
+  `smooth_from_function` / `smooth_shape_region` (`reduce_fine_eps` for
+  pre-sampled arrays).
+- **Lossy dielectrics** — conductivity σ through a two-coefficient E update.
+  Metals belong in the PEC mask.
 - **CPML boundaries** (Roden–Gedney) selectable **per face**, so PEC walls and
-  symmetry planes are easy to combine with absorbing ends.
-- **PEC** domain faces and interior conductor masks (boxes, cylinders, coax).
-- **Gaussian sources** (baseband envelope + narrowband/CW recipe), plus a
-  `Source` abstraction — `PointSource`, `LineSource`, `PlaneSource`,
-  `VolumeSource`, `ArraySource`, or subclass your own.
+  symmetry planes are easy to combine with absorbing ends, with a material-aware
+  σ profile for dielectrics that run into the absorber.
+- **PEC** domain faces and interior conductors, staircased or **conformal**
+  (Dey–Mittra cut cells, from open fractions given to `set_material_arrays`).
+- **Conformal stability check** — `Simulation` probes cut-cell grids for the
+  small-cut instability and by default raises the area threshold when needed.
+- **Named PEC parts** — pass `name=` when placing a conductor, then list parts,
+  check for shorts, and address them by name in the electrostatic solver.
+- **Waveforms** — `GaussianPulse`, `Sinusoid` (CW with a smooth turn-on), or any
+  callable `f(t)`.
+- **Sources** — `PointSource`, `ArraySource`, `PlaneSource` (given transverse
+  profiles) and `GaussianBeam` (one-way, from a domain face), or subclass
+  `Source`. Uniform plane waves and `VolumeSource` are not implemented yet.
 - **Lumped R/L/C elements** — `LineSource` places a Thevenin/Norton source,
   ideal voltage/current source, or passive load on a line between two points,
-  and self-records its port V(t)/I(t) for impedance and S-parameter
-  extraction. The load is any of `resistance=` / `inductance=` /
+  and self-records its port V(t)/I(t) for impedance or your own
+  S-parameter analysis. The load is any of `resistance=` / `inductance=` /
   `capacitance=`, or several in `topology='series'`/`'parallel'` — reactances
   via a trapezoidal companion model, so the scheme stays semi-implicit and
   stable for any component values. Reach for `SpicePort` only when the
@@ -44,32 +66,51 @@ The import package is named `wavesim`.
   injects the returned current each step. See [SPICE co-simulation](#spice-co-simulation-ngspice).
 - **2D TEM mode solver** — finds the PEC conductor cross-sections on a grid plane
   and solves each supported TEM mode (ε-weighted electrostatic BVP), reporting
-  per-unit-length C, L, Z₀, phase velocity and ε_eff. A solved mode launches
+  per-unit-length C, L, Z₀, phase velocity and ε_eff. It solves on the run's own
+  grid, including conformal cut cells, with a grounded or Neumann outer boundary.
+  A solved mode launches
   straight into the run as a fixed directional source (`TEMMode.to_source`) or as
   a **`TEMPort`** — a circuit-driven, matched modal port: a Thevenin `(Vs, Z₀)` (or
   a `SpicePort(mode=…)` co-sim) drives the frozen mode profile, reading back the
   modal voltage by ε-weighted overlap projection and launching one-way by also
   driving the paired H sheet from the same port current.
+- **`ModalPort`** — an impedance sheet on a domain face that absorbs a TEM mode,
+  exact at DC, and can also launch it. Register with `Simulation.add_boundary`;
+  use one port per mode. It records V(t)/I(t), and its `reference_impedance` turns
+  them into incident and outgoing wave amplitudes for S-parameters.
+- **3D electrostatic solver** — `Electrostatics(grid)` takes driven, grounded and
+  floating conductors and returns potential, field, energy and charge, including
+  on conformal cut cells. Box faces are fixed potentials or Neumann planes;
+  there is no open boundary or space charge. `capacitance_matrix` gives Maxwell
+  and two-terminal capacitances.
 - **3D magnetostatic solver** — `Magnetostatics(grid)` solves for the static
   magnetic field on the same grid and geometry as the FDTD, including conformal
   cut cells. Sources are closed filament loops (`add_loop`) and current ports
   (`add_port`). PEC expels flux; finite-σ conductors carry port current by a DC
-  flow solve, which adds internal inductance and gives the DC resistance.
+  flow solve, which adds internal inductance.
   `inductance_matrix` extracts self and mutual inductances between named
-  sources. The box faces are flux walls or symmetry planes; there is no open
-  boundary.
+  sources, and solutions report energy, flux linkage and port DC resistance. A
+  filament's self-inductance depends on the mesh, so use a port to measure it.
+  Uses a multithreaded conjugate-gradient kernel when Numba is installed. The box
+  faces are flux walls or symmetry planes; there is no open boundary.
 - **Diagnostics** — point field, `|E|`/`|H|` magnitude, 2D snapshots (XY/XZ/YZ
   slice planes), 2D **Poynting** power-flow slices (`S = E × H` as a vector, same
   slice geometry), line-integral voltage (∫E·dl) and current (∮H·dl) monitors,
-  and total energy. Snapshots are collocated off the staggered Yee points onto
+  total energy (whole grid, or interior without the PML) and ohmic dissipation in
+  lossy dielectrics. Snapshots are collocated off the staggered Yee points onto
   cell centres and H is averaged onto the E timebase, so every component of a
   frame shares one coordinate grid and one instant — exactly what a Poynting
   vector needs (frames are one cell shorter than the grid per in-plane axis — see
   `SnapshotMonitor`).
+- **Spectra and network quantities** — `spectrum`, `impedance`, `admittance`,
+  `transfer_function` and `usable_band`, with E/H half-step stagger correction,
+  optional Hann, Hamming, Tukey or exponential windows, and a warning when a
+  signal has not decayed.
 - **Visualisation** — grid/material/PML plots, field snapshots, animations,
   Poynting power-flow arrows over a flux-magnitude map, voltage/current time
-  series, TEM-mode profiles, and full-3D helpers (orthogonal XY/XZ/YZ slice
-  triptych + multi-plane animation).
+  series, spectra, Bode and R/X plots, TEM-mode profiles, electrostatic slices,
+  and full-3D helpers (orthogonal XY/XZ/YZ slice triptych + multi-plane
+  animation).
 - **Validated** — each subsystem is checked against analytic results.
 
 ---
@@ -85,7 +126,7 @@ for details.
 # Option A — conda
 conda create -n wavesim python=3.11 -y
 conda activate wavesim
-conda install -n wavesim numpy scipy matplotlib pillow -y   # scipy: TEM mode solver
+conda install -n wavesim numpy scipy matplotlib pillow -y   # scipy: TEM mode + static solvers
 pip install numba          # optional — only for the faster backend='numba'
 ```
 
@@ -129,7 +170,7 @@ Prefer to skip the loop? The same run via the Simulation orchestration layer:
 ```python
 import wavesim as ws
 
-sim  = ws.Simulation(grid, cpml=cpml)                     # backend='numba' for ~10× speed
+sim  = ws.Simulation(grid, cpml=cpml)                     # backend='numba' is faster in 3D
 sim.add_source(ws.PointSource('Ez', 50e-3, 50e-3, 0.0, ws.GaussianPulse.for_fmax(10e9)))
 snap = sim.add_monitor(ws.SnapshotMonitor('Ez', at_z=0.0, every_N_steps=20))
 sim.run(2000)                                             # bit-identical to the loop
@@ -137,12 +178,47 @@ sim.run(2000)                                             # bit-identical to the
 
 For large 3D runs, pass `backend='numba'` to `Simulation` (requires `pip install
 numba`) — multithreaded JIT kernels that are bit-identical to the NumPy default.
-The stencil is memory-bandwidth-bound, so ~4–6 threads is the sweet spot
-(`numba.set_num_threads(4)`).
+The stencil is memory-bandwidth-bound, so a handful of threads is usually enough
+(`numba.set_num_threads(n)`).
 
 Every module carries a thorough docstring covering the public API, the canonical
 loop, and the conventions worth committing to memory — start with
 `wavesim/__init__.py`, `wavesim/simulation.py`, and `wavesim/mode_solver.py`.
+
+---
+
+## Static solvers
+
+```python
+import numpy as np
+import wavesim as ws
+
+# Capacitance between two named plates
+grid = ws.set_vacuum(ws.create_grid(Nx=40, Ny=40, Nz=40, dx=0.5e-3))
+grid = ws.set_box(grid, 5e-3, 15e-3, 5e-3, 15e-3, 8e-3, 9e-3,
+                  eps_r=1.0, pec=True, name='top')
+grid = ws.set_box(grid, 5e-3, 15e-3, 5e-3, 15e-3, 11e-3, 12e-3,
+                  eps_r=1.0, pec=True, name='bottom')
+C = ws.capacitance_matrix(grid)
+C.between('top', 'bottom')            # farads
+
+# Mutual inductance between two loops
+grid = ws.set_vacuum(ws.create_grid(Nx=40, Ny=40, Nz=40, dx=0.5e-3))
+t = np.linspace(0, 2*np.pi, 64, endpoint=False)
+
+def ring(z):
+    return np.column_stack([10e-3 + 4e-3*np.cos(t),
+                            10e-3 + 4e-3*np.sin(t), np.full_like(t, z)])
+
+ms = ws.Magnetostatics(grid)
+ms.add_loop('primary', ring(8.2e-3), current=1.0)
+ms.add_loop('secondary', ring(12.2e-3), current=0.0)
+L = ws.inductance_matrix(ms)
+L.between('primary', 'secondary')     # henries
+```
+
+Both use a closed box. For an isolated structure, move the walls out until the
+answer stops changing.
 
 ---
 
@@ -153,9 +229,9 @@ lockstep with the time loop. It is a `LineSource` whose per-step circuit law is
 replaced by a live ngspice solve: each step the port hands ngspice its Thevenin
 equivalent (the time-centred port voltage `v_mid` behind the discrete
 self-coupling `κ/2`) and injects the returned branch current. If the circuit
-reduces to a Thevenin `(Vs, Z)` this is bit-for-bit identical to
-`LineSource(voltage=Vs, resistance=Z)` — the equivalence is validated to ~1e-12,
-and nonlinear terminations (diodes, transistors) run through the same path.
+reduces to a Thevenin `(Vs, Z)` this is designed to match
+`LineSource(voltage=Vs, resistance=Z)`, and nonlinear terminations (diodes,
+transistors) run through the same path.
 
 ### Install ngspice + PySpice
 
@@ -240,21 +316,30 @@ current for a one-way launch.
 ```
 Wavesim/
 ├── README.md
-├── wavesim/             # solver package
-│   ├── grid.py       # FDTDGrid dataclass + create_grid
-│   ├── materials.py  # vacuum / box / cylinder / coax / raw-array builders
-│   ├── update.py        # E and H field updates (3D curl) — NumPy reference
-│   ├── pml.py           # CPML init + corrections (per-face selectable)
-│   ├── pec.py           # PEC faces and interior conductor mask
-│   ├── backend_numba.py # optional Numba JIT/multithreaded drop-in for update.py + pml.py
-│   ├── sources.py       # waveforms + Source / Point / Line / Plane / Volume / Array / SpicePort
-│   ├── spice.py         # ngspice co-simulation coupler (SpicePort backend, PySpice)
-│   ├── mode_solver.py   # 2D TEM mode solver + TEMMode.to_source port launch
+├── wavesim/              # solver package
+│   ├── grid.py           # FDTDGrid dataclass, uniform + rectilinear construction
+│   ├── materials.py      # vacuum / dielectric / box / cylinder / coax / raw arrays
+│   ├── subpixel.py       # subpixel smoothing of dielectric interfaces
+│   ├── loss.py           # coefficients for lossy dielectrics
+│   ├── update.py         # E and H field updates (3D curl) — NumPy reference
+│   ├── pml.py            # CPML init + corrections (per-face, material-aware)
+│   ├── pec.py            # PEC faces, interior mask, conformal geometry
+│   ├── parts.py          # named PEC parts
+│   ├── stability.py      # conformal stability probes
+│   ├── backend_numba.py  # optional Numba drop-in for update.py + pml.py
+│   ├── sources.py        # waveforms, sources and ports
+│   ├── lumped.py         # R/L/C companion models
+│   ├── spice.py          # ngspice co-simulation coupler (SpicePort backend, PySpice)
+│   ├── mode_solver.py    # 2D TEM mode solver + TEMMode.to_source port launch
+│   ├── electrostatics.py # 3D electrostatic solver + capacitance matrix
 │   ├── magnetostatics.py # 3D magnetostatic solver + inductance matrix
-│   ├── monitors.py      # field / magnitude / snapshot / energy / voltage / current
-│   ├── simulation.py    # Simulation class — runs the canonical loop (backend='numpy'|'numba')
-│   ├── viz.py           # all plotting and animation (2D + full-3D helpers)
-│   └── constants.py     # C0, EPS0, MU0, ETA0
+│   ├── _cg_numba.py      # multithreaded Numba CG kernel
+│   ├── monitors.py       # fields, snapshots, Poynting, energy, dissipation, V, I
+│   ├── spectrum.py       # spectra, Z(f), Y(f), transfer functions
+│   ├── simulation.py     # Simulation class — runs the canonical loop (numpy | numba)
+│   ├── viz.py            # all plotting and animation (2D + full-3D helpers)
+│   └── constants.py      # C0, EPS0, MU0, ETA0
+├── tests/                # pytest suite
 └── docs/             # HOW_TO_SET_UP.md
 ```
 
