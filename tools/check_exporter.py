@@ -20,6 +20,8 @@ checked too):
    line.
 4. ``matrix`` -- two lumped ports, one run per drive (``drive_000``,
    ``drive_001``): Z matrix, ``.s2p``, ``zmatrix.csv``.
+5. ``magnetostatic`` -- two square filament loops, inductance matrix, a B
+   slice and a Current Monitor: sources/inductance/coupling/probe CSVs.
 
 Plus the unusable-input path (an empty folder must exit 2) and a run with one
 corrupt item (exported anyway, error recorded). Scratch data goes
@@ -191,6 +193,33 @@ def job_electrostatic(repo):
                 "vertex_s": [0.0, float(xs[-1] - xs[0])], "normal": None,
             }],
         },
+    }
+    return job, arrays
+
+
+def job_magnetostatic(repo):
+    n, dx = 24, 1.0e-3
+    arrays = _vacuum((n, n, n))
+
+    def square(z):          # corners on nodes, counter-clockwise about +z
+        return [[8 * dx, 8 * dx, z], [16 * dx, 8 * dx, z],
+                [16 * dx, 16 * dx, z], [8 * dx, 16 * dx, z]]
+
+    # A probe on the dual grid (cell centres) around loop A's x = 16 side.
+    y, x0, x1, z0, z1 = 12.5 * dx, 14.5 * dx, 17.5 * dx, 8.5 * dx, 11.5 * dx
+    job = {
+        "wavesim_path": repo, "mode": "magnetostatic", "steps": 0,
+        "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
+        "magnetostatic": {
+            "boundary": "flux_wall", "inductance": True, "method": "auto",
+            "loops": [{"name": "A", "path": square(10 * dx), "current": 2.0},
+                      {"name": "B", "path": square(14 * dx), "current": 1.0}],
+            "ports": [],
+            "slices": [{"name": "B mid", "field": "B", "normal": "z",
+                        "position": 12 * dx}],
+        },
+        "monitors": {"currents": [{"name": "around A", "path": [
+            [x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]]}]},
     }
     return job, arrays
 
@@ -440,6 +469,53 @@ def case_electrostatic(root, repo):
           not glob.glob(os.path.join(out, "animations", "*.gif")))
 
 
+def case_magnetostatic(root, repo):
+    print("5. magnetostatic: loops, inductance matrix, B slice, probe")
+    rd = os.path.join(root, "coils", "runs", "20261127-1700_ms")
+    _write(rd, *job_magnetostatic(repo))
+    runner.run_job(rd)
+    out = os.path.join(root, "out_ms")
+    code, last, _ = run_exporter(rd, out)
+    check("exit code 0", code == 0, str(code))
+    m = common_checks(out, "ms")
+    check("kind magnetostatic", m.get("kind") == "magnetostatic")
+    src = os.path.join(out, "csv", "sources.csv")
+    if check("sources.csv", os.path.isfile(src)):
+        h, rows = read_csv(src)
+        check("sources header", h == [
+            "source", "kind", "drive", "current_A", "voltage_V",
+            "resistance_ohm", "flux_linkage_Wb", "inductance_kind"], str(h))
+        check("two loops at 2 A and 1 A",
+              [(r[0], r[1], float(r[3])) for r in rows]
+              == [("A", "loop", 2.0), ("B", "loop", 1.0)], str(rows))
+    ind = os.path.join(out, "csv", "inductance_matrix_H.csv")
+    if check("inductance_matrix_H.csv", os.path.isfile(ind)):
+        h, rows = read_csv(ind)
+        check("inductance header", h == ["source", "A", "B"], str(h))
+        m12, m21 = float(rows[0][2]), float(rows[1][1])
+        check("mutual symmetric and positive",
+              m12 > 0 and abs(m12 - m21) <= 1e-6 * m12,
+              "{} {}".format(m12, m21))
+    check("coupling.csv",
+          os.path.isfile(os.path.join(out, "csv", "coupling.csv")))
+    check("filament warning in the manifest",
+          any("filament" in w for w in m.get("warnings", [])),
+          str(m.get("warnings")))
+    pcsv = os.path.join(out, "csv", "current_monitors_A.csv")
+    if check("current_monitors_A.csv", os.path.isfile(pcsv)):
+        _h, rows = read_csv(pcsv)
+        check("dual-grid probe reads loop A's 2 A",
+              rows and abs(float(rows[0][1]) - 2.0) < 1e-6, str(rows))
+    check("inductance heat-map",
+          os.path.isfile(os.path.join(out, "plots", "inductance_matrix.png")))
+    slice_csv = os.path.join(out, "csv", "snapshot_b_mid_slice.csv")
+    if check("B slice csv", os.path.isfile(slice_csv)):
+        check("B slice header in tesla", header(slice_csv).startswith(
+            "x_m,y_m,B") and "_T" in header(slice_csv), header(slice_csv))
+    check("no GIF for a static slice",
+          not glob.glob(os.path.join(out, "animations", "*.gif")))
+
+
 def case_matrix(root, repo):
     print("4. port matrix: two lumped ports, two drives")
     base, arrays = job_matrix(repo)
@@ -532,7 +608,8 @@ def main(argv):
     os.makedirs(root)
     t0 = time.time()
     try:
-        for case in (case_fdtd, case_coax, case_electrostatic, case_matrix):
+        for case in (case_fdtd, case_coax, case_electrostatic, case_matrix,
+                     case_magnetostatic):
             try:
                 case(root, repo)
             except Exception as exc:

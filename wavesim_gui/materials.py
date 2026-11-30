@@ -38,7 +38,7 @@ from wavesim_gui import expressions
 _WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
 _RESOURCES_DIR = os.path.join(_WB_DIR, "Resources")
 # The 24x24 SVG icon set (grouped by colour: blue setup, amber sources,
-# teal monitors). The retired PNGs are still in Resources/ alongside it.
+# teal monitors).
 _ICONS_DIR = os.path.join(_RESOURCES_DIR, "icons")
 _MATERIAL_ICON = os.path.join(_ICONS_DIR, "material.svg")
 
@@ -70,6 +70,18 @@ _PEC_COLOR = (0.78, 0.78, 0.82)
 # check; the solver has its own copy in ``wavesim.constants``.
 _EPS0 = 8.8541878128e-12
 
+# Magnetostatics: whether a material's bodies carry a Current Port's DC return
+# current. "Auto" keeps the solver's own rule (sigma above MS_AUTO_SIGMA);
+# "Conductor" makes any sigma > 0 carry it, which is how a resistor is made;
+# "Insulator" keeps even a high-sigma body out of the circuit.
+MS_CONDUCTOR_AUTO = "Auto"
+MS_CONDUCTOR_YES = "Conductor"
+MS_CONDUCTOR_NO = "Insulator"
+MS_CONDUCTOR_CHOICES = [MS_CONDUCTOR_AUTO, MS_CONDUCTOR_YES, MS_CONDUCTOR_NO]
+# Mirrors ``wavesim.magnetostatics.CONDUCTOR_SIGMA_THRESHOLD`` (S/m); the
+# workbench cannot import the solver.
+MS_AUTO_SIGMA = 1.0e3
+
 
 # --------------------------------------------------------------------------- #
 # Document-object model
@@ -90,6 +102,24 @@ def _ensure_loss_props(obj):
             "only -- a good conductor belongs in a PEC material, not here",
         )
         obj.Sigma = 0.0
+    _ensure_ms_props(obj)
+
+
+def _ensure_ms_props(obj):
+    """Add the magnetostatic conductor choice; ``Auto`` for an older material.
+
+    ``Auto`` is exactly what a run did before the property existed (the
+    solver's own 1e3 S/m rule), so the back-fill changes no result.
+    """
+    if not hasattr(obj, "MSConductor"):
+        obj.addProperty(
+            "App::PropertyEnumeration", "MSConductor", "Magnetostatics",
+            "Magnetostatic mode: whether these bodies carry a Current Port's "
+            "DC current. Auto = only above 1000 S/m; Conductor = at any "
+            "conductivity (a resistor); Insulator = never",
+        )
+        obj.MSConductor = list(MS_CONDUCTOR_CHOICES)
+        obj.MSConductor = MS_CONDUCTOR_AUTO
 
 
 class MaterialObject:
@@ -482,6 +512,55 @@ def material_sigma(mat):
     return max(0.0, float(getattr(mat, "Sigma", 0.0)))
 
 
+def ms_conductor_mode(mat):
+    """The material's ``MSConductor`` choice, ``Auto`` if unset."""
+    mode = str(getattr(mat, "MSConductor", MS_CONDUCTOR_AUTO) or "")
+    return mode if mode in MS_CONDUCTOR_CHOICES else MS_CONDUCTOR_AUTO
+
+
+def ms_carries_current(mat, mode=None, sigma=None):
+    """True if *mat*'s bodies carry DC return current in magnetostatics.
+
+    PEC is answered False: it is its own kind of conductor (the solver pins
+    it), not part of this sigma mask. *mode* and *sigma* override the stored
+    values, so a panel can ask about what it is showing.
+    """
+    if is_pec(mat):
+        return False
+    mode = ms_conductor_mode(mat) if mode is None else mode
+    sigma = material_sigma(mat) if sigma is None else max(0.0, float(sigma))
+    if mode == MS_CONDUCTOR_YES:
+        return sigma > 0.0
+    if mode == MS_CONDUCTOR_NO:
+        return False
+    return sigma > MS_AUTO_SIGMA
+
+
+def ms_conductor_problem(mat, mode=None, sigma=None):
+    """Why *mat*'s conductor choice cannot work, or ``None``."""
+    if is_pec(mat):
+        return None
+    mode = ms_conductor_mode(mat) if mode is None else mode
+    sigma = material_sigma(mat) if sigma is None else max(0.0, float(sigma))
+    if mode == MS_CONDUCTOR_YES and sigma <= 0.0:
+        return ("a Conductor needs a conductivity: with 0 S/m it is an open "
+                "circuit. Give it a conductivity, or make it PEC")
+    return None
+
+
+def ms_conductor_bodies(sim):
+    """The solid bodies whose material carries DC current (magnetostatics)."""
+    out = []
+    for mat in find_materials(sim):
+        if not ms_carries_current(mat):
+            continue
+        for body in getattr(mat, "Bodies", []) or []:
+            shape = getattr(body, "Shape", None)
+            if shape is not None and getattr(shape, "Solids", None):
+                out.append(body)
+    return out
+
+
 def material_is_lossy(mat):
     """True when *mat* carries a nonzero conductivity (and is not PEC)."""
     return material_sigma(mat) > 0.0
@@ -839,8 +918,11 @@ if _GUI_AVAILABLE:
             # ~1e-3, seawater ~4), so the box is logarithmic in feel: plenty of
             # decimals and a small step, with the range stopping well short of
             # metal -- which belongs in a PEC material, not here.
+            # The ceiling is copper's 5.8e7 and then some: a magnetostatic run
+            # carries DC through a metal of any conductivity. A full-wave run
+            # with metal-scale sigma is caught by the k > 1 hint below.
             self._sigma = QtWidgets.QDoubleSpinBox()
-            self._sigma.setRange(0.0, 1.0e6)
+            self._sigma.setRange(0.0, 1.0e8)
             self._sigma.setDecimals(_DECIMALS)
             self._sigma.setSingleStep(0.01)
             self._sigma.setValue(float(getattr(obj, "Sigma", 0.0)))
@@ -855,6 +937,19 @@ if _GUI_AVAILABLE:
 
             self._loss_hint = QtWidgets.QLabel("")
             self._loss_hint.setWordWrap(True)
+
+            # Magnetostatics only: does this material carry a port's current?
+            self._ms_cond = QtWidgets.QComboBox()
+            self._ms_cond.addItems(MS_CONDUCTOR_CHOICES)
+            self._ms_cond.setCurrentText(
+                ms_conductor_mode(obj) if obj is not None
+                else MS_CONDUCTOR_AUTO)
+            self._ms_cond.setToolTip(
+                "Auto: carries current only above 1000 S/m (metals).\n"
+                "Conductor: carries current at any conductivity -- a "
+                "resistor.\nInsulator: never carries current.")
+            self._ms_hint = QtWidgets.QLabel("")
+            self._ms_hint.setWordWrap(True)
 
             self._bodies_label = QtWidgets.QLabel(self._bodies_text())
             self._bodies_label.setWordWrap(True)
@@ -881,6 +976,8 @@ if _GUI_AVAILABLE:
             layout.addRow("Relative permeability (mu_r):", self._mu)
             layout.addRow("Conductivity (S/m):", self._sigma)
             layout.addRow(self._loss_hint)
+            layout.addRow("Carries current:", self._ms_cond)
+            layout.addRow(self._ms_hint)
             layout.addRow("Assigned bodies:", self._bodies_label)
             layout.addRow("Potentials:", self._pot_btn)
             layout.addRow(self._pot_hint)
@@ -899,6 +996,9 @@ if _GUI_AVAILABLE:
             self._sigma.valueChanged.connect(self._update_loss_hint)
             self._eps.valueChanged.connect(self._update_loss_hint)
             self._update_loss_hint()
+            self._sigma.valueChanged.connect(self._update_ms_hint)
+            self._ms_cond.currentTextChanged.connect(self._update_ms_hint)
+            self._update_ms_hint()
 
             self.form = form
 
@@ -911,7 +1011,11 @@ if _GUI_AVAILABLE:
             costs a whole run to discover otherwise.
             """
             sigma = self._sigma.value()
-            if self._pec.isChecked() or sigma <= 0.0:
+            # Not in magnetostatics: the check is about the full-wave
+            # timestep, which that mode does not have, and a copper resistor
+            # there is the point rather than a mistake.
+            if (self._pec.isChecked() or sigma <= 0.0
+                    or self._magnetostatic()):
                 self._loss_hint.setText("")
                 self._loss_hint.setVisible(False)
                 return
@@ -939,6 +1043,52 @@ if _GUI_AVAILABLE:
             self._loss_hint.setText(text)
             self._loss_hint.setStyleSheet(style)
             self._loss_hint.setVisible(True)
+
+        def _magnetostatic(self):
+            from wavesim_gui.commands import is_magnetostatic
+
+            sim = self.sim
+            if sim is None and self.obj is not None:
+                sim = active_simulation(self.obj.Document)
+            return sim is not None and is_magnetostatic(sim)
+
+        def _update_ms_hint(self, *_args):
+            """Show the conductor choice only where it means something.
+
+            Magnetostatic mode, not PEC. The hint says what the choice does to
+            this material's bodies, and the one thing people expect otherwise:
+            in series with a current source, the current is the same whatever
+            sigma is -- sigma sets only the resistance and how the current
+            spreads inside the body.
+            """
+            show = self._magnetostatic() and not self._pec.isChecked()
+            self._ms_cond.setVisible(show)
+            label = self._layout.labelForField(self._ms_cond) \
+                if hasattr(self, "_layout") else None
+            if label is not None:
+                label.setVisible(show)
+            if not show:
+                self._ms_hint.setVisible(False)
+                return
+            mode = self._ms_cond.currentText()
+            sigma = self._sigma.value()
+            problem = ms_conductor_problem(None, mode=mode, sigma=sigma)
+            if problem is not None:
+                text, style = problem[0].upper() + problem[1:] + ".", \
+                    "color: #b03000;"
+            elif ms_carries_current(None, mode=mode, sigma=sigma):
+                text, style = (
+                    "Carries a Current Port's DC current at {:g} S/m. In "
+                    "series with a Current Port the current is the port's "
+                    "whatever the conductivity: it sets the resistance and "
+                    "how the current spreads inside the body.".format(sigma),
+                    "")
+            else:
+                text, style = ("Carries no current in a magnetostatic run "
+                               "(its mu_r still shapes the field).", "")
+            self._ms_hint.setText(text)
+            self._ms_hint.setStyleSheet(style)
+            self._ms_hint.setVisible(True)
 
         def _panel_dt(self):
             """The grid's CFL timestep in seconds, or None with no Domain."""
@@ -1023,11 +1173,26 @@ if _GUI_AVAILABLE:
                 spin.setEnabled(not checked and prop not in self._bound)
             self._set_potentials_visible(checked)
             self._update_loss_hint()
+            if hasattr(self, "_ms_cond"):
+                self._update_ms_hint()
 
         def accept(self):
             # The object is created here (not at command time), so a cancelled
             # creation never leaves a dangling material behind.
             new = self.obj is None
+            if (self._magnetostatic() and not self._pec.isChecked()):
+                problem = ms_conductor_problem(
+                    None, mode=self._ms_cond.currentText(),
+                    sigma=self._sigma.value())
+                if problem is not None:
+                    try:
+                        from PySide import QtWidgets as _w
+                    except ImportError:
+                        from PySide import QtGui as _w
+                    _w.QMessageBox.warning(
+                        self.form, "Wavesim Material",
+                        problem[0].upper() + problem[1:] + ".")
+                    return False
             doc = self.sim.Document if new else self.obj.Document
             doc.openTransaction(
                 "Wavesim: New Material" if new else "Wavesim: Edit Material"
@@ -1045,6 +1210,7 @@ if _GUI_AVAILABLE:
                     if not expressions.is_bound(self.obj, prop):
                         setattr(self.obj, prop, spin.value())
                 self.obj.Color = self._color
+                self.obj.MSConductor = self._ms_cond.currentText()
                 # The Name field *is* the label editor, so what it holds is the
                 # name the user wants. An empty field on an existing material
                 # means "unchanged", not "generate one" -- regenerating would

@@ -70,7 +70,7 @@ except ImportError:
 from wavesim_gui import commands as cmd                        # noqa: E402
 from wavesim_gui import gridbuild as gb                        # noqa: E402
 
-DOCS = r"C:\Users\itais\Desktop\wavesim-test"
+DOCS = os.path.expanduser("~/Desktop/wavesim-test")
 
 # What the document pass asserts. The cost is *reported* for every document
 # rather than thresholded, because how much a feature is worth is the user's

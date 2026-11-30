@@ -59,6 +59,9 @@ CTRL_EVENT_NAMES = {0: "Ctrl+C", 1: "Ctrl+Break", 2: "window closed",
 # Shortest interval between two redraws of the bar. The runner prints ~100
 # PROGRESS lines a run, but an electrostatic solve can print many more.
 _REDRAW_S = 0.1
+# How often the bar is redrawn with no PROGRESS line arriving (see
+# ConsoleView.tick), to keep its elapsed clock alive.
+_TICK_S = 1.0
 
 
 class IO_COUNTERS(ctypes.Structure):
@@ -272,6 +275,19 @@ class ConsoleView:
             if final or time.perf_counter() - self._last_draw >= _REDRAW_S:
                 self._draw_bar()
 
+    def tick(self):
+        """Redraw the bar from a timer, so the elapsed clock keeps moving.
+
+        The bar is otherwise drawn only when a PROGRESS line arrives. A
+        static solve reports how far its residual has fallen, which can sit
+        still for minutes on a large model; a frozen clock beside a frozen
+        percentage then reads as a hung run.
+        """
+        with self._lock:
+            if (self._t0 is not None
+                    and time.perf_counter() - self._last_draw >= _TICK_S):
+                self._draw_bar()
+
     def finish(self, suffix):
         """Leave the last bar on screen and stop drawing it.
 
@@ -373,6 +389,16 @@ def main(argv=None):
 
     if _console_attached():
         threading.Thread(target=console_watchdog, daemon=True).start()
+
+    def ticker():
+        while True:
+            time.sleep(_TICK_S)
+            try:
+                view.tick()
+            except Exception:
+                pass
+
+    threading.Thread(target=ticker, daemon=True).start()
 
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"

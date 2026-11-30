@@ -128,6 +128,46 @@ class SimulationTests(DocTestCase):
         setup = api.list_setup(sim)
         self.assertEqual(setup["simulation"]["solver_mode"], "fdtd")
 
+    def test_magnetostatic_mode_and_materials(self):
+        from wavesim_gui import domain as domain_mod
+        from wavesim_gui import materials as materials_mod
+
+        sim = api.new_simulation(self.doc, mode="magnetostatic")
+        self.assertTrue(commands.is_magnetostatic(sim))
+        self.assertTrue(commands.is_static(sim))
+        self.assertFalse(commands.is_electrostatic(sim))
+        api.set_solver_mode(sim, "magnetostatic", extract_inductance=False)
+        self.assertFalse(commands.extract_inductance(sim))
+        api.set_domain(sim, ms_boundaries="symmetry")
+        dom = domain_mod.find_domain(sim)
+        self.assertEqual(set(domain_mod.magnetostatic_boundary(dom).values()),
+                         {"symmetry"})
+
+        box = self.doc.addObject("Part::Box", "Res")
+        self.doc.recompute()
+        mat = api.create_material(sim, label="Carbon", sigma="10 S/m",
+                                  carries_current="conductor", bodies=["Res"])
+        self.assertEqual(mat.MSConductor, materials_mod.MS_CONDUCTOR_YES)
+        self.assertEqual(materials_mod.ms_conductor_bodies(sim), [box])
+        api.set_material(sim, "Carbon", carries_current="insulator")
+        self.assertEqual(materials_mod.ms_conductor_bodies(sim), [])
+        api.set_material(sim, "Carbon", carries_current="auto")
+        self.assertEqual(materials_mod.ms_conductor_bodies(sim), [])  # < 1e3
+        with self.assertRaises(api.ApiError):
+            api.set_material(sim, "Carbon", carries_current="sometimes")
+        with self.assertRaises(api.ApiError):       # a 0 S/m conductor
+            api.create_material(sim, label="Open", carries_current="conductor")
+        # Snapshots default to B here, and refuse the other modes' fields.
+        snap = api.add_snapshot(sim)
+        self.assertEqual(snap.Field, "B")
+        self.assertEqual(api.add_snapshot(sim, field="J").Field, "J")
+        with self.assertRaises(api.ApiError):
+            api.add_snapshot(sim, field="phi")
+        # A material from before the property existed reads as Auto.
+        mat.removeProperty("MSConductor")
+        self.assertEqual(materials_mod.ms_conductor_mode(mat),
+                         materials_mod.MS_CONDUCTOR_AUTO)
+
     def test_solver_mode_switch(self):
         sim, _box = self._model()
         api.set_solver_mode(sim, "electrostatic", unset_conductors="floating")

@@ -229,8 +229,38 @@ def combined_bbox_mm(sim, materials):
     bbox = _expand_bbox_points(bbox, path_monitor_points_mm(sim))
     bbox = _expand_bbox_points(bbox, spice_line_port_points_mm(sim))
     bbox = _expand_bbox_points(bbox, lumped_port_points_mm(sim))
+    bbox = _expand_bbox_points(bbox, current_loop_points_mm(sim))
+    bbox = _expand_bbox_points(bbox, current_port_points_mm(sim))
     bbox = _expand_bbox_axis(bbox, snapshot_axis_offsets(sim))
     return bbox
+
+
+def current_loop_points_mm(sim):
+    """World-mm bbox corners of every Set Current loop's curve under *sim*.
+
+    In every mode, not only magnetostatic: a loop is geometry the user placed,
+    and a domain that resized itself when the solver mode changed would move
+    every cell under a stored full-wave or electrostatic setup.
+    """
+    if sim is None:
+        return []
+    from wavesim_gui import current_loop as loop_mod
+
+    return loop_mod.loop_points_mm(sim)
+
+
+def current_port_points_mm(sim):
+    """World-mm bbox corners of every Current Port's gap, in every mode.
+
+    The gap lies between faces of bodies the materials already bound, so this
+    normally changes nothing; it is here for the same reason as
+    :func:`current_loop_points_mm`.
+    """
+    if sim is None:
+        return []
+    from wavesim_gui import current_port as port_mod
+
+    return port_mod.port_points_mm(sim)
 
 
 def _grid_extent(bbox, cell_mm, spacing_lo_mm, spacing_hi_mm, pad_lo, pad_hi):
@@ -267,7 +297,7 @@ def _sizing_for(sim, default_padding):
     (so a document without a domain runs as before).
     """
     from wavesim_gui import domain as domain_mod
-    from wavesim_gui.commands import is_electrostatic
+    from wavesim_gui.commands import is_static
 
     dom = domain_mod.find_domain(sim) if sim else None
     if dom is not None:
@@ -275,7 +305,7 @@ def _sizing_for(sim, default_padding):
             dom,
             force_pml_faces=domain_mod.pml_port_faces(sim),
             modal_faces=domain_mod.modal_port_faces(sim),
-            electrostatic=is_electrostatic(sim),
+            static=is_static(sim),
         )
         return p["spacing_lo"], p["spacing_hi"], p["pad_lo"], p["pad_hi"], dom
     pad = (default_padding, default_padding, default_padding)
@@ -1628,7 +1658,7 @@ def voxelize_materials(materials, cell_size_m,
                        bg_eps=1.0, bg_mu=1.0, bg_pec=False, bg_sigma=0.0,
                        nodes_m=None, subpixel=False, oversample=4,
                        conformal=False, conformal_oversample=None,
-                       conductor_names=None,
+                       conductor_names=None, ms_conductor_bodies=None,
                        max_total_cells=10_000_000, progress=None):
     """Voxelise *materials* onto a regular grid bounding all their bodies.
 
@@ -1707,6 +1737,14 @@ def voxelize_materials(materials, cell_size_m,
         Sub-samples per coarse cell per axis for the conformal fractions
         (default :data:`CONFORMAL_OVERSAMPLE`). An edge fraction is the mean of
         this many samples, so it is quantised to ``1/conformal_oversample``.
+    ms_conductor_bodies : list of str, optional
+        Magnetostatic mode only: the ``Name`` of every body whose material
+        carries a Current Port's DC current (see
+        :func:`wavesim_gui.materials.ms_carries_current`). When given, the
+        arrays gain an ``ms_conductor`` cell mask, true where one of these
+        bodies is the last to write its cells, and those bodies are
+        staircased rather than subpixel-smoothed, so the mask and their sigma
+        describe the same cells. ``None`` (every other mode) adds nothing.
     conductor_names : dict, optional
         ``{body.Name: "part label"}`` for the PEC bodies an **electrostatic** run
         must be able to address individually. Passing it adds a ``pec_id``
@@ -1847,6 +1885,14 @@ def voxelize_materials(materials, cell_size_m,
             part_ids[str(body_name)] = len(pec_names) + 1
             pec_names[str(label)] = part_ids[str(body_name)]
 
+    # The magnetostatic conductor mask (see ms_conductor_bodies).
+    ms_set = None
+    ms_conductor = None
+    if ms_conductor_bodies is not None:
+        ms_set = {str(n) for n in ms_conductor_bodies}
+        ms_conductor = np.zeros(shape, dtype=bool)
+        arrays["ms_conductor"] = ms_conductor
+
     # Subpixel oversampling factors (only used for dielectric bodies when on).
     if subpixel:
         from wavesim_gui import subpixel as _sp
@@ -1895,8 +1941,10 @@ def voxelize_materials(materials, cell_size_m,
         j_idx = cell_range(bb.YMin, bb.YMax, ys)
         k_idx = cell_range(bb.ZMin, bb.ZMax, zs)
         # Dielectric bodies are subpixel-smoothed when the option is on; PEC is
-        # always snapped (a hard field constraint, not a material average).
-        smooth = bool(subpixel) and not pec
+        # always snapped (a hard field constraint, not a material average), and
+        # so is a magnetostatic conductor, whose mask is a whole-cell answer.
+        msc = ms_set is not None and str(getattr(body, "Name", "")) in ms_set
+        smooth = bool(subpixel) and not pec and not msc
         span = None
         if smooth:
             span = (
@@ -1927,7 +1975,7 @@ def voxelize_materials(materials, cell_size_m,
         if pec and conductor_names:
             part = part_ids.get(str(getattr(body, "Name", "")), 0)
         plans.append((body_shape, eps, mu, pec, sigma, i_idx, j_idx, k_idx,
-                      smooth, span, c_span, part))
+                      smooth, span, c_span, part, msc))
         total_layers += n_layers
 
     done_layers = 0
@@ -1949,7 +1997,7 @@ def voxelize_materials(materials, cell_size_m,
     pool.plan(total_layers)
     try:
         for (body_shape, eps, mu, pec, sigma, i_idx, j_idx, k_idx, smooth,
-             span, c_span, part) in plans:
+             span, c_span, part, msc) in plans:
             # Conformal open fractions for a PEC body, alongside (not instead
             # of) the binary mask below: pec_mask stays in the contract as the
             # fully-covered test and as the staircase path's own geometry.
@@ -1983,6 +2031,9 @@ def voxelize_materials(materials, cell_size_m,
                     if inside is not None and inside.any():
                         ii, jj = np.nonzero(inside)
                         gi, gj = i_idx[ii], j_idx[jj]
+                        if ms_conductor is not None:
+                            # Later bodies win, as for every other array.
+                            ms_conductor[gi, gj, k] = msc
                         if pec:
                             pec_mask[gi, gj, k] = True
                             if pec_id is not None:
@@ -2310,17 +2361,20 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     # the single source of truth, so the grid padding *and* the emitted boundary
     # (below) agree with the drawn box and node arrays, which are built from the
     # same two face lists.
-    # Needed here, before the grid params: an electrostatic run has no absorber,
-    # and the shell of uniform coarse cells a PML thickness reserves at each face
-    # would otherwise discard the feature snaps there (see domain_grid_params).
-    from wavesim_gui.commands import is_electrostatic
+    # Needed here, before the grid params: a static run (either kind) has no
+    # absorber, and the shell of uniform coarse cells a PML thickness reserves
+    # at each face would otherwise discard the feature snaps there (see
+    # domain_grid_params).
+    from wavesim_gui.commands import (is_electrostatic, is_static,
+                                      solver_mode)
 
+    static = is_static(sim)
     electrostatic = is_electrostatic(sim)
     grid_params = domain_mod.domain_grid_params(
         dom,
         force_pml_faces=domain_mod.pml_port_faces(sim),
         modal_faces=domain_mod.modal_port_faces(sim),
-        electrostatic=electrostatic,
+        static=static,
     )
     spacing_lo = grid_params["spacing_lo"]
     spacing_hi = grid_params["spacing_hi"]
@@ -2337,8 +2391,12 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     # material whose conductivity has outrun the timestep. The solver warns too,
     # but by then the run is already going -- and its symptom is a plausible
     # decaying-looking field rather than a failure.
-    for message in materials_mod.loss_warnings(sim, dt=domain_mod.cfl_dt(dom)):
-        FreeCAD.Console.PrintWarning("Wavesim: " + message + "\n")
+    # Not in magnetostatics: there is no timestep, and a copper conductor there
+    # is the point rather than a mistake.
+    if not (static and not electrostatic):
+        for message in materials_mod.loss_warnings(
+                sim, dt=domain_mod.cfl_dt(dom)):
+            FreeCAD.Console.PrintWarning("Wavesim: " + message + "\n")
     # Non-uniform grid: when the Domain's snapper is enabled, hand its explicit
     # node arrays to the voxeliser (which then ignores cell size / spacing / PML
     # depth -- the snapper already baked them in). Off (the default) leaves
@@ -2358,21 +2416,32 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     from wavesim_gui.commands import conformal_pec
 
     want_conformal, area_threshold = conformal_pec(sim)
-    # Electrostatics: the solve addresses conductors by name, so every PEC body
-    # is labelled. Only in that mode -- a full-wave materials.npz gains nothing
-    # from an identity the FDTD update cannot read.
+    # Static modes address conductors by name -- electrostatics to hold each at
+    # a potential, magnetostatics to name the bodies in its return-path (KCL)
+    # messages and to split surface current by part -- so every PEC body is
+    # labelled. Only there: a full-wave materials.npz gains nothing from an
+    # identity the FDTD update cannot read.
     conductor_names = None
-    if electrostatic:
+    if static:
         conductor_names = {
             str(body.Name): name
             for body, name, _volts in materials_mod.conductors(sim)
         }
+    # Magnetostatics: which bodies carry a port's DC current. Only passed in
+    # that mode, so every other mode's voxelisation (and its cache key) is
+    # untouched. Sorted, so the cache key does not depend on tree order.
+    ms_kwargs = {}
+    if static and not electrostatic:
+        ms_kwargs["ms_conductor_bodies"] = sorted(
+            str(b.Name) for b in materials_mod.ms_conductor_bodies(sim))
     # Grow the grid to include every source position and snapshot slice, so an
     # input outside the material bounds still lands inside it.
     if reuse:
         from wavesim_gui import voxcache
 
-        mode = "electrostatic" if electrostatic else "fdtd"
+        # One cache slot per solver mode: the job token, so the two static
+        # modes do not evict each other's voxelisation.
+        mode = solver_mode(sim)
         sweep = (lambda *args, **kwargs:
                  voxcache.voxelize(doc, mode, *args, **kwargs))
     else:
@@ -2387,6 +2456,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
         nodes_m=nodes_m, subpixel=subpixel, conformal=want_conformal,
         conductor_names=conductor_names,
         progress=progress,
+        **ms_kwargs
     )
     # What actually ran, not what was asked for: the fractions are absent when
     # the geometry cuts nothing (an axis-aligned model), when the background is
@@ -2547,7 +2617,280 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     }
     if electrostatic:
         spec.update(_electrostatic_spec(sim, dom, vox, monitors))
+    elif static:
+        spec.update(_magnetostatic_spec(sim, dom, vox, monitors))
     return spec, vox["arrays"]
+
+
+def _magnetostatic_spec(sim, dom, vox, monitors):
+    """The job.json keys that turn a run into a magnetostatic solve.
+
+    Layered on the ordinary spec exactly as :func:`_electrostatic_spec` is: the
+    grid, the materials (mu_r on the H faces, sigma on the E edges), the
+    conformal fractions and the snapshot planes mean the same things, and only
+    what is done with them changes. Full-wave inputs are left in the job, not
+    stripped, so switching the mode back has discarded nothing.
+
+    The sources -- Set Current loops and Current Ports -- are the ``loops`` and
+    ``ports`` lists; the runner hands them to ``wavesim.Magnetostatics``. The
+    Current Monitors' closed paths are read from ``monitors.currents``, where the
+    full-wave job already puts them: in this mode each one is evaluated as the
+    loop integral of the static H, a check against the current it encloses.
+    """
+    from wavesim_gui import domain as domain_mod
+    from wavesim_gui import current_loop as loop_mod
+    from wavesim_gui import current_port as port_mod
+    from wavesim_gui import monitors as monitors_mod
+    from wavesim_gui.commands import MODE_MAGNETOSTATIC, extract_inductance
+
+    boundary = domain_mod.magnetostatic_boundary(dom)
+    origin_m = vox["origin_m"]
+    # The same chordal tolerance the Current Monitor paths are discretised to
+    # (a quarter of the smallest cell), so a probe drawn on a loop's own
+    # sketch walks the same polygon the source current does.
+    deflection = monitors_mod._path_deflection_mm(sim)
+    loops = [s for s in (loop_mod.loop_spec(o, origin_m, deflection)
+                         for o in loop_mod.find_current_loops(sim)) if s]
+    ports = [s for s in (_current_port_spec(o, vox)
+                         for o in port_mod.find_current_ports(sim)) if s]
+    for message in port_mod.return_path_warnings(sim):
+        FreeCAD.Console.PrintWarning("Wavesim: " + message + "\n")
+    # Unlike capacitance, one source is already a matrix worth having: a lone
+    # port's 1x1 entry *is* its inductance. Only a model with no source at all
+    # has nothing to extract (and nothing to solve -- the runner refuses it).
+    inductance = bool(extract_inductance(sim)) and bool(loops or ports)
+    shape = None
+    eps_x = (vox.get("arrays") or {}).get("eps_x")
+    if eps_x is not None:
+        shape = tuple(int(n) for n in eps_x.shape)
+    for message in _magnetostatic_warnings(sim, boundary, loops, ports, shape):
+        FreeCAD.Console.PrintWarning("Wavesim: " + message + "\n")
+
+    # A snapshot set up in another mode keeps its stored field (the property
+    # carries every mode's values, so switching modes never rewrites a
+    # monitor). One that names a field this solve cannot produce -- phi, E, D,
+    # S -- is drawn as B instead, and said so rather than silently relabelled.
+    from wavesim_gui.monitors import _MS_FIELDS
+    slices = []
+    for s in monitors.get("snapshots", []):
+        field = str(s["field"])
+        if field not in _MS_FIELDS:
+            FreeCAD.Console.PrintWarning(
+                "Wavesim: snapshot '{}' records {}, which a magnetostatic run "
+                "does not produce; it shows B instead. Pick B, H, A or J on "
+                "the monitor.\n".format(s["name"], field))
+            field = "B"
+        slices.append({"name": s["name"], "field": field,
+                       "normal": s["normal"], "position": s["position"]})
+
+    return {
+        "mode": MODE_MAGNETOSTATIC,
+        # No time loop: the run dialog runs indeterminate, driven by the
+        # runner's STATUS lines and residual-based PROGRESS.
+        "steps": 0,
+        "magnetostatic": {
+            "boundary": boundary,
+            "inductance": inductance,
+            "loops": loops,
+            "ports": ports,
+            "slices": slices,
+        },
+        # The part labels behind ``pec_id``: the solver names bodies in its
+        # return-path (KCL) refusals and splits surface current by part.
+        "pec_names": dict(vox.get("pec_names") or {}),
+    }
+
+
+def _node_axes_mm(vox):
+    """World-mm node coordinates (``N + 1`` per axis) of the voxelised grid."""
+    import numpy as np
+
+    grid = vox["grid"]
+    out = []
+    for axis, o in zip("xyz", vox["origin_m"]):
+        if axis in grid:
+            out.append((np.asarray(grid[axis], dtype=np.float64) + o)
+                       * _MM_PER_M)
+        else:
+            n = int(grid["N" + axis])
+            d = float(grid["d" + axis])
+            out.append((o + np.arange(n + 1, dtype=np.float64) * d)
+                       * _MM_PER_M)
+    return out
+
+
+def _port_channel(solid, vox):
+    """``(lo, mask)``: the cells of *solid* (a port's gap), PEC cells removed.
+
+    A cell belongs to the channel when its centre is inside the solid -- the
+    rule the coarse sweep uses for every body, so the channel and the
+    conductors either side of it tile the grid without overlap or a sliver of
+    air between them. Tested one z-layer at a time through the voxeliser's own
+    section test over the solid's bounding block only, which is all a gap
+    occupies. *lo* is the block's first cell index and *mask* a boolean block;
+    ``None`` when no cell centre falls inside (a gap thinner than a cell).
+    """
+    import numpy as np
+
+    nodes = _node_axes_mm(vox)
+    centres = [0.5 * (n[:-1] + n[1:]) for n in nodes]
+    bb = solid.BoundBox
+    spans = []
+    for c, lo, hi in zip(centres, (bb.XMin, bb.YMin, bb.ZMin),
+                         (bb.XMax, bb.YMax, bb.ZMax)):
+        idx = np.nonzero((c >= lo) & (c <= hi))[0]
+        if idx.size == 0:
+            return None
+        spans.append((int(idx[0]), int(idx[-1]) + 1))
+    (i0, i1), (j0, j1), (k0, k1) = spans
+    xs, ys = centres[0][i0:i1], centres[1][j0:j1]
+    dmin = min(float(np.min(np.diff(nodes[0]))),
+               float(np.min(np.diff(nodes[1]))))
+    deflection = max(dmin * COARSE_CHORD_FRACTION, dmin * 1.0e-6)
+    z_axis = FreeCAD.Vector(0.0, 0.0, 1.0)
+    mask = np.zeros((i1 - i0, j1 - j0, k1 - k0), dtype=bool)
+    for kk, k in enumerate(range(k0, k1)):
+        inside = _layer_inside_lattice(solid, z_axis, float(centres[2][k]),
+                                       xs, ys, deflection)
+        if inside is not None:
+            mask[:, :, kk] = inside
+    pec = (vox.get("arrays") or {}).get("pec_mask")
+    if pec is not None:
+        mask &= ~np.asarray(pec[i0:i1, j0:j1, k0:k1], dtype=bool)
+    if not mask.any():
+        return None
+    return (i0, j0, k0), mask
+
+
+def _pack_mask(lo, mask):
+    """A cell-mask block as JSON: first index, shape, and base64 packed bits.
+
+    The channel travels in job.json rather than materials.npz because a voxel
+    cache hit copies the cached materials.npz verbatim: an extra array there
+    would mean recompressing every array on every run that has a port.
+    """
+    import base64
+
+    import numpy as np
+
+    return {
+        "lo": [int(v) for v in lo],
+        "shape": [int(v) for v in mask.shape],
+        "bits": base64.b64encode(
+            np.packbits(mask.ravel(order="C")).tobytes()).decode("ascii"),
+        "cells": int(np.count_nonzero(mask)),
+    }
+
+
+def _current_port_spec(obj, vox):
+    """The job.json port dict for one Current Port, or ``None`` (warned)."""
+    import numpy as np
+
+    from wavesim_gui import current_port as port_mod
+
+    problem = port_mod.port_problem(obj)
+    if problem is not None:
+        FreeCAD.Console.PrintWarning(
+            "Wavesim: {} is skipped: {}.\n".format(obj.Label, problem))
+        return None
+    solid = port_mod.channel_solid(obj)
+    channel = _port_channel(solid, vox)
+    gap = port_mod.gap_mm(obj) or 0.0
+    # The finest cell the gap's normal can cross: on a graded grid the gap is
+    # usually where the snapper put fine cells, so the smallest one is fair.
+    fa, _fb, _p = port_mod.terminal_faces(obj)
+    normal = port_mod.lumped_mod._face_plane(fa)[1]
+    axis = max(range(3), key=lambda a: abs((normal.x, normal.y, normal.z)[a]))
+    cell = float(np.min(np.diff(_node_axes_mm(vox)[axis])))
+    if channel is None:
+        FreeCAD.Console.PrintWarning(
+            "Wavesim: {} is skipped: its {:.4g} mm gap holds no whole cell "
+            "(the finest cell along {} is {:.4g} mm). Widen the gap or refine "
+            "the mesh there.\n".format(obj.Label, gap, "xyz"[axis], cell))
+        return None
+    if gap < cell * (1.0 - 1.0e-6):
+        FreeCAD.Console.PrintWarning(
+            "Wavesim: {}: its {:.4g} mm gap is thinner than a cell ({:.4g} mm "
+            "along {}), so the gap is rounded to one cell layer.\n".format(
+                obj.Label, gap, cell, "xyz"[axis]))
+    lo, mask = channel
+    return {
+        "name": str(obj.Label or obj.Name),
+        "current": float(obj.Current),
+        "drive": port_mod.drive_mode(obj),
+        "voltage": float(getattr(obj, "Voltage", 0.0)),
+        "terminals": port_mod.terminal_planes_m(obj, vox["origin_m"]),
+        "channel": _pack_mask(lo, mask),
+        "gap_m": gap / _MM_PER_M,
+    }
+
+
+def _magnetostatic_warnings(sim, boundary, loops, ports, shape):
+    """Console warnings worth giving before a magnetostatic run starts.
+
+    Cheap checks the user can act on now. The solver makes the authoritative
+    ones once it has the voxelised geometry: a port with no return path, a
+    filament through metal, a channel touching another conductor.
+    """
+    from wavesim_gui import source as source_mod
+    from wavesim_gui import modal_port as modal_mod
+    from wavesim_gui import monitors as monitors_mod
+    from wavesim_gui import lumped_port as lumped_mod
+
+    from wavesim_gui import materials as materials_mod
+
+    out = []
+    if not loops and not ports:
+        out.append(
+            "magnetostatic run with no current source: nothing drives the "
+            "field. Add a Set Current loop or a Current Port.")
+    for mat in materials_mod.find_materials(sim):
+        problem = materials_mod.ms_conductor_problem(mat)
+        if problem is not None and getattr(mat, "Bodies", None):
+            out.append("material '{}': {}; its bodies carry no current."
+                       .format(mat.Label, problem))
+    voltage = [p["name"] for p in ports if p.get("drive") == "voltage"]
+    if voltage and len(loops) + len(ports) > 1:
+        out.append(
+            "{} driven by voltage with other sources in the model: the run "
+            "needs one extra solve to find {} resistance before it can set "
+            "I = V/R (none when the inductance matrix is extracted, which "
+            "finds it anyway).".format(
+                ", ".join("'{}' is".format(n) for n in voltage)
+                if len(voltage) == 1 else
+                ", ".join("'{}'".format(n) for n in voltage) + " are",
+                "its" if len(voltage) == 1 else "their"))
+    # A flux wall pins every edge lying in it. On an axis one cell thick (a
+    # quasi-2D model) that is every edge of the layer, and the solver refuses
+    # the problem as "every edge is pinned" -- say why before the voxeliser
+    # has spent its time.
+    if shape is not None:
+        for axis, n in zip("xyz", shape):
+            walls = [f for f in (axis + "min", axis + "max")
+                     if (boundary or {}).get(f) == "flux_wall"]
+            if n <= 1 and walls:
+                out.append(
+                    "the grid is one cell thick along {} and {} {} a flux "
+                    "wall, which pins every edge of the layer. Set that face "
+                    "to Symmetry for a quasi-2D model.".format(
+                        axis, " and ".join(walls),
+                        "is" if len(walls) == 1 else "are"))
+    ignored = []
+    if source_mod.find_sources(sim):
+        ignored.append("point sources")
+    if modal_mod.find_modal_ports(sim):
+        ignored.append("modal ports")
+    if lumped_mod.find_lumped_ports(sim):
+        ignored.append("lumped ports")
+    if monitors_mod.find_probes(sim):
+        ignored.append("probes")
+    if monitors_mod.find_voltage_monitors(sim):
+        ignored.append("voltage monitors")
+    if ignored:
+        out.append(
+            "magnetostatic mode ignores {} -- there is no time axis for them "
+            "to act on.".format(", ".join(ignored)))
+    return out
 
 
 def _electrostatic_spec(sim, dom, vox, monitors):

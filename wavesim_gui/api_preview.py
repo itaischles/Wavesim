@@ -14,7 +14,8 @@ import FreeCAD
 from wavesim_gui import api_common as c
 from wavesim_gui.api_common import ApiError, api_function
 
-__all__ = ["screenshot", "set_visibility", "cross_section", "voxel_preview"]
+__all__ = ["screenshot", "capture_window", "set_visibility", "cross_section",
+           "voxel_preview"]
 
 _VIEWS = {
     "iso": "viewIsometric", "isometric": "viewIsometric",
@@ -87,6 +88,143 @@ def screenshot(doc=None, view="iso", path=None, width=1280, height=960,
     if not os.path.isfile(path):
         raise ApiError("FreeCAD did not write the image.")
     return {"path": path, "view": key, "width": width, "height": height}
+
+
+def _qt_widgets():
+    try:
+        from PySide import QtWidgets
+    except ImportError:
+        from PySide import QtGui as QtWidgets
+    return QtWidgets
+
+
+def _pump(times=5):
+    QtWidgets = _qt_widgets()
+    for _ in range(times):
+        QtWidgets.QApplication.processEvents()
+
+
+def _task_view(gui):
+    """The Tasks widget of the combo view, where a task panel is shown."""
+    for widget in gui.getMainWindow().findChildren(_qt_widgets().QWidget):
+        meta = widget.metaObject()
+        if meta is not None and meta.className() == "Gui::TaskView::TaskView":
+            if widget.isVisible():
+                return widget
+    return None
+
+
+def _apply_options(root, options):
+    """Set *root*'s combo boxes and checkboxes as a user would, by their text."""
+    QtWidgets = _qt_widgets()
+    for item in options.get("combo", []) or []:
+        for box in root.findChildren(QtWidgets.QComboBox):
+            index = box.findText(str(item))
+            if index >= 0:
+                box.setCurrentIndex(index)
+                break
+        else:
+            raise ApiError("No drop-down in the window offers {!r}.".format(
+                item))
+        _pump()
+    for label, state in (options.get("check", {}) or {}).items():
+        boxes = [b for b in root.findChildren(QtWidgets.QCheckBox)
+                 if b.text().strip().lower() == str(label).strip().lower()]
+        if not boxes:
+            raise ApiError("No checkbox {!r} in the window.".format(label))
+        boxes[0].setChecked(bool(state))
+        _pump()
+
+
+@api_function("preview")
+def capture_window(doc=None, *, obj=None, path=None, options=None,
+                   width=None, height=None):
+    """Save a PNG of an object's task panel, or of a result's window.
+
+    The screenshot counterpart for what :func:`screenshot` cannot reach: a
+    setup object's panel (what a double-click opens) is captured from the
+    Tasks view and then closed **without applying anything**; a result leaf's
+    window (``Results`` entries) is opened, set up, captured and closed. Only
+    the panel or window itself is captured -- no title bar, so no file path.
+
+    :param obj: a setup object (port, monitor, material...) or a result leaf.
+    :param path: output ``.png`` (folder must exist).
+    :param options: settings applied first, as a user would click them:
+        ``{"combo": ["Bz"], "check": {"Vectors": False},
+        "xlim": [x0, x1], "ylim": [y0, y1]}`` -- ``combo`` picks, in each
+        drop-down that offers it, the item with that text; ``check`` sets a
+        checkbox by its label; ``xlim``/``ylim`` (plot units) zoom a result
+        plot.
+    :param width, height: resize a result window first (pixels).
+    :returns: ``{"path", "kind", "width", "height"}``.
+    """
+    gui = _gui()
+    doc = c.get_doc(doc)
+    path = _check_png_path(path)
+    options = dict(options or {})
+    target = c.find_object(doc, obj)
+    if gui.ActiveDocument is None or gui.ActiveDocument.Document is not doc:
+        FreeCAD.setActiveDocument(doc.Name)
+
+    if getattr(target, "ResultKind", ""):
+        from wavesim_gui import results as results_mod
+
+        before = set(id(w) for w in results_mod._OPEN_WINDOWS)
+        results_mod.open_result(target)
+        _pump(10)
+        opened = [w for w in results_mod._OPEN_WINDOWS if id(w) not in before]
+        if not opened:
+            raise ApiError("{!r} opened no window (is its run folder still "
+                           "there?).".format(target.Label))
+        window = opened[-1]
+        try:
+            if width and height:
+                window.resize(int(width), int(height))
+                _pump()
+            _apply_options(window, options)
+            figure = getattr(window, "_figure", None)
+            if figure is not None and figure.axes and (
+                    "xlim" in options or "ylim" in options):
+                ax = figure.axes[0]
+                if "xlim" in options:
+                    ax.set_xlim(*[float(v) for v in options["xlim"]])
+                if "ylim" in options:
+                    ax.set_ylim(*[float(v) for v in options["ylim"]])
+                window._canvas.draw()
+            _pump(10)
+            pixmap = window.grab()
+        finally:
+            window.close()
+            _pump()
+        kind = "result"
+    else:
+        gui.Control.closeDialog()
+        _pump()
+        gdoc = gui.getDocument(doc.Name)
+        if not gdoc.setEdit(target.Name, 0):
+            raise ApiError("{!r} has no panel to open.".format(target.Label))
+        _pump(10)
+        try:
+            _apply_options(gui.getMainWindow(), {
+                k: v for k, v in options.items() if k in ("combo", "check")})
+            view = _task_view(gui)
+            if view is None:
+                raise ApiError("No task panel is showing for {!r}.".format(
+                    target.Label))
+            pixmap = view.grab()
+        finally:
+            # Close without OK: nothing the panel shows is written back.
+            gui.Control.closeDialog()
+            try:
+                gdoc.resetEdit()
+            except Exception:
+                pass
+            _pump()
+        kind = "panel"
+    if not pixmap.save(path, "PNG"):
+        raise ApiError("Could not write {}.".format(path))
+    return {"path": path, "kind": kind, "width": pixmap.width(),
+            "height": pixmap.height()}
 
 
 @api_function("preview")

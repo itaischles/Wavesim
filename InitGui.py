@@ -20,8 +20,8 @@ import FreeCADGui as Gui
 WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
 RESOURCES_DIR = os.path.join(WB_DIR, "Resources")
 
-# Workbench icon, from the 24x24 SVG set in Resources/icons (the retired PNGs
-# and the old placeholder wavesim_workbench.svg are still in Resources/).
+# Workbench icon, from the 24x24 SVG set in Resources/icons (the old
+# placeholder wavesim_workbench.svg is still in Resources/).
 WB_ICON = os.path.join(RESOURCES_DIR, "icons", "wavesim.svg")
 
 
@@ -85,12 +85,12 @@ class WavesimWorkbench(Gui.Workbench):
             # compatibility with documents that still hold legacy SpiceTEMPort
             # objects, as does the old Wavesim_AddTEMSource id.
             #
-            # Wavesim_SetPotential is the electrostatic member of the group: it
-            # is what drives that solve, the way the others drive a time-domain
-            # one. The two halves are mutually exclusive by IsActive -- the
-            # first five grey out in electrostatic mode, Set Potential greys out
-            # in full-wave mode -- so the group is always half disabled and the
-            # toolbar never changes shape.
+            # Wavesim_SetPotential is the electrostatic member of the group and
+            # Wavesim_SetCurrent the magnetostatic one: each drives its static
+            # solve, the way the others drive a time-domain one. They are
+            # mutually exclusive by IsActive -- the first five grey out in
+            # either static mode, each static command greys out outside its
+            # own mode -- so the toolbar never changes shape.
             add_group(
                 "Wavesim_AddSource",
                 "Wavesim_AddModalPort",
@@ -98,6 +98,8 @@ class WavesimWorkbench(Gui.Workbench):
                 "Wavesim_AddLumpedPort",
                 "Wavesim_AddSpiceLinePort",
                 "Wavesim_SetPotential",
+                "Wavesim_SetCurrent",
+                "Wavesim_AddCurrentPort",
             )
             # Monitors: everything that records, point to whole-domain. The
             # field-along-curve monitor is electrostatic-only and greys out in

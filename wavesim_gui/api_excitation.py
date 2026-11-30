@@ -61,7 +61,8 @@ from wavesim_gui.api_common import ApiError, api_function
 __all__ = [
     "add_source", "add_gaussian_beam", "add_lumped_port", "add_modal_port",
     "add_spice_line_port", "add_spice_tem_port", "set_excitation",
-    "set_potential", "configure_port_matrix", "port_matrix_plan",
+    "set_potential", "add_current_loop", "add_current_port",
+    "configure_port_matrix", "port_matrix_plan",
     "export_port_matrix_jobs", "load_port_matrix_results",
 ]
 
@@ -75,17 +76,18 @@ c.register_dimensions({"WavesimPotential": "voltage"})
 # --------------------------------------------------------------------------- #
 
 def _require_fdtd(sim, what):
-    """Refuse a full-wave-only object in an electrostatic simulation.
+    """Refuse a full-wave-only object in a static simulation.
 
     Mirrors the commands' ``IsActive`` (``commands.fdtd_only_active``): the
-    toolbar greys sources and ports out in electrostatic mode.
+    toolbar greys sources and ports out in either static mode.
     """
     from wavesim_gui import commands
 
-    if commands.is_electrostatic(sim):
+    if commands.is_static(sim):
         raise ApiError(
             "{} only applies to a full-wave (FDTD) simulation, and this one is "
-            "electrostatic. Switch the solver mode to 'fdtd' first.".format(what))
+            "{}. Switch the solver mode to 'fdtd' first.".format(
+                what, commands.solver_mode(sim)))
 
 
 def _new_label(doc, label, what):
@@ -1128,6 +1130,153 @@ def _unset_mode(value):
         return commands.UNSET_FLOAT
     raise ApiError("Invalid unset_default {!r}; use 'ground' (0 V) or "
                    "'float' (0 C).".format(value))
+
+
+def _amperes(value, what="current"):
+    """A current in A from a number or a quantity string such as ``"2 mA"``."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(FreeCAD.Units.Quantity(str(value)).getValueAs("A"))
+    except Exception as exc:                                   # noqa: BLE001
+        raise ApiError("{} must be a number (A) or a current such as "
+                       "'2 mA', not {!r} ({}).".format(what, value, exc))
+
+
+@api_function("magnetostatics")
+def add_current_loop(sim=None, *, curve=None, path=None, circle=None,
+                     current=1.0, reverse=False, label=None):
+    """Drive a DC current around a closed curve (magnetostatic mode).
+
+    Same as *Set Current*: the current flows along the curve's own direction
+    (``reverse`` flips it), carried as a filament. Its self-inductance depends
+    on the mesh; its mutual inductance with other sources does not.
+
+    :param curve: the closed curve (sketch, Draft wire, circle...; name or
+        label). Optional: drag one onto the object later.
+    :param path: instead of *curve*: ``[[x, y, z], ...]`` (>= 3 points, mm
+        by default), creating a closed ``Part::Polygon``; the current flows
+        in point order.
+    :param circle: instead of *curve*: ``{"center": [x, y, z], "radius": r,
+        "normal": "z"}``, creating a ``Part::Circle`` that runs
+        counter-clockwise about *normal* -- the same circle
+        :func:`add_current_monitor` makes, so a probe given the same circle
+        reads +current.
+    :param current: amperes, a number or a quantity such as ``"500 mA"``.
+    :param reverse: run against the curve's direction.
+    :param label: optional label for the new object.
+    :returns: the new Set Current object.
+    """
+    from wavesim_gui import commands
+    from wavesim_gui import current_loop as loop_mod
+
+    sim = c.get_sim(sim)
+    doc = sim.Document
+    if not commands.is_magnetostatic(sim):
+        raise ApiError("Set Current only applies to a magnetostatic "
+                       "simulation; switch the solver mode to "
+                       "'magnetostatic' first.")
+    given = [n for n, v in (("curve", curve), ("path", path),
+                            ("circle", circle)) if v is not None]
+    if len(given) > 1:
+        raise ApiError("Give the loop as one of curve=, path= or circle=, "
+                       "not {}.".format(" and ".join(given)))
+    target = None
+    if curve is not None:
+        target = c.find_object(doc, curve, "curve")
+        if not loop_mod.monitors_mod._is_curve_object(target):
+            raise ApiError("{!r} carries no curve (it needs edges and no "
+                           "solids).".format(target.Label))
+    amps = _amperes(current)
+    label = _new_label(doc, label, "current loop")
+    if path is not None or circle is not None:
+        from wavesim_gui import api_monitors
+
+        api_monitors._check_path_args(path, circle, "current")
+    with c.transaction(doc, "Wavesim: Set Current"):
+        if path is not None or circle is not None:
+            target = api_monitors._make_path_object(
+                doc, path, circle, "current", label or "Set Current")
+        obj = loop_mod.new_current_loop(sim, target)
+        obj.Current = amps
+        obj.Reverse = bool(reverse)
+        if label:
+            obj.Label = label
+    doc.recompute()
+    if target is not None:
+        problem = loop_mod.loop_problem(obj)
+        if problem is not None:
+            raise ApiError("{!r} was created but cannot drive a run: "
+                           "{}.".format(obj.Label, problem))
+    return obj
+
+
+@api_function("magnetostatics")
+def add_current_port(sim=None, *, terminal_a=None, terminal_b=None,
+                     current=None, voltage=None, label=None):
+    """Drive a DC current across a gap in a conductor (magnetostatic mode).
+
+    Same as *Add Current Port*. Positive current leaves ``terminal_a``,
+    crosses the gap to ``terminal_b``, and returns from B to A through the
+    conductor (PEC, a conductive body, or the flux walls). The gap between
+    the two faces is the port's channel and must hold no metal.
+
+    :param terminal_a: ``{"object": ref, "face": selector}`` -- the flat face
+        on the side the current leaves from, e.g. ``{"object": "Wire",
+        "face": {"normal": "+z", "at_z": 4}}``.
+    :param terminal_b: the flat face across the gap from it.
+    :param current: amperes, a number or a quantity such as ``"500 mA"``.
+        The default when neither ``current`` nor ``voltage`` is given: 1 A.
+    :param voltage: volts instead: an EMF driving I = V/R, R being the
+        circuit's DC resistance, so the circuit needs a conductive body (an
+        all-PEC circuit has R = 0 and the run refuses it). Give one of
+        ``current`` and ``voltage``, not both.
+    :param label: optional label for the new object.
+    :returns: the new Current Port object.
+    """
+    from wavesim_gui import commands
+    from wavesim_gui import current_port as port_mod
+
+    if current is not None and voltage is not None:
+        raise ApiError("Give a Current Port either current= or voltage=, "
+                       "not both.")
+
+    sim = c.get_sim(sim)
+    doc = sim.Document
+    if not commands.is_magnetostatic(sim):
+        raise ApiError("A Current Port only applies to a magnetostatic "
+                       "simulation; switch the solver mode to "
+                       "'magnetostatic' first.")
+    if terminal_a is None or terminal_b is None:
+        raise ApiError("A Current Port needs both terminal_a and terminal_b: "
+                       "the two flat faces either side of the gap.")
+    link_a = _link_sub(doc, terminal_a, "terminal_a", kinds=("face",))
+    link_b = _link_sub(doc, terminal_b, "terminal_b", kinds=("face",))
+    volts = None
+    if isinstance(voltage, (int, float)):
+        volts = float(voltage)
+    elif voltage is not None:
+        try:
+            volts = float(FreeCAD.Units.Quantity(str(voltage)).getValueAs("V"))
+        except Exception as exc:                               # noqa: BLE001
+            raise ApiError("voltage must be a number (V) or a voltage such "
+                           "as '5 mV', not {!r} ({}).".format(voltage, exc))
+    amps = _amperes(1.0 if current is None else current)
+    label = _new_label(doc, label, "current port")
+    with _creating(doc, "Wavesim: Add Current Port"):
+        obj = port_mod.new_current_port(sim, link_a, link_b)
+        obj.Current = amps
+        if volts is not None:
+            obj.Drive = port_mod.DRIVE_VOLTAGE
+            obj.Voltage = volts
+        if label:
+            obj.Label = label
+    doc.recompute()
+    problem = port_mod.port_problem(obj)
+    if problem is not None:
+        raise ApiError("{!r} was created but cannot drive a run: "
+                       "{}.".format(obj.Label, problem))
+    return obj
 
 
 @api_function("electrostatics")

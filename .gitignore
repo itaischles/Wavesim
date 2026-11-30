@@ -39,10 +39,18 @@ tools/feature_edges.txt
 # Report written by tools/check_pml_inside.py
 tools/pml_inside.txt
 
+# Reports written by the static-mode gates, and the byte-identity baseline
+# tools/check_static_modes.py records (machine-local: it holds this machine's
+# test documents' builds)
+tools/static_modes.txt
+tools/static_modes_baseline.json
+tools/magnetostatic.txt
+tools/ms_conductors.txt
+
 # User manual: sources, figures and notes stay local. Only the built PDF and the
-# two example documents are tracked.
+# example documents are tracked.
 manual/*
-!manual/wavesim-manual-v0.2.pdf
+!manual/wavesim-manual-v0.3.pdf
 !manual/examples/
 manual/examples/*
 !manual/examples/*.FCStd

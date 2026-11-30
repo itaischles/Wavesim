@@ -61,7 +61,7 @@ import FreeCAD
 _WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
 _RESOURCES_DIR = os.path.join(_WB_DIR, "Resources")
 # The 24x24 SVG icon set (grouped by colour: blue setup, amber sources,
-# teal monitors). The retired PNGs are still in Resources/ alongside it.
+# teal monitors).
 _ICONS_DIR = os.path.join(_RESOURCES_DIR, "icons")
 _DOMAIN_ICON = os.path.join(_ICONS_DIR, "domain.svg")
 
@@ -111,6 +111,27 @@ _ES_FACE_KEYS = {
     "y0": "ymin", "y1": "ymax",
     "z0": "zmin", "z1": "zmax",
 }
+
+# Magnetostatic per-face boundary conditions: a third property set, for the same
+# reason the electrostatic one is separate -- neither PML/PEC nor Ground/Symmetry
+# names what a face does to a static *magnetic* field, and a document's boundary
+# must not depend on the mode that was selected when it was read.
+_MS_FACE_PROPS = (
+    ("x0", "MSBoundaryXMin", "Magnetostatic boundary on the low-x face"),
+    ("x1", "MSBoundaryXMax", "Magnetostatic boundary on the high-x face"),
+    ("y0", "MSBoundaryYMin", "Magnetostatic boundary on the low-y face"),
+    ("y1", "MSBoundaryYMax", "Magnetostatic boundary on the high-y face"),
+    ("z0", "MSBoundaryZMin", "Magnetostatic boundary on the low-z face"),
+    ("z1", "MSBoundaryZMax", "Magnetostatic boundary on the high-z face"),
+)
+
+# 'Flux wall' is tangential A = 0, so B.n = 0: a perfectly conducting wall, and
+# electrically one body with every other flux wall and anything touching it (a
+# port can return its current through it). 'Symmetry' is tangential H = 0, a
+# magnetic mirror the field lines cross at right angles. The solver's own
+# default is a flux wall, so that is the default here too.
+_MS_BC_CHOICES = ["Flux wall", "Symmetry"]
+_MS_BC_TOKENS = {"Flux wall": "flux_wall", "Symmetry": "symmetry"}
 
 # Shown (read-only) in the Domain panel for a face whose boundary is not the
 # user's to set. Neither is a stored ``App::PropertyEnumeration`` value -- the
@@ -322,6 +343,7 @@ class DomainObject:
                 setattr(obj, prop, "PML")
 
         _ensure_es_bc_props(obj)
+        _ensure_ms_bc_props(obj)
 
         # Geometry for the view provider (hidden corners, in mm world coords).
         for name in ("DomainMin", "DomainMax", "PmlMin", "PmlMax"):
@@ -342,6 +364,7 @@ class DomainObject:
         self.Type = getattr(self, "Type", _DOMAIN_TYPE)
         self._migrate_spacing(obj)
         _ensure_es_bc_props(obj)
+        _ensure_ms_bc_props(obj)
         _ensure_grid_plane_props(obj)
         _ensure_curvature_prop(obj)
         _ensure_feature_prop(obj)
@@ -394,15 +417,14 @@ class DomainObject:
         # absorber and the background gap on their face entirely.
         force_faces = pml_port_faces(sim)
         modal_faces = modal_port_faces(sim)
-        # An electrostatic run has no absorber at all: no drawn PML box, and --
-        # the part that moves numbers -- no reserved shell of uniform coarse
-        # cells eating the feature snaps at each face.
-        from wavesim_gui.commands import is_electrostatic
+        # A static run (either kind) has no absorber at all: no drawn PML box,
+        # and -- the part that moves numbers -- no reserved shell of uniform
+        # coarse cells eating the feature snaps at each face.
+        from wavesim_gui.commands import is_static
 
-        es = is_electrostatic(sim)
         params = domain_grid_params(
             obj, force_pml_faces=force_faces, modal_faces=modal_faces,
-            electrostatic=es)
+            static=is_static(sim))
         sp_lo = tuple(s * _MM_PER_M for s in params["spacing_lo"])
         sp_hi = tuple(s * _MM_PER_M for s in params["spacing_hi"])
         pad_lo, pad_hi = params["pad_lo"], params["pad_hi"]
@@ -790,7 +812,8 @@ def suggested_cell_size_m(sim, domain=None, cells_per_wavelength=None,
                           cells_per_feature=None):
     """Cell size (metres) to fill the Domain's ``Dx/Dy/Dz`` automatically.
 
-    **Electrostatic mode** takes a different driver entirely:
+    **Static modes** (electrostatic and magnetostatic) take a different driver
+    entirely:
     :func:`feature_cell_size_m`, cells across the model's thinnest feature.
     There is no wavelength to count against, and a permittivity does not change
     what a Laplace solve needs from its mesh -- only the geometry does. The same
@@ -809,13 +832,13 @@ def suggested_cell_size_m(sim, domain=None, cells_per_wavelength=None,
       without meshing the whole domain that fine.
 
     Returns ``None`` when the driver has nothing to work from -- an unset max
-    frequency in full wave, no assigned geometry in electrostatics.
+    frequency in full wave, no assigned geometry in a static mode.
     """
-    from wavesim_gui.commands import is_electrostatic
+    from wavesim_gui.commands import is_static
 
     if domain is None:
         domain = find_domain(sim)
-    if is_electrostatic(sim):
+    if is_static(sim):
         return feature_cell_size_m(sim, domain, cells_per_feature)
     if domain is not None and getattr(domain, "UseNonuniformGrid", False):
         eps_bg, mu_bg = background_eps_mu(domain)
@@ -1001,6 +1024,21 @@ def _ensure_es_bc_props(obj):
             setattr(obj, prop, _ES_BC_CHOICES[0])
 
 
+def _ensure_ms_bc_props(obj):
+    """Add the six magnetostatic per-face boundary properties if absent.
+
+    Idempotent; called from ``__init__`` and ``onDocumentRestored``. A document
+    saved before magnetostatics existed gains a box of flux walls -- the
+    solver's default, and the condition an inductance is normally quoted
+    against (a shielded structure).
+    """
+    for _face, prop, doc in _MS_FACE_PROPS:
+        if not hasattr(obj, prop):
+            obj.addProperty("App::PropertyEnumeration", prop, "Boundary", doc)
+            setattr(obj, prop, _MS_BC_CHOICES)
+            setattr(obj, prop, _MS_BC_CHOICES[0])
+
+
 def _ensure_curvature_prop(obj):
     """Add the grazing-surface refinement factor if absent.
 
@@ -1106,13 +1144,13 @@ def shell_geometry_warnings(sim, domain):
 
     if domain is None or sim is None:
         return []
-    from wavesim_gui.commands import is_electrostatic
+    from wavesim_gui.commands import is_static
 
     params = domain_grid_params(
         domain, force_pml_faces=pml_port_faces(sim),
         modal_faces=modal_port_faces(sim),
-        electrostatic=is_electrostatic(sim))
-    # In electrostatic mode ``pml_faces`` is empty by construction, so this
+        static=is_static(sim))
+    # In a static mode ``pml_faces`` is empty by construction, so this
     # falls out here: there is no absorber for a body to be buried in.
     pml_faces = set(params["pml_faces"])
     if not pml_faces:
@@ -1184,8 +1222,26 @@ def electrostatic_boundary(domain):
     return out
 
 
+def magnetostatic_boundary(domain):
+    """The solver's ``boundary`` dict for a magnetostatic solve on *domain*.
+
+    Keys are the solver's ``'xmin'``..``'zmax'``; values are ``'flux_wall'``
+    (tangential A = 0, a perfectly conducting wall) or ``'symmetry'``
+    (tangential H = 0, a magnetic mirror). A domain with none of the
+    properties reads as a box of flux walls, the solver's default.
+
+    As with :func:`electrostatic_boundary`, the full-wave PML/PEC faces are not
+    consulted: an absorber means nothing to a static field.
+    """
+    out = {}
+    for face, prop, _doc in _MS_FACE_PROPS:
+        label = str(getattr(domain, prop, _MS_BC_CHOICES[0]))
+        out[_ES_FACE_KEYS[face]] = _MS_BC_TOKENS.get(label, "flux_wall")
+    return out
+
+
 def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
-                       electrostatic=False):
+                       static=False):
     """Map a domain's per-face boundary settings to grid/solver parameters.
 
     Returns a dict with ``spacing_lo``/``spacing_hi`` (per-axis background gaps in
@@ -1215,7 +1271,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
     plane must cut. *modal_faces* wins over *force_pml_faces* for a face named by
     both (a port cannot both terminate a face and hide behind an absorber).
 
-    *electrostatic* strips the absorber out entirely: no ``pml_faces``, zero
+    *static* (electrostatic or magnetostatic) strips the absorber out entirely: no ``pml_faces``, zero
     ``pad_*``, ``d_pml`` 0. Not merely cosmetic. The absorber costs a static
     solve no *extent* -- it lies inside the box -- but ``pad_lo``/``pad_hi``
     reserve those cells as **uniform coarse** ones and
@@ -1225,7 +1281,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
     where a conductor run out to a face lands. A static field has no curl for an
     absorber to correct, so there is nothing to keep.
     """
-    d_pml = 0 if electrostatic else int(getattr(domain, "PMLThickness", 8))
+    d_pml = 0 if static else int(getattr(domain, "PMLThickness", 8))
     bc = {face: getattr(domain, prop) for face, prop, _doc in _FACE_PROPS}
     for face in force_pml_faces or ():
         if face in bc:
@@ -1238,7 +1294,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
     # coloured grid lines to mark, so the list is empty rather than a set of
     # faces whose shell happens to be zero cells deep -- ``execute`` reads it to
     # decide whether to draw an inner box at all.
-    pml_faces = [] if electrostatic else [f for f in _FACES
+    pml_faces = [] if static else [f for f in _FACES
                                           if bc.get(f) == "PML"]
     pec_faces = [f for f in _FACES if bc.get(f) == "PEC"]
     modal = [f for f in _FACES if bc.get(f) == _BC_MODAL]
@@ -1334,13 +1390,13 @@ def notify_materials_changed(doc):
                 bodies.append(body)
     if hasattr(domain, "TrackedBodies"):
         domain.TrackedBodies = bodies
-    # In electrostatics the geometry *is* the cell-size driver, the way the max
+    # In a static mode the geometry *is* the cell-size driver, the way the max
     # frequency is in full wave, so a change to the assigned set re-derives the
     # size just as the Simulation panel does when the frequency changes.
-    # Without this, switching to electrostatic before assigning anything (the
+    # Without this, switching to a static mode before assigning anything (the
     # natural order) found no feature to measure and left the 1 mm default.
-    from wavesim_gui.commands import is_electrostatic
-    if is_electrostatic(sim):
+    from wavesim_gui.commands import is_static
+    if is_static(sim):
         size_m = feature_cell_size_m(sim, domain)
         if size_m is not None:
             domain.Dx = domain.Dy = domain.Dz = "{} mm".format(size_m * 1000.0)
@@ -1849,9 +1905,18 @@ if _GUI_AVAILABLE:
             # driver this panel offers (a wavelength has no meaning in a static
             # solve), whether the absorber rows exist at all, and which of the
             # two per-face boundary property sets the combos below edit.
-            from wavesim_gui.commands import active_simulation, is_electrostatic
+            from wavesim_gui.commands import (active_simulation,
+                                              is_electrostatic,
+                                              is_magnetostatic, is_static)
 
-            self._es = is_electrostatic(active_simulation(obj.Document))
+            _mode_sim = active_simulation(obj.Document)
+            # Two different questions. ``_static``: is there a time axis at all
+            # (resolution driver, absorber rows, port-locked faces)? ``_es``:
+            # which per-face boundary set this panel edits, and what it says
+            # about it -- the one place the kind of static problem matters.
+            self._static = is_static(_mode_sim)
+            self._es = is_electrostatic(_mode_sim)
+            self._ms = is_magnetostatic(_mode_sim)
 
             form = QtWidgets.QWidget()
             form.setWindowTitle("Wavesim Domain")
@@ -1910,7 +1975,7 @@ if _GUI_AVAILABLE:
             )
 
             self._default_btn = QtWidgets.QPushButton(
-                "Default from geometry" if self._es
+                "Default from geometry" if self._static
                 else "Default from max frequency"
             )
             self._default_btn.clicked.connect(self._apply_default_cell_size)
@@ -2035,8 +2100,8 @@ if _GUI_AVAILABLE:
             layout.addRow("Cell size dz:", self._dz)
             layout.addRow("Resolution:", self._cpw)
             layout.addRow("Resolution:", self._cpf)
-            self._set_row_visible(self._cpw, not self._es)
-            self._set_row_visible(self._cpf, self._es)
+            self._set_row_visible(self._cpw, not self._static)
+            self._set_row_visible(self._cpf, self._static)
             layout.addRow("", self._default_btn)
             layout.addRow(self._nonuniform)
             layout.addRow("Max grading ratio:", self._ratio)
@@ -2057,23 +2122,31 @@ if _GUI_AVAILABLE:
             # than left inert: a leftover thickness used to reserve a shell of
             # uniform coarse cells at each face and throw away the feature snaps
             # inside it, so the row read as free and was not.
-            self._set_row_visible(self._dpml, not self._es)
+            self._set_row_visible(self._dpml, not self._static)
 
             # Per-face boundary conditions. A "same on all faces" checkbox drives
             # every face from the first (X min) combo and greys the rest out.
             #
             # Which set of six properties this edits depends on the solver mode:
             # PML/PEC for a full-wave run, Ground/Symmetry for an electrostatic
-            # one. Both are stored, so switching modes back and forth never
-            # discards either answer.
+            # one, Flux wall/Symmetry for a magnetostatic one. All three are
+            # stored, so switching modes back and forth never discards an
+            # answer.
             _sim = active_simulation(obj.Document)
             if self._es:
                 _ensure_es_bc_props(obj)
-            self._bc_props = _ES_FACE_PROPS if self._es else _FACE_PROPS
-            self._bc_choices = _ES_BC_CHOICES if self._es else _BC_CHOICES
-            layout.addRow(QtWidgets.QLabel(
-                "<b>Electrostatic boundary</b>" if self._es
-                else "<b>Boundary conditions</b>"))
+                self._bc_props, self._bc_choices = (_ES_FACE_PROPS,
+                                                    _ES_BC_CHOICES)
+                heading = "<b>Electrostatic boundary</b>"
+            elif self._ms:
+                _ensure_ms_bc_props(obj)
+                self._bc_props, self._bc_choices = (_MS_FACE_PROPS,
+                                                    _MS_BC_CHOICES)
+                heading = "<b>Magnetostatic boundary</b>"
+            else:
+                self._bc_props, self._bc_choices = _FACE_PROPS, _BC_CHOICES
+                heading = "<b>Boundary conditions</b>"
+            layout.addRow(QtWidgets.QLabel(heading))
             self._bc_order = [prop for _f, prop, _d in self._bc_props]
             self._same_bc = QtWidgets.QCheckBox("Same condition on all faces")
             all_same = len({str(getattr(obj, p)) for p in self._bc_order}) == 1
@@ -2086,8 +2159,9 @@ if _GUI_AVAILABLE:
             # as its own locked entry rather than an editable combo that silently
             # does not apply. Electrostatics ignores ports entirely, so nothing is
             # locked there.
-            self._modal_faces = set() if self._es else set(modal_port_faces(_sim))
-            self._port_faces = (set() if self._es
+            self._modal_faces = (set() if self._static
+                                 else set(modal_port_faces(_sim)))
+            self._port_faces = (set() if self._static
                                 else set(pml_port_faces(_sim)) - self._modal_faces)
             self._combos = {}
             for face, prop, _doc in self._bc_props:
@@ -2129,6 +2203,18 @@ if _GUI_AVAILABLE:
                 "has none of -- so no PML is drawn, no depth is set, and the "
                 "cells at each face are meshed on the geometry like any other."
                 if self._es else
+                "The domain box auto-sizes to the assigned geometry plus the "
+                "per-face background spacing (filled with the background "
+                "material). A Flux wall face is a perfectly conducting wall: "
+                "no flux crosses it, and anything touching it is electrically "
+                "joined to it and to every other flux wall, so a port can "
+                "return its current through the box. A Symmetry face is a "
+                "magnetic mirror the field lines cross at right angles, which "
+                "is what halves a mirror-symmetric model. There is no open "
+                "boundary: flux walls lower an inductance, so grow the "
+                "spacing until it stops changing. As in electrostatics there "
+                "is no absorber, so no PML is drawn and no depth is set."
+                if self._ms else
                 "The domain box auto-sizes to the assigned geometry plus the "
                 "per-face background spacing (filled with the background "
                 "material). PML faces absorb outgoing waves in the outermost "
@@ -2429,7 +2515,7 @@ if _GUI_AVAILABLE:
             from wavesim_gui.commands import active_simulation
 
             sim = active_simulation(self.obj.Document)
-            if self._es:
+            if self._static:
                 size_m = feature_cell_size_m(
                     sim, self.obj, cells_per_feature=self._cpf.value()
                 )
@@ -2487,9 +2573,9 @@ if _GUI_AVAILABLE:
                 QtWidgets.QMessageBox.warning(
                     Gui.getMainWindow(), "Wavesim Domain",
                     "Assign at least one body to a material first: an "
-                    "electrostatic mesh is sized from the geometry, so with "
+                    "static mesh is sized from the geometry, so with "
                     "nothing assigned there is no feature to resolve."
-                    if self._es else
+                    if self._static else
                     "Set a positive max frequency on the Simulation first "
                     "(double-click the Simulation object).",
                 )

@@ -13,7 +13,7 @@ arrays.
 
 Run under the **solver's** Python, the only one that can import both::
 
-    C:\\Users\\itais\\miniconda3\\envs\\wavesim\\python.exe tools\\check_spectrum.py
+    <solver-python> tools\\check_spectrum.py
 
 It needs the solver repo's parent on ``sys.path`` (``WAVESIM_REPO`` overrides the
 default location). Nothing here touches FreeCAD, so it runs with no document and
@@ -45,7 +45,7 @@ sys.path.insert(0, os.path.dirname(_HERE))
 # The repo root -- the directory *containing* the ``wavesim/`` package. The
 # conda env has the solver's dependencies but not the package itself installed,
 # so this has to go on sys.path or ``import wavesim`` finds nothing.
-_REPO = os.environ.get("WAVESIM_REPO", r"C:\Users\itais\Desktop\Wavesim")
+_REPO = os.environ.get("WAVESIM_REPO", os.path.expanduser("~/Desktop/Wavesim"))
 sys.path.insert(0, _REPO)
 
 import numpy as np  # noqa: E402

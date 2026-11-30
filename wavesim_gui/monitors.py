@@ -71,7 +71,7 @@ from wavesim_gui.commands import active_simulation
 _WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
 _RESOURCES_DIR = os.path.join(_WB_DIR, "Resources")
 # The 24x24 SVG icon set (grouped by colour: blue setup, amber sources,
-# teal monitors). The retired PNGs are still in Resources/ alongside it.
+# teal monitors).
 _ICONS_DIR = os.path.join(_RESOURCES_DIR, "icons")
 # Generic monitor icon. Every monitor kind below names its own; this one is the
 # fallback a path monitor's view provider returns when the object is neither a
@@ -136,31 +136,42 @@ _FIELDS = ["E", "H", "S"]
 # Poynting vector to record: nothing is propagating.
 _ES_FIELDS = ["phi", "E", "D"]
 
-# The stored enumeration carries every value either mode can produce, so
-# switching the solver mode never invalidates a saved monitor. The panel offers
-# the subset that the current mode can actually record.
-_ALL_FIELDS = _FIELDS + ["phi", "D"]
+# What a *magnetostatic* run can put on a slice: the vector potential A (what
+# was solved for, on the E edges, and gauge-dependent -- only its curl is
+# physical), the flux density B and field H (on the H faces), and the imposed
+# current density J (filaments, port channels and the DC flow through a
+# conductor). No E, D or phi: nothing is charged and nothing changes in time.
+_MS_FIELDS = ["B", "H", "A", "J"]
+
+# The stored enumeration carries every value any mode can produce, so switching
+# the solver mode never invalidates a saved monitor. The panel offers the
+# subset that the current mode can actually record.
+_ALL_FIELDS = _FIELDS + ["phi", "D"] + ["B", "A", "J"]
 
 
 def fields_for_mode(sim):
     """The Field values a snapshot may take under *sim*'s solver mode."""
-    from wavesim_gui.commands import is_electrostatic
+    from wavesim_gui.commands import is_electrostatic, is_magnetostatic
 
-    return list(_ES_FIELDS) if is_electrostatic(sim) else list(_FIELDS)
+    if is_electrostatic(sim):
+        return list(_ES_FIELDS)
+    if is_magnetostatic(sim):
+        return list(_MS_FIELDS)
+    return list(_FIELDS)
 
 
 def _field_components(field):
     """The component tokens of *field*.
 
-    Three for a vector field (E/H/S, and electrostatic D); one for the scalar
-    potential, which has no components to choose between.
+    Three for a vector field (E/H/S, electrostatic D, magnetostatic A/B/J);
+    one for the scalar potential, which has no components to choose between.
     """
     text = str(field)
     if text.lower().startswith("phi"):
         return ["phi"]
     u = text.upper()
-    if u.startswith("D"):
-        return ["D" + axis for axis in ("x", "y", "z")]
+    if u[:1] in ("D", "A", "B", "J"):
+        return [u[:1] + axis for axis in ("x", "y", "z")]
     f = "S" if u.startswith("S") else ("H" if u.startswith("H") else "E")
     return [f + axis for axis in ("x", "y", "z")]
 
@@ -267,7 +278,8 @@ def _ensure_snapshot_field(obj):
             "App::PropertyEnumeration", "Field", "Monitor",
             "Quantity captured in the slice. Full-wave: E, H, or S (the "
             "Poynting vector S = E x H, i.e. power-flux density). "
-            "Electrostatic: phi (the potential), E or D. Every component is "
+            "Electrostatic: phi (the potential), E or D. Magnetostatic: B, "
+            "H, A (the vector potential) or J. Every component is "
             "recorded (and the magnitude derived), selectable when plotting",
         )
         obj.Field = _ALL_FIELDS
@@ -1256,9 +1268,11 @@ def monitors_spec(sim, origin_m):
                         for m in find_field_line_monitors(sim)) if s
         ]
     elif find_field_line_monitors(sim):
+        from wavesim_gui.commands import is_magnetostatic
         FreeCAD.Console.PrintWarning(
             "Wavesim: field-along-curve monitors only record in an "
-            "electrostatic run; this full-wave run ignores them.\n"
+            "electrostatic run; this {} run ignores them.\n".format(
+                "magnetostatic" if is_magnetostatic(sim) else "full-wave")
         )
     probes = [probe_spec(p, origin_m) for p in find_probes(sim)]
     snapshots = [snapshot_spec(s, origin_m) for s in find_snapshots(sim)]
@@ -1337,9 +1351,9 @@ def _snapshot_label(obj):
     off_mm = float(obj.Offset.Value) if hasattr(obj, "Offset") else 0.0
     interval = float(getattr(obj, "RecordInterval", 0.0))
     sim = active_simulation(obj.Document)
-    from wavesim_gui.commands import is_electrostatic
+    from wavesim_gui.commands import is_static
 
-    if is_electrostatic(sim):
+    if is_static(sim):
         # One solve, one picture: a cadence in the label would be a lie.
         return "Snapshot ({} {} @ {}={:g} mm)".format(
             getattr(obj, "Field", "E"), plane, axis, off_mm,
@@ -2078,7 +2092,13 @@ if _GUI_AVAILABLE:
             # modes does not silently rewrite a monitor.
             _sim_mode = active_simulation(obj.Document)
             self._fields = fields_for_mode(_sim_mode)
-            self._electrostatic = self._fields is not None and "phi" in self._fields
+            from wavesim_gui.commands import (is_electrostatic,
+                                              is_magnetostatic)
+            # Which text to show, and whether the cadence rows mean anything:
+            # either static solve produces one picture.
+            self._electrostatic = is_electrostatic(_sim_mode)
+            self._magnetostatic = is_magnetostatic(_sim_mode)
+            self._static = self._electrostatic or self._magnetostatic
             self._field = QtWidgets.QComboBox()
             self._field.addItems(self._fields)
             current_field = str(getattr(obj, "Field", "E"))
@@ -2127,6 +2147,15 @@ if _GUI_AVAILABLE:
                 "is chosen in the results window."
                 if self._electrostatic else
                 "The snapshot captures a 2D slice of the chosen quantity on the "
+                "selected plane, offset along its normal axis. Pick B (flux "
+                "density), H, A (the vector potential, which only matters "
+                "through its curl) or J (the current density the sources and "
+                "conductors carry); the magnetostatic solve produces one "
+                "picture, so the recording interval does not apply. All three "
+                "components are recorded -- the one to view is chosen in the "
+                "results window."
+                if self._magnetostatic else
+                "The snapshot captures a 2D slice of the chosen quantity on the "
                 "selected plane, offset along its normal axis. Pick E, H, or S "
                 "(the Poynting vector S = E x H, i.e. power flow). All three "
                 "components are recorded, so one monitor is enough — the "
@@ -2138,10 +2167,10 @@ if _GUI_AVAILABLE:
             info.setWordWrap(True)
             layout.addRow(info)
 
-            # An electrostatic solve happens once, so a recording cadence has
-            # nothing to describe. Hidden rather than disabled: the value is
-            # still there, and still right, if the mode is switched back.
-            if self._electrostatic:
+            # A static solve happens once, so a recording cadence has nothing
+            # to describe. Hidden rather than disabled: the value is still
+            # there, and still right, if the mode is switched back.
+            if self._static:
                 for widget in (self._interval, self._steps_label):
                     widget.setVisible(False)
                     row_label = layout.labelForField(widget)

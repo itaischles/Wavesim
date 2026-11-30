@@ -133,7 +133,7 @@ def _snapshot_plane(normal):
 
 
 @api_function("monitor")
-def add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None,
+def add_snapshot(sim=None, *, label=None, field=None, normal="z", offset=None,
                  record_interval=None, every_n_steps=None):
     """Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*).
 
@@ -145,8 +145,11 @@ def add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None,
 
     :param label: unique label; default is the GUI's auto label, e.g.
         ``"Snapshot (E XY @ z=0 mm, every 20 steps)"``.
-    :param field: full-wave: ``'E'`` (default), ``'H'`` or ``'S'`` (Poynting
+    :param field: default ``'E'``, or ``'B'`` in magnetostatic mode.
+        Full-wave: ``'E'``, ``'H'`` or ``'S'`` (Poynting
         vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``.
+        Magnetostatic: ``'B'``, ``'H'``, ``'A'`` (vector potential; only its
+        curl is physical) or ``'J'`` (the source and conductor current).
     :param normal: slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default),
         i.e. plane YZ, XZ or XY (the plane names are accepted too).
     :param offset: world position of the plane along its normal, a length
@@ -171,12 +174,15 @@ def add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None,
     doc = sim.Document
     label = _new_label(doc, label, "snapshot")
     allowed = m.fields_for_mode(sim)
+    if field is None:
+        field = "E" if "E" in allowed else "B"
     if str(field).strip().lower() not in [f.lower() for f in allowed]:
-        from wavesim_gui.commands import is_electrostatic
+        from wavesim_gui.commands import MODE_FDTD, solver_mode
+        mode = solver_mode(sim)
         raise ApiError("Field {!r} cannot be recorded in {} mode; choose one "
-                       "of: {}.".format(field, "electrostatic"
-                                        if is_electrostatic(sim) else
-                                        "full-wave (fdtd)", ", ".join(allowed)))
+                       "of: {}.".format(field, "full-wave (fdtd)"
+                                        if mode == MODE_FDTD else mode,
+                                        ", ".join(allowed)))
     field = c.enum_choice(field, allowed, "snapshot field")
     plane = _snapshot_plane(normal)
     axis = m._PLANE_OFFSET_AXIS[plane]
@@ -429,6 +435,22 @@ def _make_path_object(doc, path, circle, kind, mon_label):
     return obj
 
 
+def _drop_generated_path(doc, previous, curve):
+    """Delete *previous* if :func:`_make_path_object` made it and it is unused.
+
+    Only generated curves are named ``MonitorPath``. A group merely lists its
+    members, so being in one does not count as a use.
+    """
+    if previous is None or previous.Name == curve.Name:
+        return
+    if not previous.Name.startswith("MonitorPath"):
+        return
+    if any(not (o.isDerivedFrom("App::DocumentObjectGroup")
+                or o.isDerivedFrom("App::Part")) for o in previous.InList):
+        return
+    doc.removeObject(previous.Name)
+
+
 def _add_path_monitor(sim, label, path, circle, kind):
     m = _mon()
     sim = c.get_sim(sim)
@@ -605,8 +627,9 @@ def set_monitor_path(sim=None, monitor=None, *, path=None, circle=None):
 
     The equivalent of dropping a sketch onto the monitor in the tree: the
     curve is linked, an auto label is updated, a field-along-curve monitor's
-    vertex range restarts (0 .. end), and the domain re-sizes. The previous
-    path object is left in the document.
+    vertex range restarts (0 .. end), and the domain re-sizes. A previous
+    path that the API generated is deleted if nothing else uses it; a curve
+    of your own is left in the document.
 
     :param monitor: the monitor (name or label).
     :param path: points or an existing curve object, as in
@@ -632,6 +655,8 @@ def set_monitor_path(sim=None, monitor=None, *, path=None, circle=None):
                        "monitor.".format(mon.Label))
     _check_path_args(path, circle, kind)
     with c.transaction(doc, "Wavesim: Set Monitor Path"):
+        previous = mon.Sketch
         curve = _make_path_object(doc, path, circle, kind, mon.Label)
-        m.attach_path(mon, curve)
+        if m.attach_path(mon, curve):
+            _drop_generated_path(doc, previous, curve)
     return mon

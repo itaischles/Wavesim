@@ -455,6 +455,101 @@ class PotentialTests(ExcitationTestCase):
             api.set_potential(sim, body="A", volts=1)
 
 
+class MagnetostaticSourceTests(ExcitationTestCase):
+
+    def loop_curve(self, label="LoopCurve"):
+        c = self.doc.addObject("Part::Polygon", label)
+        c.Nodes = [FreeCAD.Vector(*p) for p in
+                   [(0, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0)]]
+        c.Close = True
+        self.doc.recompute()
+        return c
+
+    def test_add_current_loop(self):
+        from wavesim_gui import current_loop as loop_mod
+
+        sim = self.new_sim(mode="magnetostatic")
+        self.loop_curve()
+        obj = api.add_current_loop(sim, curve="LoopCurve", current="250 mA",
+                                   reverse=True, label="Coil")
+        self.assertTrue(loop_mod.is_current_loop(obj))
+        self.assertAlmostEqual(obj.Current, 0.25)
+        self.assertTrue(obj.Reverse)
+        self.assertIn(obj, loop_mod.find_current_loops(sim))
+        self.assertIsNone(loop_mod.loop_problem(obj))
+
+        open_curve = self.doc.addObject("Part::Line", "Open")
+        self.doc.recompute()
+        with self.assertRaises(api.ApiError):
+            api.add_current_loop(sim, curve="Open")
+        with self.assertRaises(api.ApiError):
+            api.add_current_loop(sim, curve="LoopCurve", current="3 V")
+
+        # The loop drawn by the API, as add_current_monitor draws a path.
+        ring = api.add_current_loop(sim, label="Ring", circle={
+            "center": [0, 0, 5], "radius": 2, "normal": "z"})
+        self.assertIsNone(loop_mod.loop_problem(ring))
+        self.assertAlmostEqual(ring.Sketch.Radius.Value, 2.0)
+        square = api.add_current_loop(sim, label="Square", path=[
+            [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]])
+        self.assertIsNone(loop_mod.loop_problem(square))
+        with self.assertRaises(api.ApiError):
+            api.add_current_loop(sim, curve="LoopCurve", circle={
+                "center": [0, 0, 0], "radius": 1, "normal": "z"})
+
+    def test_magnetostatic_sources_refused_in_other_modes(self):
+        for mode in ("fdtd", "electrostatic"):
+            self.tearDown()
+            self.setUp()
+            sim = self.new_sim(mode=mode)
+            self.loop_curve()
+            with self.assertRaises(api.ApiError, msg=mode):
+                api.add_current_loop(sim, curve="LoopCurve")
+            bottom, top = self.gap_pair(sim)
+            with self.assertRaises(api.ApiError, msg=mode):
+                api.add_current_port(
+                    sim, terminal_a={"object": "Bottom",
+                                     "face": {"normal": "+z"}},
+                    terminal_b={"object": "Top", "face": {"normal": "-z"}})
+
+    def test_add_current_port(self):
+        from wavesim_gui import current_port as port_mod
+
+        sim = self.new_sim(mode="magnetostatic")
+        self.gap_pair(sim)
+        faces = dict(terminal_a={"object": "Bottom",
+                                 "face": {"normal": "+z"}},
+                     terminal_b={"object": "Top", "face": {"normal": "-z"}})
+        port = api.add_current_port(sim, current="2 A", label="Gap", **faces)
+        self.assertTrue(port_mod.is_current_port(port))
+        self.assertEqual(port_mod.drive_mode(port), "current")
+        self.assertAlmostEqual(port.Current, 2.0)
+        self.assertAlmostEqual(port_mod.gap_mm(port), 1.0)
+        solid = port_mod.channel_solid(port)
+        self.assertAlmostEqual(solid.Volume, 100.0, places=6)
+
+        volt = api.add_current_port(sim, voltage="5 mV", label="VGap", **faces)
+        self.assertEqual(port_mod.drive_mode(volt), "voltage")
+        self.assertAlmostEqual(volt.Voltage, 5e-3)
+        # Two plates with nothing joining them: the preview says so.
+        warnings = port_mod.return_path_warnings(sim, [port])
+        self.assertTrue(any("do not touch" in w for w in warnings), warnings)
+        # A port is a source to validate_setup, and its circuit is checked.
+        report = api.validate_setup(sim)
+        self.assertFalse(any("current source" in e
+                             for e in report["errors"]), report["errors"])
+        self.assertTrue(any("do not touch" in w
+                            for w in report["warnings"]), report["warnings"])
+
+        with self.assertRaises(api.ApiError):
+            api.add_current_port(sim, current=1, voltage=1, **faces)
+        with self.assertRaises(api.ApiError):
+            api.add_current_port(sim, terminal_a=faces["terminal_a"])
+        with self.assertRaises(api.ApiError):        # same face twice
+            api.add_current_port(sim, terminal_a=faces["terminal_a"],
+                                 terminal_b=faces["terminal_a"])
+
+
 class PortMatrixTests(ExcitationTestCase):
 
     def two_ports(self, sim):

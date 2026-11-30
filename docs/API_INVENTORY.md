@@ -52,7 +52,7 @@ from an installation, the facade skips it. Any other import error is raised.
 | [`api_document.py`](../wavesim_gui/api_document.py) | `document` (8) | Create, open, save, recompute, activate, list and close documents |
 | [`api_simulation.py`](../wavesim_gui/api_simulation.py) | `simulation` (8), `material` (5), `setup` (5) | Simulation container, solver mode, run settings, domain, mesh, refinement, materials, generic setup edits, validation |
 | [`api_geometry.py`](../wavesim_gui/api_geometry.py) | `geometry` (20) | Part/Draft primitives, booleans, transforms, arrays, fillets, STEP import, checks |
-| [`api_excitation.py`](../wavesim_gui/api_excitation.py) | `excitation` (7), `electrostatics` (1), `port_matrix` (3) | Sources, ports, beams, waveforms, conductor potentials, port matrix |
+| [`api_excitation.py`](../wavesim_gui/api_excitation.py) | `excitation` (7), `electrostatics` (1), `magnetostatics` (2), `port_matrix` (3) | Sources, ports, beams, waveforms, conductor potentials, magnetostatic currents, port matrix |
 | [`api_monitors.py`](../wavesim_gui/api_monitors.py) | `monitor` (8) | Probes, snapshots, energy/dissipation, voltage/current, field along curve |
 | [`api_params.py`](../wavesim_gui/api_params.py) | `params` (7) | `Params` spreadsheet, expression bindings, model fingerprint |
 | [`api_preview.py`](../wavesim_gui/api_preview.py) | `preview` (4) | Screenshots, visibility, cross-section, voxel slice image |
@@ -189,7 +189,7 @@ panel uses (`domain.suggested_cell_size_m`).
 
 ## 2. Master table: GUI command → object → API
 
-Every command registered with `Gui.addCommand` (24 ids), plus the panels that
+Every command registered with `Gui.addCommand` (26 ids), plus the panels that
 open on a double-click and the GUI-only buttons. "VP" means view provider.
 
 | GUI command id (menu text) | Object type / proxy / VP | API function(s) | Source |
@@ -208,6 +208,8 @@ open on a double-click and the GUI-only buttons. "VP" means view provider.
 | `Wavesim_AddSpiceLinePort` (Add SPICE Line Port) | "SpiceLinePort" / `SpiceLinePortObject` / `SpiceLinePortViewProvider` | `add_spice_line_port` | [`spice_port.py`](../wavesim_gui/spice_port.py) |
 | `Wavesim_AddSpiceTEMPort` (Add SPICE TEM Port) | "SpiceTEMPort" / `SpiceTEMPortObject` / `SpiceTEMPortViewProvider` (legacy) | `add_spice_tem_port` (new work: `add_modal_port(drive_mode="spice")`) | [`spice_port.py`](../wavesim_gui/spice_port.py) |
 | `Wavesim_SetPotential` (Set Potential) | no object: `WavesimConductorMode` / `WavesimPotential` / `WavesimFloatingCharge` on PEC bodies, `Simulation.UnsetConductorMode` | `set_potential` | [`potentials.py`](../wavesim_gui/potentials.py) |
+| `Wavesim_SetCurrent` (Set Current) + curve drop | "CurrentLoop" / `CurrentLoopObject` / `CurrentLoopViewProvider` | `add_current_loop` | [`current_loop.py`](../wavesim_gui/current_loop.py) |
+| `Wavesim_AddCurrentPort` (Add Current Port) | "CurrentPort" / `CurrentPortObject` / `CurrentPortViewProvider` | `add_current_port` | [`current_port.py`](../wavesim_gui/current_port.py) |
 | `Wavesim_AddProbe` (Add Probe) | "Probe" / `ProbeObject` / `ProbeViewProvider` | `add_probe` | [`monitors.py`](../wavesim_gui/monitors.py) |
 | `Wavesim_AddSnapshot` (Add Snapshot) | "Snapshot" / `SnapshotObject` / `SnapshotViewProvider` | `add_snapshot` | [`monitors.py`](../wavesim_gui/monitors.py) |
 | `Wavesim_AddEnergyMonitor` (Add Energy Monitor) | "EnergyMonitor" / `EnergyObject` / `EnergyViewProvider` | `add_energy_monitor` | [`monitors.py`](../wavesim_gui/monitors.py) |
@@ -239,6 +241,8 @@ Command availability (`IsActive`) is enforced by the API in the same way:
   (`commands.fdtd_only_active`).
 * `Wavesim_SetPotential` and `Wavesim_AddFieldLineMonitor` work in
   electrostatic mode only.
+* `Wavesim_SetCurrent` and `Wavesim_AddCurrentPort` work in magnetostatic mode
+  only. The full-wave commands are greyed out in both static modes.
 
 ---
 
@@ -265,8 +269,9 @@ one per document. It contains, in this order: `Domain`, then the
 | `SubpixelSmoothing` (Run) | Bool | False | anisotropic dielectric interface averaging; PEC unaffected |
 | `ConformalPEC` (Run) | Bool | True for a new simulation, False for a document that predates the property | Dey-Mittra cut cells |
 | `ConformalAreaThreshold` (Run) | Float | 0.4 (`CONFORMAL_AREA_THRESHOLD`) | starting clamp fraction, 0 ≤ x < 1; **no panel row** (property editor only) |
-| `SolverMode` (Run) | Enumeration `Full wave (FDTD)` \| `Electrostatic` | `Full wave (FDTD)` | job token `fdtd` / `electrostatic` |
+| `SolverMode` (Run) | Enumeration `Full wave (FDTD)` \| `Electrostatic` \| `Magnetostatic` | `Full wave (FDTD)` | job token `fdtd` / `electrostatic` / `magnetostatic`; an older document's two-entry enumeration is widened on restore, keeping its value |
 | `ExtractCapacitance` (Run) | Bool | True | electrostatic: one extra solve per conductor |
+| `ExtractInductance` (Run) | Bool | True | magnetostatic: the inductance matrix. With N ≥ 2 sources the run takes N solves (their sum is the field); with one, L = flux linkage / I from the single solve |
 | `UnsetConductorMode` (Run) | Enumeration `Grounded (0 V)` \| `Floating (0 C)` | `Grounded (0 V)` | electrostatic: PEC bodies with no condition |
 
 #### `Wavesim_NewSimulation` → `new_simulation(doc=None, label="Simulation", mode="fdtd")`
@@ -288,7 +293,8 @@ one per document. It contains, in this order: `Domain`, then the
      `apply_simulation_settings(solver_mode_label=…)`.
 
   After the transaction it recomputes. Mode aliases: `fdtd`, `full wave`,
-  `full-wave` / `electrostatic`, `es`, `electrostatics`.
+  `full-wave` / `electrostatic`, `es`, `electrostatics` / `magnetostatic`,
+  `ms`, `magnetostatics`.
 * `get_simulation(sim=None)` returns the container, or raises.
 
 #### Simulation panel (double-click Simulation) → `set_run_settings`, `set_solver_mode`
@@ -302,10 +308,11 @@ Panel rows:
 * Max frequency (spin box 0…1e12)
 * Time steps (read-only, `domain.time_steps_for`)
 * *Extract the capacitance matrix* (electrostatic only)
+* *Extract the inductance matrix* (magnetostatic only)
 * *Subpixel smoothing*
 * *Conformal (cut-cell) PEC*
 
-In electrostatic mode the time and frequency rows are hidden. When `MaxTime` or
+In either static mode the time and frequency rows are hidden. When `MaxTime` or
 `MaxFrequency` is driven by an expression, its row is locked and shows the
 expression (`expressions.lock_bound_widget`). OK opens the transaction
 `Wavesim: Edit Simulation` and calls `commands.apply_simulation_settings(...)`,
@@ -337,8 +344,9 @@ API:
     shared helper runs, because the panel has no row for it.
   * The previous frequency is passed in, so binding a frequency expression
     re-derives the cell size just like a typed value does.
-* `set_solver_mode(sim=None, mode="fdtd", extract_capacitance=None, unset_conductors=None)`
-  runs in the transaction `Wavesim: Edit Simulation`. `unset_conductors` takes
+* `set_solver_mode(sim=None, mode="fdtd", extract_capacitance=None, unset_conductors=None, extract_inductance=None)`
+  runs in the transaction `Wavesim: Edit Simulation`. `extract_inductance`
+  sets `ExtractInductance` (magnetostatic). `unset_conductors` takes
   `grounded`/`ground`/`0v` or `floating`/`float`/`0c` and sets
   `UnsetConductorMode`. The GUI edits that property in the Set Potential panel
   (`set_potential(unset_default=…)` does the same).
@@ -387,6 +395,7 @@ How the box is sized:
 | `PMLThickness` (Boundary) | Integer | 8 | PML depth in cells |
 | `BoundaryXMin`…`BoundaryZMax` (Boundary) | Enumeration `PML` \| `PEC` | PML | full-wave BC per face |
 | `ESBoundaryXMin`…`ESBoundaryZMax` (Boundary) | Enumeration `Ground` \| `Symmetry` | Ground | electrostatic BC: Ground = φ 0 (Dirichlet), Symmetry = no normal field (Neumann) |
+| `MSBoundaryXMin`…`MSBoundaryZMax` (Boundary) | Enumeration `Flux wall` \| `Symmetry` | Flux wall | magnetostatic BC: Flux wall = B·n 0 (a PEC wall, which joins everything touching it), Symmetry = tangential H 0. Back-filled on restore; read by `domain.magnetostatic_boundary` |
 | `DomainMin/Max`, `PmlMin/Max` (Box) | Vector, hidden | derived | whole grid / PML-free interior (mm) |
 | `TrackedBodies` (Box) | LinkList, hidden | derived | bodies the box follows |
 | `WavesimXSecAxis/Flip/Grid/On` (Grid) | Integer −1 / Bool, hidden | added by the cross-section tool | cut state |
@@ -417,14 +426,15 @@ transaction `Wavesim: Edit Domain`.
 
 API (one transaction `Wavesim: Edit Domain` per call):
 
-* `set_domain(sim=None, spacing=None, boundaries=None, pml_cells=None, background=None, es_boundaries=None)`
+* `set_domain(sim=None, spacing=None, boundaries=None, pml_cells=None, background=None, es_boundaries=None, ms_boundaries=None)`
   * Faces are `x0 x1 y0 y1 z0 z1`. Aliases `xmin/xmax`, `-x/+x`, … are
     accepted.
   * A scalar applies to all six faces. A dict sets only the faces it names
     (this replaces the panel's *same on all faces* tick box).
   * `spacing` must be ≥ 0 (mm, expressions allowed).
-  * `boundaries` takes `PML`/`PEC`; `es_boundaries` takes `Ground`/`Symmetry`.
-    Both are case-insensitive.
+  * `boundaries` takes `PML`/`PEC`; `es_boundaries` takes `Ground`/`Symmetry`;
+    `ms_boundaries` takes `Flux wall`/`Symmetry` (`flux_wall` too). All are
+    case-insensitive.
   * `pml_cells` must be an integer in **1…100** (as in the panel).
   * `background` must be a Wavesim material. The panel's *Vacuum* entry
     (`None`) is not available here: use the Vacuum material. Setting a
@@ -470,6 +480,7 @@ also handles drag & drop, and a double-click opens `TaskMaterialPanel`.
 | `Pec` | Bool | False | perfect electric conductor (overrides Eps/Mu/Sigma) |
 | `Color` | Color | (0.30, 0.60, 0.90) | tint applied to every assigned body |
 | `Bodies` | LinkList | empty | assigned solids; a body belongs to one material |
+| `MSConductor` (group Magnetostatics) | Enumeration `Auto` \| `Conductor` \| `Insulator` | Auto (back-filled on restore) | magnetostatic: does the body carry a Current Port's DC current? Auto = above 1000 S/m (the solver's rule); Conductor = any σ > 0 (a resistor); Insulator = never. Resolved by `materials.ms_carries_current`; the voxeliser writes the `ms_conductor` mask from it |
 
 A body assigned to a PEC material gains the following properties (group
 Wavesim, `materials.ensure_potential_prop`):
@@ -492,7 +503,9 @@ Panel fields:
 * *PEC* tick box
 * Eps (1…1e6)
 * Mu (1e-6…1e6)
-* Sigma (0…1e6 S/m)
+* Sigma (0…1e8 S/m)
+* *Carries current* (Auto / Conductor / Insulator), magnetostatic mode and not
+  PEC only. OK refuses Conductor at 0 S/m.
 
 On OK, inside the transaction `Wavesim: New Material`:
 
@@ -522,7 +535,7 @@ Double-clicking an existing material opens the same panel, with the transaction
 
 API:
 
-* `create_material(sim=None, label=None, eps=1.0, mu=1.0, sigma=0.0, pec=False, color=None, bodies=None)`
+* `create_material(sim=None, label=None, eps=1.0, mu=1.0, sigma=0.0, pec=False, color=None, bodies=None, carries_current=None)`
   runs in the transaction `Wavesim: New Material`.
   * `label` is **required** and must be unique (the GUI makes one up).
   * `eps` > 0 and `mu` > 0. This is looser than the panel's eps ≥ 1.
@@ -530,7 +543,10 @@ API:
     `"=PARAM"`.
   * `color` is `[r, g, b]` with values 0…1.
   * `bodies` are assigned inside the same transaction.
-* `set_material(sim=None, material=None, label=None, eps=None, mu=None, sigma=None, pec=None, color=None)`
+  * `carries_current` sets `MSConductor`: `auto`, `conductor` or
+    `insulator` (case-insensitive). `conductor` at 0 S/m is refused, as the
+    panel refuses it.
+* `set_material(sim=None, material=None, label=None, eps=None, mu=None, sigma=None, pec=None, color=None, carries_current=None)`
   is the edit panel, in the transaction `Wavesim: Edit Material`. It recolours
   the bodies and adds the potential properties when `pec` is turned on, then
   calls `notify_materials_changed`.
@@ -629,8 +645,11 @@ check. None of them corresponds to a command.
     when one exists (`set_excitation`, `set_domain`, `set_material`, …).
 * `delete_setup_object(sim=None, obj=None)` is the tree *Delete*, in the
   transaction `Wavesim: Delete <label>`.
-  * It refuses the Simulation, the Domain, the groups, and the background
-    material.
+  * It refuses the Simulation, the Domain, the Materials/Sources/Monitors
+    groups, and the background material.
+  * The **Results** or **Port Matrix** group is deleted whole, with every
+    leaf under it (`results._remove_results` / `_remove_matrix_results`, as
+    the next run would).
   * For a material it first detaches the bodies and restores their colour.
   * It then calls the matching domain notification.
 * `validate_setup(sim=None, max_cells=None, throughput=None)` checks the setup
@@ -642,16 +661,23 @@ check. None of them corresponds to a command.
     * zero cells, or more than `max_cells`;
     * a source or monitor `Position` outside the domain;
     * electrostatic mode: no PEC body;
+    * magnetostatic mode: no Set Current loop or Current Port, or one that
+      cannot drive a run (`loop_problem` / `port_problem`);
     * full wave: `MaxTime` ≤ 0, max frequency ≤ 0, or no source/port.
   * Warnings:
     * a visible solid with no material;
     * assigned bodies that overlap (the first 80 bodies are checked);
     * a position inside the PML (full wave);
     * electrostatic mode: no potential set;
+    * magnetostatic mode: a Conductor material at 0 S/m, and the Current
+      Port circuit checks read off the CAD solids
+      (`current_port.return_path_warnings`);
     * full wave: no monitor, `materials.loss_warnings`,
       `lumped_port.colocation_warnings`;
     * `domain.shell_geometry_warnings`.
-  * Estimates: 160 B/cell for full wave and 96 B/cell for electrostatics;
+  * Estimates: 160 B/cell for full wave, 96 B/cell for electrostatics and
+    900 B/cell for magnetostatics (three unknowns per node and the sparse
+    operator);
     runtime = cells × steps / throughput, with a default throughput of 1e8
     cell-updates/s.
 
@@ -740,7 +766,8 @@ beams, electrostatic potentials and the port matrix.
 - Full-wave only: every `add_*` and `configure_port_matrix` /
   `export_port_matrix_jobs` raise `ApiError` in an electrostatic simulation
   (the commands' `IsActive` is `commands.fdtd_only_active`). `set_potential`
-  is the reverse: electrostatic only (`CommandSetPotential.IsActive`).
+  is the reverse: electrostatic only (`CommandSetPotential.IsActive`), and
+  `add_current_loop` / `add_current_port` are magnetostatic only.
 - Quantities: number in the default unit (mm, Hz, s, deg, ohm, H, F, V) |
   `"2.4 GHz"` | `{"value", "unit"}` | `"=PARAM_EXPR"` (bound as an expression).
   Range checks apply to plain numbers only.
@@ -942,6 +969,52 @@ PEC material. Returns the resolved condition (`potentials.resolve`):
 unset_default, conflicts}` — conflicts are touching bodies asked for
 different conditions (the solver would refuse the run).
 
+##### Wavesim_SetCurrent → `add_current_loop(sim=None, *, curve=None, path=None, circle=None, current=1.0, reverse=False, label=None)`
+
+`App::FeaturePython` "CurrentLoop" in the Sources group, proxy
+`current_loop.CurrentLoopObject`, VP `CurrentLoopViewProvider` (an amber
+arrow on the curve; the curve is claimed as a tree child, as a Current
+Probe's is).
+
+| property | type | meaning |
+|---|---|---|
+| Sketch | Link | the closed curve (drag a sketch onto the object, or `curve=`; `path=` / `circle=` draw one, exactly as `add_current_monitor` does) |
+| Current | Float (A) | `current`: number in A or `"250 mA"` |
+| Reverse | Bool | run against the curve's own direction |
+
+Positive current flows in the curve's direction, the convention a Current
+Probe uses for its sign. It is carried as a filament: its own inductance
+depends on the mesh and is greyed out in the results; its mutual inductance
+with other sources is a result. Refusals: not magnetostatic mode, no edges, an
+open curve, 0 A (`loop_problem`). Job: `magnetostatic.loops[] = {name, path
+(solver m, closing point dropped), current}`.
+
+##### Wavesim_AddCurrentPort → `add_current_port(sim=None, *, terminal_a=None, terminal_b=None, current=None, voltage=None, label=None)`
+
+`App::FeaturePython` "CurrentPort" in the Sources group, proxy
+`current_port.CurrentPortObject`, VP `CurrentPortViewProvider` (the two faces
+tinted, A green and B red, and an amber arrow from A to B). No children are
+claimed: the faces belong to the user's bodies.
+
+| property | type | meaning |
+|---|---|---|
+| TerminalA / TerminalB | LinkSubGlobal | one planar face each, either side of a gap (`{"object": ref, "face": selector}`) |
+| Drive | Enumeration Current\|Voltage | `current=` or `voltage=` (give one; neither = 1 A) |
+| Current | Float (A) | positive across the gap from A to B, back from B to A through the conductor |
+| Voltage | Float (V) | EMF driving I = V/R in that direction, R the circuit's DC resistance |
+
+The gap volume is a ruled loft between the two faces' outer wires
+(`channel_solid`). It is voxelised by cell centre after the main sweep and
+sent as a packed bit block in job.json, not in materials.npz, since a voxel
+cache hit copies that file verbatim. The terminals are derived in the runner
+from the solver's conductor node mask. A voltage drive needs a resistive
+circuit: one source is solved at 1 A and rescaled by V/R; among several
+sources, R comes from the matrix extraction or from one extra solve. An
+all-PEC circuit (R = 0) is refused. Refusals at creation: not magnetostatic
+mode, a missing or curved face, the same face twice, faces in one plane, both
+`current` and `voltage`, 0 A / 0 V. `current_port.return_path_warnings`
+checks the circuit on the CAD solids, one entry per solid.
+
 ##### Wavesim_PortMatrix → `configure_port_matrix(sim, *, ports=None)`, `export_port_matrix_jobs(sim, *, ports=None, root_dir=None, steps=None, progress=None)`, `load_port_matrix_results(sim, *, root_dir=None, ports=None)`
 
 The GUI flow is a modal picker (`PortMatrixDialog`, all ports ticked, ≥ 2)
@@ -1056,8 +1129,9 @@ warns about probes). The API keeps that parity (no ApiError in ES mode).
 #### Snapshot (`Wavesim_AddSnapshot`)
 
 - `WavesimType = "Snapshot"`.
-- `Field` (Enumeration over `E H S phi D`): full-wave panel offers `E H S`
-  (S = Poynting), electrostatic offers `phi E D`. Default `E`.
+- `Field` (Enumeration over `E H S phi D A B J`): full-wave panel offers
+  `E H S` (S = Poynting), electrostatic offers `phi E D`, magnetostatic
+  offers `B H A J`. Default `E` (`B` in magnetostatic mode, for the API).
 - `Plane` (Enumeration `XY YZ XZ`, default `XY`); normal axis z / x / y.
 - `Offset` (Distance, mm): plane position along its normal. GUI default:
   `default_position_mm(sim).z` (XY plane through the centre).
@@ -1080,7 +1154,9 @@ warns about probes). The API keeps that parity (no ApiError in ES mode).
   expr allowed) **or** `every_n_steps` (int ≥ 1, interval reset to 0); neither
   → panel default (`20·dt`). Same notify side effect.
 - Job: `monitors.snapshots[] = {name, field, normal, position, every_N_steps}`;
-  electrostatic jobs copy them into `electrostatic.slices`.
+  electrostatic jobs copy them into `electrostatic.slices`, magnetostatic
+  jobs into `magnetostatic.slices` (a field the mode cannot produce is drawn
+  as B, with a console warning).
 
 #### Energy / Dissipation monitors
 
@@ -1259,6 +1335,20 @@ Wavesim command):
   * `width` and `height` must be 64…4096 px.
   * `background` takes `White|Black|Transparent|Current`.
   * Returns `{path, view, width, height}`.
+* `capture_window(doc=None, *, obj, path, options=None, width=None, height=None)`
+  saves what a double-click opens, which `screenshot` cannot reach.
+  * **Needs the GUI.**
+  * A setup object: its task panel is opened (`setEdit`), the Tasks view
+    grabbed, and the panel closed **without OK** (nothing is written back).
+  * A result leaf: its window is opened (`results.open_result`), resized to
+    `width` × `height` if given, set up, grabbed and closed.
+  * `options`: `{"combo": [item, ...]}` picks the drop-down item with that
+    text, `{"check": {label: bool}}` sets a checkbox by its label, and
+    `"xlim"`/`"ylim"` zoom a result plot (plot units). Applied as a user
+    would click them, so the window's own redraws run.
+  * Only the panel or window is grabbed, never a title bar, so no file path
+    appears in the image.
+  * Returns `{path, kind: panel|result, width, height}`.
 * `set_visibility(doc=None, objects=None, visible=True)` replaces the Space
   bar / eye toggle. `objects` is one reference, a list, or `"domain"`. Returns
   `{objects, visible}`.
@@ -1466,14 +1556,17 @@ and `WAVESIM_BRIDGE_TOKEN` override absent stored values.
 ## 5. Alphabetical list of every registered API function
 
 The list below was generated from `wavesim_agent_mcp/api_catalog.json` in the
-[Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) repository (API version 1, workbench 0.2.0.dev0), which is
-a dump of the bridge's `list_functions`. It contains 79 functions. The first
+[Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) repository (API version 1, taken at workbench 0.2.0), which is
+a dump of the bridge's `list_functions`, plus the two magnetostatic functions
+added since (`add_current_loop`, `add_current_port`) and `capture_window`: 82 functions. The first
 argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-module-docstring).
 
 | Function | Category | Parameters (defaults) | Purpose |
 |---|---|---|---|
 | `active_document` | document | — | The active document (or ``None``). |
+| `add_current_loop` | magnetostatics | `sim=null, curve=null, path=null, circle=null, current=1.0, reverse=false, label=null` | Drive a DC current around a closed curve (magnetostatic mode). |
 | `add_current_monitor` | monitor | `sim=null, label=null, path=null, circle=null` | Add a current monitor I(t) = loop integral of H.dl and return it. |
+| `add_current_port` | magnetostatics | `sim=null, terminal_a=null, terminal_b=null, current=null, voltage=null, label=null` | Drive a DC current across a gap in a conductor (magnetostatic mode). |
 | `add_dissipation_monitor` | monitor | `sim=null, label=null, interior=true, full=false` | Add the ohmic-dissipation monitor and return it (*Add Dissipation Monitor*). |
 | `add_energy_monitor` | monitor | `sim=null, label=null, interior=true, full=false` | Add the total-energy monitor and return it (*Add Energy Monitor*). |
 | `add_field_line_monitor` | monitor | `sim=null, label=null, path=null, circle=null, field="E", start_vertex=0, end_vertex=-1, reversed=false` | Add a field-along-curve monitor and return it (*Add Field Along Curve*). |
@@ -1481,7 +1574,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null` | Add a lumped R/L/C port (optionally a voltage/current source) across a gap. |
 | `add_modal_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, conductor_index=0, fields="EH", netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a modal (TEM) waveguide port on a domain face and return it. |
 | `add_probe` | monitor | `sim=null, label=null, position=null, component="Ez"` | Add a point field probe and return it (*Wavesim -> Add Probe*). |
-| `add_snapshot` | monitor | `sim=null, label=null, field="E", normal="z", offset=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
+| `add_snapshot` | monitor | `sim=null, label=null, field=null, normal="z", offset=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
 | `add_source` | excitation | `sim=null, label=null, component="Ez", position=null, excitation=null` | Add a soft point source and return it. |
 | `add_spice_line_port` | excitation | `sim=null, label=null, curve=null, points=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a straight lumped port coupled to an ngspice netlist (co-simulation). |
 | `add_spice_tem_port` | excitation | `sim=null, label=null, face="z0", fields="EH", conductor_index=0, bounds=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a legacy SPICE TEM port (a TEM plane driven by an ngspice netlist). |
@@ -1497,7 +1590,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `create_cone` | geometry | `doc=null, label="__required__", radius1="__required__", radius2="__required__", height="__required__", position=null, axis="z", angle=360` | Create a parametric cone / frustum (``Part::Cone``) and return it. |
 | `create_cylinder` | geometry | `doc=null, label="__required__", radius=null, diameter=null, height="__required__", position=null, axis="z", angle=360` | Create a parametric cylinder (``Part::Cylinder``) and return it. |
 | `create_extruded_polygon` | geometry | `doc=null, label="__required__", points="__required__", height="__required__", plane="xy", offset=0` | Extrude a closed polygon along its plane normal and return the solid. |
-| `create_material` | material | `sim=null, label=null, eps=1.0, mu=1.0, sigma=0.0, pec=false, color=null, bodies=null` | Create a Material and return it. |
+| `create_material` | material | `sim=null, label=null, eps=1.0, mu=1.0, sigma=0.0, pec=false, color=null, bodies=null, carries_current=null` | Create a Material and return it. |
 | `create_sphere` | geometry | `doc=null, label="__required__", radius="__required__", position=null` | Create a parametric sphere (``Part::Sphere``) centred at *position*. |
 | `create_torus` | geometry | `doc=null, label="__required__", radius1="__required__", radius2="__required__", position=null, axis="z"` | Create a parametric torus (``Part::Torus``) and return it. |
 | `create_wedge` | geometry | `doc=null, label="__required__", xmin=0, ymin=0, zmin=0, x2min=2, z2min=2, xmax=10, ymax=10, zmax=10, x2max=8, z2max=8, position=null, rotation=null` | Create a parametric wedge (``Part::Wedge``) and return it. |
@@ -1533,17 +1626,18 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `rename_object` | geometry | `doc=null, obj="__required__", new_label="__required__"` | Give a geometry object a new unique label and return it. |
 | `runner_path` | run | — | Absolute path of the workbench's ``runner.py`` (and ``exporter.py`` directory), so an external launcher uses the matching solver bridge. |
 | `save_document` | document | `doc=null, path=null` | Save the document (to *path* when given, as ``.FCStd``). |
+| `capture_window` | preview | `doc=null, obj=null, path=null, options=null, width=null, height=null` | Save a PNG of an object's task panel, or of a result's window. |
 | `screenshot` | preview | `doc=null, view="iso", path=null, width=1280, height=960, fit=true, background="White"` | Save a PNG of the 3D view from a standard direction. |
 | `set_active_document` | document | `doc=null` | Make an open document the active one. |
-| `set_domain` | simulation | `sim=null, spacing=null, boundaries=null, pml_cells=null, background=null, es_boundaries=null` | Set the Domain box padding, boundary conditions and background medium. |
+| `set_domain` | simulation | `sim=null, spacing=null, boundaries=null, pml_cells=null, background=null, es_boundaries=null, ms_boundaries=null` | Set the Domain box padding, boundary conditions and background medium. |
 | `set_excitation` | excitation | `sim=null, obj=null, excitation=null, index=0` | Change the temporal waveform of a source, beam or port. |
-| `set_material` | material | `sim=null, material=null, label=null, eps=null, mu=null, sigma=null, pec=null, color=null` | Edit an existing material (the New/Edit Material panel's fields). |
+| `set_material` | material | `sim=null, material=null, label=null, eps=null, mu=null, sigma=null, pec=null, color=null, carries_current=null` | Edit an existing material (the New/Edit Material panel's fields). |
 | `set_mesh` | simulation | `sim=null, cell_size=null, cells_per_wavelength=null, cells_per_feature=null, nonuniform=null, max_grading=null, min_cell_size=null, curvature_refinement=null` | Set the grid: cell size, resolution rules and non-uniform grading. |
 | `set_monitor_path` | monitor | `sim=null, monitor=null, path=null, circle=null` | Give a voltage/current/field-along-curve monitor a new path. |
 | `set_object_props` | setup | `sim=null, obj=null, props=null` | Set properties of a setup object (source, port, monitor, material, Domain, Simulation) by name, with validation. |
 | `set_potential` | electrostatics | `sim=null, body=null, mode="potential", volts=null, charge=null, unset_default=null` | Set an electrostatic conductor condition on a PEC body. |
 | `set_run_settings` | simulation | `sim=null, max_time=null, max_frequency=null, time_unit=null, frequency_unit=null, subpixel=null, conformal_pec=null, conformal_area_threshold=null` | Set the Simulation panel's run settings. ``None`` leaves a value as is. |
-| `set_solver_mode` | simulation | `sim=null, mode="fdtd", extract_capacitance=null, unset_conductors=null` | Switch between full-wave FDTD and electrostatics. |
+| `set_solver_mode` | simulation | `sim=null, mode="fdtd", extract_capacitance=null, unset_conductors=null, extract_inductance=null` | Switch between full-wave FDTD, electrostatics and magnetostatics. |
 | `set_visibility` | preview | `doc=null, objects=null, visible=true` | Show or hide objects in the 3D view (no effect on the simulation). |
 | `sync_params_to_spreadsheet` | params | `doc=null, params=null, remove_missing=true` | Write resolved parameters into the ``Params`` sheet and recompute. |
 | `transform` | geometry | `doc=null, obj="__required__", translate=null, rotate_axis="z", angle=0, center=null` | Move and/or rotate an object relative to its current placement. |

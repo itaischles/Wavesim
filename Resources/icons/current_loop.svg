@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="loop" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffc35c"/><stop offset="1" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+  <!-- the loop the current flows around: amber, a source's colour -->
+  <ellipse cx="12" cy="13" rx="9" ry="6.6" fill="none" stroke="url(#loop)"
+           stroke-width="2.6"/>
+  <!-- the direction of positive current -->
+  <path d="M9.2 3.6 L14.2 6.4 L9.4 9.2" fill="none" stroke="#a35400"
+        stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- the field it makes, through the middle -->
+  <path d="M12 19.6 V8.6 M9.8 10.8 L12 8.4 L14.2 10.8" fill="none"
+        stroke="#2f9a86" stroke-width="1.6" stroke-linecap="round"
+        stroke-linejoin="round"/>
+</svg>

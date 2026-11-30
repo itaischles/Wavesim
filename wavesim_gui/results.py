@@ -54,7 +54,7 @@ from wavesim_gui.commands import active_simulation
 _WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
 _RESOURCES_DIR = os.path.join(_WB_DIR, "Resources")
 # The 24x24 SVG icon set (grouped by colour: blue setup, amber sources,
-# teal monitors). The retired PNGs are still in Resources/ alongside it.
+# teal monitors).
 _ICONS_DIR = os.path.join(_RESOURCES_DIR, "icons")
 
 
@@ -103,6 +103,10 @@ _KIND_ZMATRIX = "zmatrix"
 # answer -- the charges are the matrix's raw material and the energy is the same
 # quadratic form.
 _KIND_CAPACITANCE = "capacitance"
+# The magnetostatic run's scalar results: each source's current, resistance and
+# flux linkage, the field energy, the inductance matrix and the Current Monitor
+# readings. One leaf, for the reason the capacitance one is one.
+_KIND_INDUCTANCE = "inductance"
 # phi / E / D sampled along a curve by an electrostatic run, plotted against the
 # distance along it.
 _KIND_FIELD_LINE = "field_line"
@@ -129,6 +133,7 @@ _KIND_ICONS = {
     # Not the energy icon: the electrostatic leaf's headline is the matrix, and
     # two different answers sharing a picture is how a tree stops being read.
     _KIND_CAPACITANCE: _icon("capacitance.svg"),
+    _KIND_INDUCTANCE: _icon("inductance.svg"),
     _KIND_FIELD_LINE: _icon("field_line.svg"),
 }
 
@@ -1028,6 +1033,17 @@ def build_results(doc, sim, workdir, summary):
                              _KIND_CAPACITANCE, "capacitance")
             _store_electrostatic_meta(leaf, es_meta)
 
+        # Magnetostatics: likewise one leaf, whenever the run was one. Its
+        # Current Monitors are read here too: a static run has no time series,
+        # so a probe's answer is one number, the loop integral of H.
+        ms_meta = summary.get("magnetostatic")
+        if ms_meta:
+            leaf = _new_leaf("Inductance matrix"
+                             if ms_meta.get("inductance")
+                             else "Magnetostatic solution",
+                             _KIND_INDUCTANCE, "inductance")
+            _store_magnetostatic_meta(leaf, ms_meta)
+
         # The solver frame's zero on each axis, in world mm: every mode's
         # coordinates are shifted by it on the way in, so the plot's axes are
         # the model's own and the cross-section on screen sits where the 3-D
@@ -1660,6 +1676,74 @@ def _store_electrostatic_meta(leaf, meta):
          [", ".join(group) for group in (cap.get("fused") or [])])
 
 
+def _store_magnetostatic_meta(leaf, meta):
+    """Stash a magnetostatic run's scalar results on its leaf.
+
+    As :func:`_store_electrostatic_meta`: everything the window shows is on
+    the object, so it opens after a reload with the run folder gone. A value
+    that does not exist -- a filament's resistance, a current-driven port's
+    voltage -- is stored as NaN, which the window shows as a dash; storing 0
+    would report the one number it is not.
+    """
+    nan = float("nan")
+
+    def _add(prop, kind, value, group="Magnetostatic"):
+        if not hasattr(leaf, prop):
+            leaf.addProperty(kind, prop, group, "")
+            leaf.setEditorMode(prop, 1)
+        setattr(leaf, prop, value)
+
+    def _num(value):
+        return nan if value is None else float(value)
+
+    sources = meta.get("sources") or {}
+    names = list(sources)
+    _add("Sources", "App::PropertyStringList", names)
+    _add("SourceKinds", "App::PropertyStringList",
+         [str(sources[n].get("kind", "")) for n in names])
+    _add("Drives", "App::PropertyStringList",
+         [str(sources[n].get("drive", "current")) for n in names])
+    _add("Currents", "App::PropertyFloatList",
+         [_num(sources[n].get("current")) for n in names])
+    _add("Voltages", "App::PropertyFloatList",
+         [_num(sources[n].get("voltage")) for n in names])
+    _add("Resistances", "App::PropertyFloatList",
+         [_num(sources[n].get("resistance")) for n in names])
+    _add("FluxLinkages", "App::PropertyFloatList",
+         [_num(sources[n].get("flux_linkage")) for n in names])
+    # "dc" (a sigma path: internal + external L) or "hf" (PEC expels flux:
+    # external only), per port; empty for a filament.
+    _add("InductanceKinds", "App::PropertyStringList",
+         [str(sources[n].get("inductance_kind", "")) for n in names])
+    _add("FieldEnergy", "App::PropertyFloat", float(meta.get("energy", 0.0)))
+    _add("FieldEnergyAJ", "App::PropertyFloat",
+         float(meta.get("energy_AJ", 0.0)))
+    _add("SolveMethod", "App::PropertyString", str(meta.get("method", "")))
+    _add("Iterations", "App::PropertyInteger", int(meta.get("iterations", 0)))
+    _add("Unknowns", "App::PropertyInteger", int(meta.get("unknowns", 0)))
+    _add("Solves", "App::PropertyInteger", int(meta.get("solves", 1) or 1))
+    boundary = meta.get("boundary")
+    if isinstance(boundary, dict):
+        boundary = ", ".join("{} {}".format(k, v.replace("_", " "))
+                             for k, v in sorted(boundary.items()))
+    _add("Boundary", "App::PropertyString", str(boundary or ""))
+
+    ind = meta.get("inductance") or {}
+    ind_names = list(ind.get("names") or [])
+    _add("IndNames", "App::PropertyStringList", ind_names)
+    _add("IndMatrix", "App::PropertyFloatList",
+         [float(v) for row in (ind.get("matrix") or []) for v in row])
+    _add("Filaments", "App::PropertyStringList",
+         list(ind.get("filaments") or []))
+    _add("InductanceSkipped", "App::PropertyString",
+         str(meta.get("inductance_skipped") or ""))
+
+    probes = meta.get("currents") or {}
+    _add("Probes", "App::PropertyStringList", list(probes))
+    _add("ProbeCurrents", "App::PropertyFloatList",
+         [float(probes[n]) for n in probes])
+
+
 # --------------------------------------------------------------------------- #
 # GUI: view providers + matplotlib plot windows
 # --------------------------------------------------------------------------- #
@@ -1987,6 +2071,8 @@ if _GUI_AVAILABLE:
                 _plot_mode(obj)
             elif kind == _KIND_CAPACITANCE:
                 _show_electrostatic(obj)
+            elif kind == _KIND_INDUCTANCE:
+                _show_magnetostatic(obj)
             elif kind == _KIND_FIELD_LINE:
                 _plot_field_line(obj)
             else:
@@ -4567,6 +4653,235 @@ if _GUI_AVAILABLE:
         layout.addWidget(buttons)
 
         dialog.resize(640, 520)
+        dialog.show()
+        _register_window(dialog)
+
+    # ------------------------------------------------------------------ #
+    # Magnetostatic scalar results
+    # ------------------------------------------------------------------ #
+
+    _IND_UNITS = ((1.0, "H"), (1e-3, "mH"), (1e-6, "uH"), (1e-9, "nH"),
+                  (1e-12, "pH"), (1e-15, "fH"))
+    _OHM_UNITS = ((1e6, "Mohm"), (1e3, "kohm"), (1.0, "ohm"),
+                  (1e-3, "mohm"), (1e-6, "uohm"), (1e-9, "nohm"))
+
+    def _fmt_scaled(value, units):
+        """*value* as a number and the largest unit it reaches, or a dash."""
+        if value is None or value != value:
+            return "-"
+        mag = abs(float(value))
+        if mag == 0.0:
+            return "0"
+        for scale, name in units:
+            if mag >= scale:
+                return "{:.4g} {}".format(value / scale, name)
+        scale, name = units[-1]
+        return "{:.4g} {}".format(value / scale, name)
+
+    def _fmt_ind(value):
+        return _fmt_scaled(value, _IND_UNITS)
+
+    def _fmt_plain(value, fmt="{:.6g}"):
+        if value is None or value != value:
+            return "-"
+        return fmt.format(value)
+
+    def _grey_cells(table, cells, tip):
+        """Grey out *cells* ((row, col) pairs) and give them a tooltip."""
+        try:
+            from PySide import QtGui
+        except ImportError:
+            QtGui = None
+        for row, col in cells:
+            item = table.item(row, col)
+            if item is None:
+                continue
+            if QtGui is not None:
+                item.setForeground(QtGui.QBrush(QtGui.QColor(150, 150, 150)))
+            item.setToolTip(tip)
+
+    def _show_magnetostatic(obj):
+        """Window for the magnetostatic run's scalar results.
+
+        Sources first (what drove the run and what each saw), then the
+        inductance matrix and the coupling coefficients, then the Current
+        Probes. A filament's self-inductance depends on the mesh (it is a
+        wire a fraction of a cell thick), so its diagonal entry -- and every
+        coupling coefficient that divides by it -- is greyed out and says
+        so, rather than left to be read as a result.
+        """
+        import math
+
+        _QtCore, QtWidgets = _qt()
+
+        names = list(getattr(obj, "Sources", []) or [])
+
+        def col(prop):
+            values = list(getattr(obj, prop, []) or [])
+            return values + [float("nan")] * (len(names) - len(values))
+
+        kinds = list(getattr(obj, "SourceKinds", []) or [])
+        drives = list(getattr(obj, "Drives", []) or [])
+        ind_kinds = list(getattr(obj, "InductanceKinds", []) or [])
+        currents, voltages = col("Currents"), col("Voltages")
+        resistances, fluxes = col("Resistances"), col("FluxLinkages")
+
+        dialog = QtWidgets.QDialog(Gui.getMainWindow())
+        dialog.setWindowTitle("Wavesim Results - {}".format(obj.Label))
+        dialog.setAttribute(_QtCore.Qt.WA_DeleteOnClose, False)
+        layout = QtWidgets.QVBoxLayout(dialog)
+
+        solves = int(getattr(obj, "Solves", 1) or 1)
+        header = QtWidgets.QLabel(
+            "Field energy: {:.6g} J (1/2 int B.H; 1/2 int A.J = {:.6g} J)<br>"
+            "Solver: {} ({:,} unknowns, {:,} iterations over {} solve{})"
+            "<br>Box faces: {}".format(
+                float(getattr(obj, "FieldEnergy", 0.0)),
+                float(getattr(obj, "FieldEnergyAJ", 0.0)),
+                str(getattr(obj, "SolveMethod", "?")),
+                int(getattr(obj, "Unknowns", 0)),
+                int(getattr(obj, "Iterations", 0)), solves,
+                "" if solves == 1 else "s",
+                str(getattr(obj, "Boundary", "")) or "-"))
+        header.setWordWrap(True)
+        layout.addWidget(header)
+
+        # -- sources -------------------------------------------------- #
+        layout.addWidget(QtWidgets.QLabel("<b>Sources</b>"))
+        heads = ["Source", "Kind", "Current", "Voltage", "Resistance",
+                 "Flux linkage (Wb)"]
+        table = QtWidgets.QTableWidget(len(names), len(heads))
+        table.setHorizontalHeaderLabels(heads)
+        table.verticalHeader().setVisible(False)
+        for row, name in enumerate(names):
+            kind = kinds[row] if row < len(kinds) else ""
+            if kind == "loop":
+                kind_text = "Set Current (filament)"
+            else:
+                drive = drives[row] if row < len(drives) else "current"
+                ik = ind_kinds[row] if row < len(ind_kinds) else ""
+                kind_text = "Current Port, {} drive, {}".format(
+                    drive, "DC (sigma path)" if ik == "dc"
+                    else "HF (PEC only)")
+            cells = (name, kind_text,
+                     _fmt_plain(currents[row], "{:.6g} A"),
+                     _fmt_plain(voltages[row], "{:.6g} V"),
+                     _fmt_scaled(resistances[row], _OHM_UNITS),
+                     _fmt_plain(fluxes[row]))
+            for c, text in enumerate(cells):
+                item = QtWidgets.QTableWidgetItem(text)
+                item.setFlags(_QtCore.Qt.ItemIsEnabled
+                              | _QtCore.Qt.ItemIsSelectable)
+                if c > 1:
+                    item.setTextAlignment(
+                        _QtCore.Qt.AlignRight | _QtCore.Qt.AlignVCenter)
+                table.setItem(row, c, item)
+        table.resizeColumnsToContents()
+        table.setMaximumHeight(200)
+        layout.addWidget(table)
+        if any(k == "port" for k in kinds):
+            note = QtWidgets.QLabel(
+                "A port's inductance is <b>DC</b> when its current returns "
+                "through a conductive body (the current fills it, adding the "
+                "body's internal inductance) and <b>HF</b> when it returns "
+                "through PEC only (PEC expels the field: the high-frequency, "
+                "external inductance). They are two different numbers, not "
+                "two estimates of one. A resistance shows only for a DC "
+                "path.")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+
+        # -- inductance matrix ---------------------------------------- #
+        ind_names = list(getattr(obj, "IndNames", []) or [])
+        flat = [float(v) for v in (getattr(obj, "IndMatrix", []) or [])]
+        filaments = set(getattr(obj, "Filaments", []) or [])
+        n = len(ind_names)
+        if n and len(flat) == n * n:
+            L = [flat[i * n:(i + 1) * n] for i in range(n)]
+            fil = [i for i, nm in enumerate(ind_names) if nm in filaments]
+            tip = ("Mesh-dependent: a Set Current filament has no "
+                   "thickness, so its own inductance grows as the mesh is "
+                   "refined. Only its mutual inductance with other sources "
+                   "is a result.")
+            layout.addWidget(QtWidgets.QLabel(
+                "<b>Inductance matrix</b> -- L<sub>ii</sub> is a source's "
+                "self-inductance, L<sub>ij</sub> the mutual inductance "
+                "(the flux source i links per ampere in source j)."))
+            l_table = QtWidgets.QTableWidget()
+            _fill_matrix(l_table, ind_names, L, _fmt_ind)
+            _grey_cells(l_table, [(i, i) for i in fil], tip)
+            layout.addWidget(l_table)
+
+            if n > 1:
+                k = [[(L[i][j] / math.sqrt(L[i][i] * L[j][j])
+                       if L[i][i] > 0.0 and L[j][j] > 0.0 else float("nan"))
+                      for j in range(n)] for i in range(n)]
+                layout.addWidget(QtWidgets.QLabel(
+                    "<b>Coupling coefficient</b> k = M / sqrt(L<sub>i</sub>"
+                    "L<sub>j</sub>), between -1 and 1."))
+                k_table = QtWidgets.QTableWidget()
+                _fill_matrix(k_table, ind_names, k,
+                             lambda v: _fmt_plain(v, "{:.4f}"))
+                _grey_cells(k_table,
+                            [(i, j) for i in range(n) for j in range(n)
+                             if i in fil or j in fil],
+                            "Uses a filament's mesh-dependent "
+                            "self-inductance, so it is not a result.")
+                layout.addWidget(k_table)
+            if fil:
+                note = QtWidgets.QLabel(
+                    "Grey entries involve a Set Current filament's own "
+                    "inductance, which depends on the mesh. Its mutual "
+                    "inductances are results.")
+                note.setWordWrap(True)
+                layout.addWidget(note)
+        else:
+            skipped = str(getattr(obj, "InductanceSkipped", "") or "")
+            layout.addWidget(QtWidgets.QLabel(
+                "No inductance matrix -- {}.".format(skipped) if skipped else
+                "No inductance matrix: Extract inductance was off for this "
+                "run."))
+
+        # -- current monitors ------------------------------------------ #
+        probes = list(getattr(obj, "Probes", []) or [])
+        readings = list(getattr(obj, "ProbeCurrents", []) or [])
+        if probes:
+            layout.addWidget(QtWidgets.QLabel(
+                "<b>Current Monitors</b> -- the loop integral of H around "
+                "each monitor's curve. By Ampere's law it is the current the curve "
+                "encloses, so it checks the run against the sources above."))
+            p_table = QtWidgets.QTableWidget(len(probes), 2)
+            p_table.setHorizontalHeaderLabels(["Monitor", "Loop integral of "
+                                               "H (A)"])
+            p_table.verticalHeader().setVisible(False)
+            for row, name in enumerate(probes):
+                value = readings[row] if row < len(readings) else float("nan")
+                for c, text in enumerate((name, _fmt_plain(value))):
+                    item = QtWidgets.QTableWidgetItem(text)
+                    item.setFlags(_QtCore.Qt.ItemIsEnabled
+                                  | _QtCore.Qt.ItemIsSelectable)
+                    if c:
+                        item.setTextAlignment(
+                            _QtCore.Qt.AlignRight | _QtCore.Qt.AlignVCenter)
+                    p_table.setItem(row, c, item)
+            p_table.resizeColumnsToContents()
+            p_table.setMaximumHeight(160)
+            layout.addWidget(p_table)
+            note = QtWidgets.QLabel(
+                "A curve that follows the grid's cell centres gives the "
+                "enclosed current exactly. A circle or any other off-grid "
+                "curve is off by a few percent of the strongest currents "
+                "near it -- linked or not -- and better the more cells it "
+                "spans, so a small current measured beside a large one "
+                "can read noticeably wrong.")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Close)
+        buttons.rejected.connect(dialog.close)
+        layout.addWidget(buttons)
+
+        dialog.resize(720, 640)
         dialog.show()
         _register_window(dialog)
 
