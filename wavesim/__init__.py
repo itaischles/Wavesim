@@ -81,7 +81,7 @@ from wavesim.update import update_H, update_E
 from wavesim.simulation import Simulation
 from wavesim.mode_solver import TEMMode, solve_tem_modes
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 # --- lazy (matplotlib-backed) viz helpers ------------------------------------ #
 # Mapped to their module so ``ws.<name>`` resolves on first access without

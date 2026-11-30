@@ -50,6 +50,14 @@ The import package is named `wavesim`.
   a `SpicePort(mode=…)` co-sim) drives the frozen mode profile, reading back the
   modal voltage by ε-weighted overlap projection and launching one-way by also
   driving the paired H sheet from the same port current.
+- **3D magnetostatic solver** — `Magnetostatics(grid)` solves for the static
+  magnetic field on the same grid and geometry as the FDTD, including conformal
+  cut cells. Sources are closed filament loops (`add_loop`) and current ports
+  (`add_port`). PEC expels flux; finite-σ conductors carry port current by a DC
+  flow solve, which adds internal inductance and gives the DC resistance.
+  `inductance_matrix` extracts self and mutual inductances between named
+  sources. The box faces are flux walls or symmetry planes; there is no open
+  boundary.
 - **Diagnostics** — point field, `|E|`/`|H|` magnitude, 2D snapshots (XY/XZ/YZ
   slice planes), 2D **Poynting** power-flow slices (`S = E × H` as a vector, same
   slice geometry), line-integral voltage (∫E·dl) and current (∮H·dl) monitors,
@@ -242,6 +250,7 @@ Wavesim/
 │   ├── sources.py       # waveforms + Source / Point / Line / Plane / Volume / Array / SpicePort
 │   ├── spice.py         # ngspice co-simulation coupler (SpicePort backend, PySpice)
 │   ├── mode_solver.py   # 2D TEM mode solver + TEMMode.to_source port launch
+│   ├── magnetostatics.py # 3D magnetostatic solver + inductance matrix
 │   ├── monitors.py      # field / magnitude / snapshot / energy / voltage / current
 │   ├── simulation.py    # Simulation class — runs the canonical loop (backend='numpy'|'numba')
 │   ├── viz.py           # all plotting and animation (2D + full-3D helpers)
