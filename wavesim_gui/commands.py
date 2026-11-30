@@ -837,7 +837,7 @@ if _GUI_AVAILABLE:
                     "carries DC current through its body, so the field enters "
                     "it. Full-wave sources, ports and time-series monitors are "
                     "ignored; a snapshot monitor draws A, B, H or J on its "
-                    "plane, and a Current Probe reads the loop integral of H. "
+                    "plane, and a Current Monitor reads the loop integral of H. "
                     "There is no max frequency: the Domain sizes its cell from "
                     "the geometry, as in electrostatics. Boundary conditions "
                     "are per-face on the Domain: Flux wall (B normal = 0, a "

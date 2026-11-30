@@ -59,8 +59,9 @@ again to switch it off.
 **What the agent can and cannot do.** The bridge accepts connections from this
 computer only, and every request must carry the token. It can call only the
 scripting API functions and a few document operations (new, open, save,
-recompute). It cannot run arbitrary Python code or read and write files of its
-own choosing.
+recompute). It cannot run arbitrary Python code. Some of those functions do read or write
+files at a path the request gives, with your own file permissions: opening and
+saving documents, importing STEP, exporting a job, and saving images.
 
 **While the agent works.** Calls run one at a time in FreeCAD's main window.
 While a job is being voxelized for a run, FreeCAD keeps responding, and the
