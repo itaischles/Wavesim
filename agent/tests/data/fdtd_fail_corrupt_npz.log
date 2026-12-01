@@ -1,0 +1,22 @@
+STATUS Loading solver (first run may compile, please wait)...
+BadZipFile: File is not a zip file
+Traceback (most recent call last):
+  File "<path>\runner.py", line 2399, in main
+    summary = run_job(workdir)
+  File "<path>\runner.py", line 1775, in run_job
+    data = np.load(materials_path)
+  File "<path>\AppData\Roaming\Python\Python314\site-packages\numpy\lib\_npyio_impl.py", line 471, in load
+    ret = NpzFile(fid, own_fid=own_fid, allow_pickle=allow_pickle,
+                  pickle_kwargs=pickle_kwargs,
+                  max_header_size=max_header_size)
+  File "<path>\AppData\Roaming\Python\Python314\site-packages\numpy\lib\_npyio_impl.py", line 197, in __init__
+    _zip = zipfile_factory(fid)
+  File "<path>\AppData\Roaming\Python\Python314\site-packages\numpy\lib\_npyio_impl.py", line 112, in zipfile_factory
+    return zipfile.ZipFile(file, *args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "<path>\Lib\zipfile\__init__.py", line 1472, in __init__
+    self._RealGetContents()
+    ~~~~~~~~~~~~~~~~~~~~~^^
+  File "<path>\Lib\zipfile\__init__.py", line 1539, in _RealGetContents
+    raise BadZipFile("File is not a zip file")
+zipfile.BadZipFile: File is not a zip file

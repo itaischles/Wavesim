@@ -1,0 +1,1940 @@
+{
+ "api_version": 1,
+ "workbench_version": "0.2.0.dev0",
+ "functions": [
+  {
+   "name": "active_document",
+   "category": "document",
+   "params": [],
+   "doc": "The active document (or ``None``)."
+  },
+  {
+   "name": "add_current_monitor",
+   "category": "monitor",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": null
+    },
+    {
+     "name": "circle",
+     "default": null
+    }
+   ],
+   "doc": "Add a current monitor I(t) = loop integral of H.dl and return it.\n\nGUI: *Add Current Monitor*, then drag a closed sketch onto it. Here the\nloop is given directly and attached the same way. I is positive by the\nright-hand rule along the loop direction -- e.g. a loop around a wire.\n\n:param label: unique label; default ``\"Current Monitor (<path label>)\"``.\n:param path: ``[[x, y, z], ...]`` (>= 3 distinct points, closed\n    automatically; mm by default) -- creates a closed ``Part::Polygon`` --\n    or the name/label of an existing curve object.\n:param circle: instead of *path*: ``{\"center\": [x, y, z], \"radius\": r,\n    \"normal\": \"z\"}`` (lengths mm by default; center/radius accept param\n    expressions; normal ``'x'|'y'|'z'`` or ``[x, y, z]``). Creates a\n    ``Part::Circle`` running counter-clockwise about *normal*, so a current\n    flowing along +normal reads positive.\n:returns: the CurrentMonitor object (its ``Sketch`` links the loop).\n\nExample: ``add_current_monitor(sim, circle={\"center\": [0, 0, 5],\n\"radius\": 2, \"normal\": \"z\"})``"
+  },
+  {
+   "name": "add_dissipation_monitor",
+   "category": "monitor",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "interior",
+     "default": true
+    },
+    {
+     "name": "full",
+     "default": false
+    }
+   ],
+   "doc": "Add the ohmic-dissipation monitor and return it (*Add Dissipation Monitor*).\n\nRecords P(t) = sum(sigma |E|^2 dV), the power absorbed by lossy material\n(zero when no material has a conductivity). One per simulation: raises if\none exists. Keep to the interior: the PML dissipates by design.\n\n:param label: unique label; default ``\"Dissipation (excl. PML)\"``.\n:param interior: sum the physical domain only (default True).\n:param full: sum the whole grid including the PML (default False). At\n    least one of the two must be True.\n:returns: the DissipationMonitor object.\n\nExample: ``add_dissipation_monitor(sim)``"
+  },
+  {
+   "name": "add_energy_monitor",
+   "category": "monitor",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "interior",
+     "default": true
+    },
+    {
+     "name": "full",
+     "default": false
+    }
+   ],
+   "doc": "Add the total-energy monitor and return it (*Add Energy Monitor*).\n\nRecords the total electromagnetic energy every time step -- the stability\n/ decay diagnostic of a full-wave run. One per simulation: raises if one\nexists. It has no location; only the summed volume is chosen.\n\n:param label: unique label; default the GUI's ``\"Energy (excl. PML)\"``\n    (follows the volume choice).\n:param interior: sum the physical domain only, PML excluded (default True).\n:param full: sum the whole grid including the PML (default False). Both\n    may be True (two series); at least one must be.\n:returns: the EnergyMonitor object.\n\nExample: ``add_energy_monitor(sim, interior=True, full=True)``"
+  },
+  {
+   "name": "add_field_line_monitor",
+   "category": "monitor",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": null
+    },
+    {
+     "name": "circle",
+     "default": null
+    },
+    {
+     "name": "field",
+     "default": "E"
+    },
+    {
+     "name": "start_vertex",
+     "default": 0
+    },
+    {
+     "name": "end_vertex",
+     "default": -1
+    },
+    {
+     "name": "reversed",
+     "default": false
+    }
+   ],
+   "doc": "Add a field-along-curve monitor and return it (*Add Field Along Curve*).\n\nElectrostatic runs only (raises in full-wave mode, where the GUI command\nis greyed out). After the run, the chosen quantity is plotted against the\ndistance travelled along the curve, from *start_vertex* to *end_vertex*.\n\n:param label: unique label; default ``\"Field Along Curve (E, <path>)\"``.\n:param path: ``[[x, y, z], ...]`` (>= 2 points; mm by default) -- creates\n    a ``Part::Line`` / ``Part::Polygon`` (closed if the first and last\n    points coincide) -- or the name/label of an existing curve object.\n:param circle: instead of *path*: ``{\"center\", \"radius\", \"normal\"}`` as in\n    :func:`add_current_monitor` (a closed curve with one vertex).\n:param field: ``'phi'`` (potential), ``'E'`` (default) or ``'D'``.\n:param start_vertex: index (0-based, in the curve's own order) of the\n    vertex at distance 0. A polyline's vertices are its points.\n:param end_vertex: index of the end vertex; ``-1`` (default) = the end of\n    the curve (a full lap on a closed curve). Below *start_vertex* on an\n    open curve the path runs backwards.\n:param reversed: closed curves only: go round against the curve direction.\n:returns: the FieldLineMonitor object.\n\nExample: ``add_field_line_monitor(sim, path=[[0, 0, 0], [10, 0, 0]],\nfield=\"phi\")``"
+  },
+  {
+   "name": "add_gaussian_beam",
+   "category": "excitation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "face",
+     "default": "z0"
+    },
+    {
+     "name": "angle",
+     "default": 0.0
+    },
+    {
+     "name": "waist",
+     "default": 0.0
+    },
+    {
+     "name": "directional",
+     "default": true
+    },
+    {
+     "name": "excitation",
+     "default": null
+    }
+   ],
+   "doc": "Add a Gaussian-beam boundary source on a domain face and return it.\n\nUse for a (near) plane-wave or beam illumination launched from one side of\nthe domain into it. The launch face's boundary is forced to PML (as the\npanel's OK does). The launch is not amplitude-calibrated.\n\n:param label: unique label (default: auto, e.g.\n    ``\"Gaussian Beam (z0, 0°, w0 auto, Gaussian Pulse @ 30 GHz)\"``).\n:param face: launch face ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``\n    (``x0`` = the low-x face, launching towards +x).\n:param angle: E polarization angle in deg (-360..360), measured from the\n    face's first transverse axis towards its second: x0 (y->z), x1 (z->y),\n    y0 (z->x), y1 (x->z), z0 (x->y), z1 (y->x).\n:param waist: w0, the 1/e E-amplitude radius at the launch plane, in mm\n    (>= 0). 0 = auto (half the face's smaller interior half-width).\n:param directional: True = one-way launch (E + H sheets); False = bare E\n    sheet radiating both ways.\n:param excitation: waveform dict (see module doc); a ramped\n    ``{\"type\": \"sinusoid\", \"frequency\": ...}`` is a good CW choice.\n:returns: the Gaussian-beam object.\n\nExample::\n\n    add_gaussian_beam(face=\"x0\", angle=90, waist=\"20 mm\",\n                      excitation={\"type\": \"sinusoid\", \"frequency\": \"10 GHz\"})"
+  },
+  {
+   "name": "add_lumped_port",
+   "category": "excitation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "plus",
+     "default": null
+    },
+    {
+     "name": "minus",
+     "default": null
+    },
+    {
+     "name": "points",
+     "default": null
+    },
+    {
+     "name": "reverse",
+     "default": false
+    },
+    {
+     "name": "resistance",
+     "default": 50.0
+    },
+    {
+     "name": "inductance",
+     "default": null
+    },
+    {
+     "name": "capacitance",
+     "default": null
+    },
+    {
+     "name": "topology",
+     "default": "series"
+    },
+    {
+     "name": "drive",
+     "default": "none"
+    },
+    {
+     "name": "excitation",
+     "default": null
+    }
+   ],
+   "doc": "Add a lumped R/L/C port (optionally a voltage/current source) across a gap.\n\nUse for a two-terminal circuit element on a straight line between two\nconductors: a 50 ohm termination, a Thevenin/Norton feed, an L or C load.\nFor a nonlinear or larger circuit use :func:`add_spice_line_port`.\n\nThe line is given by **terminals** (what the panel takes from the 3D\nselection) or by two explicit points:\n\n* ``plus`` / ``minus`` -- each ``{\"object\": ref, \"vertex\"|\"edge\"|\"face\":\n  selector}``. Two planar faces facing each other across the gap give a\n  line normal to them from the '+' face's centre (pick the faces that face\n  the gap, e.g. a trace's underside ``{\"normal\": \"-z\"}`` and the ground's\n  top ``{\"normal\": \"+z\"}``). Two vertices are joined directly. A single\n  edge (``plus`` only, with ``\"edge\": selector``) or a whole curve object\n  (``plus=\"Sketch\"``) carries both ends, '+' at its start.\n* ``points`` -- ``[[x, y, z], [x, y, z]]`` in mm ('+' end first): a hidden\n  ``Part::Line`` helper is added to the document and used as the terminal.\n\nSelectors: ``{\"normal\": \"+z\"}``, ``{\"at_z\": 1.6}``, ``{\"parallel_to\": \"x\"}``,\n``{\"near_point\": [x, y, z]}`` (combinable; must match exactly one).\n\n:param label: unique label (default auto, e.g.\n    ``\"Lumped Port (R 50 ohm)\"``).\n:param reverse: swap '+' and '-'. Positive port current leaves '+'.\n:param resistance: ohm (> 0), or None for no R branch. Default 50.\n:param inductance: H (> 0, e.g. ``\"2 nH\"``), or None (default) for no L.\n:param capacitance: F (> 0, e.g. ``\"0.5 pF\"``), or None (default) for no C.\n:param topology: ``\"series\"`` or ``\"parallel\"`` wiring of several branches.\n:param drive: ``\"none\"`` (passive load), ``\"voltage\"`` (Thevenin: load in\n    series with the EMF) or ``\"current\"`` (Norton: load in parallel).\n:param excitation: waveform dict for a voltage/current drive (refused with\n    ``drive=\"none\"``); amplitude is volts or amperes.\n:returns: the LumpedPort object.\n\nExample::\n\n    add_lumped_port(plus={\"object\": \"Trace\", \"face\": {\"normal\": \"-z\"}},\n                    minus={\"object\": \"Ground\", \"face\": {\"normal\": \"+z\"}},\n                    resistance=50, drive=\"voltage\",\n                    excitation={\"type\": \"gaussian\", \"fmax\": \"10 GHz\"})"
+  },
+  {
+   "name": "add_modal_port",
+   "category": "excitation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "face",
+     "default": "z0"
+    },
+    {
+     "name": "drive_mode",
+     "default": "waveform"
+    },
+    {
+     "name": "conductors",
+     "default": null
+    },
+    {
+     "name": "excitation",
+     "default": null
+    },
+    {
+     "name": "bounds",
+     "default": null
+    },
+    {
+     "name": "conductor_index",
+     "default": 0
+    },
+    {
+     "name": "fields",
+     "default": "EH"
+    },
+    {
+     "name": "netlist",
+     "default": null
+    },
+    {
+     "name": "node_plus",
+     "default": "port1p"
+    },
+    {
+     "name": "node_minus",
+     "default": "0"
+    },
+    {
+     "name": "use_initial_conditions",
+     "default": false
+    },
+    {
+     "name": "invert_port_current",
+     "default": false
+    }
+   ],
+   "doc": "Add a modal (TEM) waveguide port on a domain face and return it.\n\nUse to feed and terminate a transmission line (coax, stripline,\nmicrostrip...) whose PEC cross-section cuts a domain face. This is also\nthe old \"TEM Source\" and, with ``drive_mode=\"spice\"``, the SPICE-driven\nTEM port. Same object as *Wavesim -> Add Modal Port* + OK in its panel.\n\nWith the **waveform** drive the face becomes the port itself (no PML, no\nPEC, no background gap) and every listed conductor gets an impedance\nsheet: driven rows launch their mode, undriven rows only absorb it. The\n**SPICE** drive is a lumped launch on an interior plane coupled to an\nngspice netlist; its face is forced to PML.\n\n:param label: unique label (default auto, e.g. ``\"Modal Port (z0, Pin,\n    Gaussian Pulse @ 30 GHz)\"``).\n:param face: ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``.\n:param drive_mode: ``\"waveform\"`` (default) or ``\"spice\"``.\n:param conductors: the conductor table, one row per PEC conductor the port\n    terminates. ``None`` (default) = what the panel proposes: every signal\n    conductor the plane cuts (the grounded shield touching the solve\n    region's edge excluded), largest first, only the first driven. ``[]``\n    = no table (whole face, solver's dominant mode / ``conductor_index``).\n    Items: a body reference (label/name), or ``{\"body\": ref, \"face\":\n    selector, \"drive\": bool, \"excitation\": {...}}`` where ``face`` picks\n    one face of the body that the plane crosses (needed only when one body\n    holds several conductors) and ``drive`` (default True) energizes it.\n:param excitation: waveform dict applied to every row (rows' own\n    ``excitation`` override it); amplitude = launched forward-wave volts.\n    Refused with the SPICE drive.\n:param bounds: optional ``{\"object\": ref, \"edge\"|\"face\": selector}`` whose\n    in-plane bounding box confines the mode solve to a sub-rectangle.\n:param conductor_index: legacy solver conductor label (0 = dominant mode),\n    used with no table and by the SPICE drive.\n:param fields: SPICE drive only: ``\"EH\"`` (directional) or ``\"E\"``.\n:param netlist: SPICE drive: path to the ngspice netlist (required).\n:param node_plus: SPICE drive: netlist node on '+' (default ``port1p``).\n:param node_minus: SPICE drive: netlist node on '-' (default ``0``).\n:param use_initial_conditions: SPICE drive: ``.tran ... uic``.\n:param invert_port_current: SPICE drive: flip the port current sign.\n:returns: the ModalPort object.\n\nExample::\n\n    add_modal_port(face=\"z0\", conductors=[\"Pin\"],\n                   excitation={\"type\": \"gaussian\", \"fmax\": \"8 GHz\"})"
+  },
+  {
+   "name": "add_probe",
+   "category": "monitor",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "position",
+     "default": null
+    },
+    {
+     "name": "component",
+     "default": "Ez"
+    }
+   ],
+   "doc": "Add a point field probe and return it (*Wavesim -> Add Probe*).\n\nRecords one field quantity at one point (snapped to the nearest grid\ncell) over time -- e.g. the field at a receiver location. Full-wave runs\nonly record it; an electrostatic run ignores probes (warning at job build),\njust as in the GUI.\n\n:param label: unique label; default is the GUI's auto label\n    ``\"Probe (Ez)\"`` (it follows the component).\n:param position: ``[x, y, z]`` in world coordinates, each a length (mm by\n    default, ``\"3 mm\"``, or a param expression like ``\"=GAP/2\"``).\n    Default: the domain/geometry centre, as in the GUI.\n:param component: ``'Ex'``, ``'Ey'``, ``'Ez'`` (default), ``'Hx'``,\n    ``'Hy'``, ``'Hz'``, ``'|E|'`` or ``'|H|'`` (field magnitudes).\n:returns: the Probe object (``WavesimType`` ``\"Probe\"``).\n\nExample: ``add_probe(sim, position=[0, 0, \"=SUB_H\"], component=\"Ez\")``"
+  },
+  {
+   "name": "add_snapshot",
+   "category": "monitor",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "field",
+     "default": "E"
+    },
+    {
+     "name": "normal",
+     "default": "z"
+    },
+    {
+     "name": "offset",
+     "default": null
+    },
+    {
+     "name": "record_interval",
+     "default": null
+    },
+    {
+     "name": "every_n_steps",
+     "default": null
+    }
+   ],
+   "doc": "Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*).\n\nCaptures a whole field on a plane: all three components are recorded and\nthe magnitude is derived when plotting, so one snapshot covers Ex/Ey/Ez/|E|.\nFull-wave runs record a frame every *record_interval*; an electrostatic run\nsaves one picture of the slice. A slice outside the domain enlarges the\ndomain to contain it.\n\n:param label: unique label; default is the GUI's auto label, e.g.\n    ``\"Snapshot (E XY @ z=0 mm, every 20 steps)\"``.\n:param field: full-wave: ``'E'`` (default), ``'H'`` or ``'S'`` (Poynting\n    vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``.\n:param normal: slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default),\n    i.e. plane YZ, XZ or XY (the plane names are accepted too).\n:param offset: world position of the plane along its normal, a length\n    (mm by default) or param expression. Default: the domain/geometry\n    centre along that axis (the GUI's default for the XY plane).\n:param record_interval: simulated time between frames (s by default,\n    e.g. ``\"20 ps\"``, or a param expression in seconds). The step count is\n    derived from the grid's CFL step, exactly as the panel does.\n:param every_n_steps: alternative to *record_interval*: a frame every N\n    time steps (integer >= 1); the interval is then left unset.\n    Default (neither given): the panel's default, 20 steps' worth of time.\n:returns: the Snapshot object (``WavesimType`` ``\"Snapshot\"``).\n\nExample: ``add_snapshot(sim, field=\"E\", normal=\"z\", offset=\"=SUB_H/2\",\nrecord_interval=\"10 ps\")``"
+  },
+  {
+   "name": "add_source",
+   "category": "excitation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "component",
+     "default": "Ez"
+    },
+    {
+     "name": "position",
+     "default": null
+    },
+    {
+     "name": "excitation",
+     "default": null
+    }
+   ],
+   "doc": "Add a soft point source and return it.\n\nUse for a simple point excitation (dipole-like) of one field component.\nSame object as *Wavesim -> Add Point Source* + OK in its panel.\n\n:param label: unique label; default is the auto label\n    ``\"Source (Ez, Gaussian Pulse @ 30 GHz)\"``, kept in sync with the\n    settings until renamed.\n:param component: field component driven: ``Ex``, ``Ey``, ``Ez``, ``Hx``,\n    ``Hy`` or ``Hz``.\n:param position: ``[x, y, z]`` world position (mm by default; quantities and\n    param expressions allowed), snapped to the nearest cell at run time.\n    Default: the domain centre (or the geometry centre). Each coordinate\n    must lie within +-1e6 mm.\n:param excitation: waveform dict (see module doc), e.g.\n    ``{\"type\": \"gaussian\", \"fmax\": \"20 GHz\"}``. Default: Gaussian pulse,\n    fmax 30 GHz, amplitude 1.\n:returns: the Source object.\n\nExample::\n\n    add_source(component=\"Ez\", position=[0, 0, \"=H/2\"],\n               excitation={\"type\": \"sinusoid\", \"frequency\": \"5 GHz\"})\n\nElectrostatic simulations refuse it (no time axis). The domain grows to\ninclude the source."
+  },
+  {
+   "name": "add_spice_line_port",
+   "category": "excitation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "curve",
+     "default": null
+    },
+    {
+     "name": "points",
+     "default": null
+    },
+    {
+     "name": "netlist",
+     "default": null
+    },
+    {
+     "name": "node_plus",
+     "default": "port1p"
+    },
+    {
+     "name": "node_minus",
+     "default": "0"
+    },
+    {
+     "name": "use_initial_conditions",
+     "default": false
+    },
+    {
+     "name": "invert_port_current",
+     "default": false
+    }
+   ],
+   "doc": "Add a straight lumped port coupled to an ngspice netlist (co-simulation).\n\nUse when the circuit across a gap is nonlinear, active or larger than an\nR/L/C (otherwise prefer :func:`add_lumped_port`). The port line is the\nlinked curve's chord, '+' at its start.\n\n:param label: unique label (default auto ``\"SPICE Line Port (<netlist>,\n    port1p/0)\"``).\n:param curve: a curve object (sketch, ``Part::Line``, wire...) giving the\n    line -- what the panel's \"Port curve\" picks.\n:param points: alternatively ``[[x, y, z], [x, y, z]]`` (mm, '+' first): a\n    hidden ``Part::Line`` helper is added and linked.\n:param netlist: path to the ngspice netlist (required). The two nodes must\n    exist in it with a DC path to ground ``0``; place no port component.\n:param node_plus: node on the '+' terminal (default ``port1p``).\n:param node_minus: node on the '-' terminal (default ``0``).\n:param use_initial_conditions: skip the DC operating point (``uic``).\n:param invert_port_current: flip the coupling sign.\n:returns: the SpiceLinePort object.\n\nA document with SPICE ports cannot be swept by the port matrix."
+  },
+  {
+   "name": "add_spice_tem_port",
+   "category": "excitation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "face",
+     "default": "z0"
+    },
+    {
+     "name": "fields",
+     "default": "EH"
+    },
+    {
+     "name": "conductor_index",
+     "default": 0
+    },
+    {
+     "name": "bounds",
+     "default": null
+    },
+    {
+     "name": "netlist",
+     "default": null
+    },
+    {
+     "name": "node_plus",
+     "default": "port1p"
+    },
+    {
+     "name": "node_minus",
+     "default": "0"
+    },
+    {
+     "name": "use_initial_conditions",
+     "default": false
+    },
+    {
+     "name": "invert_port_current",
+     "default": false
+    }
+   ],
+   "doc": "Add a legacy SPICE TEM port (a TEM plane driven by an ngspice netlist).\n\nKept for the still-registered *Add SPICE TEM Port* command; new work\nshould use ``add_modal_port(drive_mode=\"spice\", ...)``, which is the same\ndrive. The launch face is forced to PML.\n\n:param face: ``x0``..``z1`` launch face.\n:param fields: ``\"EH\"`` (directional) or ``\"E\"`` (bidirectional).\n:param conductor_index: solver conductor label to drive (0 = dominant).\n:param bounds: optional ``{\"object\": ref, \"edge\"|\"face\": selector}``\n    confining the mode solve to its in-plane bounding box.\n:param netlist: ngspice netlist path (required); see\n    :func:`add_spice_line_port` for the node rules.\n:returns: the SpiceTEMPort object."
+  },
+  {
+   "name": "add_voltage_monitor",
+   "category": "monitor",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": null
+    }
+   ],
+   "doc": "Add a voltage monitor V(t) = integral of E.dl and return it.\n\nGUI: *Add Voltage Monitor*, then drag an open sketch onto it. Here the\npath is given directly and attached the same way. V is integrated from the\npath's first point to its last (sign follows that direction) -- e.g.\nacross a gap between two conductors.\n\n:param label: unique label; default the GUI's auto label\n    ``\"Voltage Monitor (<path label>)\"``.\n:param path: either ``[[x, y, z], ...]`` (>= 2 points, open; lengths in\n    mm by default; a 2-point path also accepts param expressions per\n    coordinate) -- a ``Part::Line`` / ``Part::Polygon`` curve object\n    labelled ``\"<label> Path\"`` is created -- or the name/label of an\n    existing curve object (sketch, Draft wire, ...).\n:returns: the VoltageMonitor object (its ``Sketch`` links the path).\n\nExample: ``add_voltage_monitor(sim, path=[[0, 0, 0], [0, 0, \"=SUB_H\"]])``"
+  },
+  {
+   "name": "assign_material",
+   "category": "material",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "bodies",
+     "default": null
+    },
+    {
+     "name": "material",
+     "default": null
+    }
+   ],
+   "doc": "Assign one or more solid bodies to *material*.\n\nA body belongs to exactly one material: it is removed from any other one.\nAssigning to a PEC material also adds the body's conductor (potential)\nproperties. The domain re-sizes to the assigned bodies, as in the GUI.\n\n:param bodies: a body reference or a list of them (name or label).\n:param material: the material (name or label), e.g. ``\"PEC\"``."
+  },
+  {
+   "name": "bind_param",
+   "category": "params",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": null
+    },
+    {
+     "name": "prop",
+     "default": null
+    },
+    {
+     "name": "expression",
+     "default": null
+    }
+   ],
+   "doc": "Drive ``obj.prop`` by an expression over PARAMS names.\n\nWorks for geometry (``Radius``, ``Height``, ``Placement.Base.z``) and\nWavesim setup objects (``Frequency``, ``Position.x``, ``MaxFrequency``,\n``Dx`` ...). The value is evaluated in the property's storage unit (mm,\nHz, s, deg, ...), which is how the ``Params`` sheet stores values.\n\n:param prop: property name; a vector component as ``\"Position.x\"``;\n    placement as ``\"Placement.Base.x\"`` or ``\"Placement.Rotation.Angle\"``.\n:param expression: e.g. ``\"=CYLINDER_DIAMETER/2\"`` (leading ``=``\n    optional). Names must be UPPER_SNAKE_CASE parameters.\n:returns: ``{\"object\", \"property\", \"expression\", \"value\"}`` after a\n    recompute."
+  },
+  {
+   "name": "boolean",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "op",
+     "default": "fuse"
+    },
+    {
+     "name": "base",
+     "default": "__required__"
+    },
+    {
+     "name": "tools",
+     "default": "__required__"
+    }
+   ],
+   "doc": "Combine solids with a parametric boolean and return the result.\n\nUse to drill holes (cut), merge conductors (fuse) or intersect (common).\nLike the Part workbench, the inputs are hidden; they stay in the\ndocument and the result follows any later change to them.\n\n:param label: unique label of the result (required).\n:param op: ``\"fuse\"`` (``Part::MultiFuse``), ``\"cut\"`` (``Part::Cut``;\n    several tools are first fused into a hidden ``\"<label> tools\"``\n    ``Part::MultiFuse``) or ``\"common\"`` (``Part::MultiCommon``).\n:param base: the object to start from (name or label).\n:param tools: list of objects (names/labels), at least one.\n:returns: the boolean feature.\n\nExample: coax dielectric ``boolean(label=\"Dielectric\", op=\"cut\",\nbase=\"Outer\", tools=[\"Inner\"])``"
+  },
+  {
+   "name": "chamfer",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    },
+    {
+     "name": "edges",
+     "default": "__required__"
+    },
+    {
+     "name": "size",
+     "default": "__required__"
+    }
+   ],
+   "doc": "Bevel edges of a solid with a ``Part::Chamfer`` feature.\n\nSame edge selectors and return value as :func:`fillet`.\n\n:param label: unique label (required).\n:param obj: the solid (name or label).\n:param edges: selector dict, e.g. ``{\"at_z\": 10}``.\n:param size: chamfer distance (mm / quantity; a param expression is\n    evaluated once, not bound).\n:returns: ``{\"object\": <description>, \"edges_matched\": n, \"edges\":\n    [...]}``.\n\nExample: ``chamfer(label=\"Bevel\", obj=\"Block\", edges={\"at_z\": 10},\nsize=\"0.5 mm\")``"
+  },
+  {
+   "name": "check_geometry",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "objects",
+     "default": null
+    },
+    {
+     "name": "tolerance_mm3",
+     "default": 1e-06
+    }
+   ],
+   "doc": "Check solids for validity and find overlapping pairs.\n\nUse before meshing: overlapping solids with different materials make\nthe material assignment ambiguous. By default checks every visible\ngeometry object that is not an input of another feature (boolean inputs,\nmirror/array sources) and not a Wavesim object.\n\n:param objects: optional list of objects (names/labels) to check.\n:param tolerance_mm3: overlap volumes at or below this are ignored\n    (touching faces have zero common volume).\n:returns: ``{\"ok\": bool, \"objects\": [{\"name\", \"label\", \"valid\",\n    \"null\", \"solids\", \"issues\": [...]}], \"overlaps\": [{\"a\", \"b\",\n    \"volume_mm3\"}]}`` (labels in ``a``/``b``).\n\nExample: ``check_geometry()[\"overlaps\"]``"
+  },
+  {
+   "name": "close_document",
+   "category": "document",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "discard_changes",
+     "default": false
+    }
+   ],
+   "doc": "Close a document. Refuses unsaved changes unless *discard_changes*."
+  },
+  {
+   "name": "configure_port_matrix",
+   "category": "port_matrix",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "ports",
+     "default": null
+    }
+   ],
+   "doc": "Validate a port-matrix (Z/Y) selection and return the sweep plan.\n\nUse before :func:`export_port_matrix_jobs` to see which ports a matrix can\nspan and what the sweep will do. Nothing is stored on the document (the\nPort Matrix dialog keeps no state either).\n\n:param ports: list of port names to span (as listed in the plan's\n    ``available``: a lumped port's label, a modal port's label or\n    ``\"<label> — <conductor>\"`` for one row of a multi-conductor port; a\n    modal port's label selects all its rows). None = every port (the\n    dialog's default). At least two.\n:returns: ``{\"ports\": [{name, kind, family, index}], \"available\": [...],\n    \"runs\": N, \"matrix\": \"NxN\", \"excitation\": {...}, \"sweep_dir\", \"notes\"}``.\n    ``index`` is provisional (rebound to the real job at export).\n\nRefused in electrostatic mode, with fewer than two ports, with SPICE ports\nin the document, or when no selected port carries a waveform."
+  },
+  {
+   "name": "create_box",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "length",
+     "default": "__required__"
+    },
+    {
+     "name": "width",
+     "default": "__required__"
+    },
+    {
+     "name": "height",
+     "default": "__required__"
+    },
+    {
+     "name": "position",
+     "default": null
+    },
+    {
+     "name": "rotation",
+     "default": null
+    }
+   ],
+   "doc": "Create a parametric box (``Part::Box``) and return it.\n\nUse for substrates, ground planes, blocks, PCB traces. The box spans\n``[0, length] x [0, width] x [0, height]`` in its local frame, whose\norigin is *position*.\n\n:param label: unique label (required).\n:param length: size along local X (mm, or \"3 mm\", or \"=PARAM\").\n:param width: size along local Y (mm / quantity / param expression).\n:param height: size along local Z (mm / quantity / param expression).\n:param position: ``[x, y, z]`` of the local origin (mm, each component\n    may be a param expression bound to ``.Placement.Base.x`` ...);\n    default ``[0, 0, 0]``.\n:param rotation: optional ``{\"axis\": \"z\" | [x, y, z], \"angle\": deg}``\n    about *position*; the angle may be a param expression.\n:returns: the ``Part::Box`` object.\n\nExample: ``create_box(label=\"Substrate\", length=\"=SUB_L\", width=40,\nheight=\"1.6 mm\", position=[\"=-SUB_L/2\", -20, 0])``"
+  },
+  {
+   "name": "create_cone",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "radius1",
+     "default": "__required__"
+    },
+    {
+     "name": "radius2",
+     "default": "__required__"
+    },
+    {
+     "name": "height",
+     "default": "__required__"
+    },
+    {
+     "name": "position",
+     "default": null
+    },
+    {
+     "name": "axis",
+     "default": "z"
+    },
+    {
+     "name": "angle",
+     "default": 360
+    }
+   ],
+   "doc": "Create a parametric cone / frustum (``Part::Cone``) and return it.\n\nUse for tapers and horn transitions. The base disc (*radius1*) is centred\nat *position*; the top disc (*radius2*) lies *height* along *axis*.\n\n:param label: unique label (required).\n:param radius1: base radius (mm / quantity / \"=PARAM\", >= 0).\n:param radius2: top radius (>= 0; not both radii 0).\n:param height: height along the axis (mm, > 0).\n:param position: ``[x, y, z]`` base centre (mm, components bindable).\n:param axis: ``\"x\"|\"y\"|\"z\"`` (optionally signed) or a vector.\n:param angle: sweep angle in degrees (default 360, bindable).\n:returns: the ``Part::Cone`` object.\n\nExample: ``create_cone(label=\"Taper\", radius1=2, radius2=0.5, height=5)``"
+  },
+  {
+   "name": "create_cylinder",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "radius",
+     "default": null
+    },
+    {
+     "name": "diameter",
+     "default": null
+    },
+    {
+     "name": "height",
+     "default": "__required__"
+    },
+    {
+     "name": "position",
+     "default": null
+    },
+    {
+     "name": "axis",
+     "default": "z"
+    },
+    {
+     "name": "angle",
+     "default": 360
+    }
+   ],
+   "doc": "Create a parametric cylinder (``Part::Cylinder``) and return it.\n\nUse for coax conductors, vias, rods, wires. The cylinder starts at\n*position* (centre of its base disc) and extends *height* along *axis*.\n\n:param label: unique label (required).\n:param radius: radius (mm / quantity / \"=PARAM\"); or give *diameter*\n    (a diameter param expression is bound as ``(expr) / 2``).\n:param height: length along the axis (mm / quantity / \"=PARAM\").\n:param position: ``[x, y, z]`` base centre (mm, components bindable).\n:param axis: ``\"x\"|\"y\"|\"z\"`` (optionally ``\"-z\"``) or a vector.\n:param angle: sweep angle in degrees (360 = full cylinder; bindable).\n:returns: the ``Part::Cylinder`` object.\n\nExample: ``create_cylinder(label=\"Inner\", diameter=\"=D_IN\", height=20,\naxis=\"x\")``"
+  },
+  {
+   "name": "create_extruded_polygon",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "points",
+     "default": "__required__"
+    },
+    {
+     "name": "height",
+     "default": "__required__"
+    },
+    {
+     "name": "plane",
+     "default": "xy"
+    },
+    {
+     "name": "offset",
+     "default": 0
+    }
+   ],
+   "doc": "Extrude a closed polygon along its plane normal and return the solid.\n\nUse for arbitrary prismatic shapes: patch antennas, tapered traces,\npolygonal pads. Creates a hidden ``Part::Polygon`` profile (label\n``\"<label> profile\"``) and a ``Part::Extrusion`` (*label*, Solid=True).\n\n:param label: unique label (required).\n:param points: ``[[u, v], ...]`` at least 3 vertices (mm or \"3 mm\"\n    quantities -- *not* param expressions) in the plane's 2D coordinates:\n    ``xy`` -> (x, y), ``xz`` -> (x, z), ``yz`` -> (y, z). The polygon is\n    closed automatically and must not self-intersect.\n:param height: extrusion length along the normal (+z for ``xy``, +y for\n    ``xz``, +x for ``yz``); mm / quantity / \"=PARAM\", > 0.\n:param plane: ``\"xy\"`` (default), ``\"xz\"`` or ``\"yz\"``.\n:param offset: plane position along its normal (mm, bindable), e.g. the\n    substrate top ``\"=SUB_H\"``.\n:returns: the ``Part::Extrusion`` object.\n\nExample: ``create_extruded_polygon(label=\"Patch\", points=[[0,0],[10,0],\n[10,8],[0,8]], height=0.035, offset=\"=SUB_H\")``"
+  },
+  {
+   "name": "create_material",
+   "category": "material",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "eps",
+     "default": 1.0
+    },
+    {
+     "name": "mu",
+     "default": 1.0
+    },
+    {
+     "name": "sigma",
+     "default": 0.0
+    },
+    {
+     "name": "pec",
+     "default": false
+    },
+    {
+     "name": "color",
+     "default": null
+    },
+    {
+     "name": "bodies",
+     "default": null
+    }
+   ],
+   "doc": "Create a Material and return it.\n\n:param label: unique label, e.g. ``\"FR4\"``. Required.\n:param eps: relative permittivity (dimensionless, >= 1 is typical; > 0).\n:param mu: relative permeability (dimensionless, > 0).\n:param sigma: conductivity in S/m (>= 0); a quantity like ``\"5.8e7 S/m\"``.\n:param pec: perfect electric conductor (eps/mu/sigma then ignored).\n:param color: ``[r, g, b]`` floats 0..1 (optional).\n:param bodies: optional bodies to assign right away (see\n    :func:`assign_material`).\n\n``eps``/``mu``/``sigma`` also accept param expressions (``\"=EPS_SUB\"``)."
+  },
+  {
+   "name": "create_sphere",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "radius",
+     "default": "__required__"
+    },
+    {
+     "name": "position",
+     "default": null
+    }
+   ],
+   "doc": "Create a parametric sphere (``Part::Sphere``) centred at *position*.\n\n:param label: unique label (required).\n:param radius: radius (mm / quantity / \"=PARAM\").\n:param position: ``[x, y, z]`` centre (mm, components bindable).\n:returns: the ``Part::Sphere`` object.\n\nExample: ``create_sphere(label=\"Ball\", radius=\"=R\", position=[0, 0, 5])``"
+  },
+  {
+   "name": "create_torus",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "radius1",
+     "default": "__required__"
+    },
+    {
+     "name": "radius2",
+     "default": "__required__"
+    },
+    {
+     "name": "position",
+     "default": null
+    },
+    {
+     "name": "axis",
+     "default": "z"
+    }
+   ],
+   "doc": "Create a parametric torus (``Part::Torus``) and return it.\n\nUse for loops and rings. The ring lies in the plane normal to *axis*\nthrough *position*.\n\n:param label: unique label (required).\n:param radius1: major radius, centre to tube centre (mm, bindable).\n:param radius2: tube (minor) radius (mm, bindable; must be < radius1).\n:param position: ``[x, y, z]`` centre (mm, components bindable).\n:param axis: ring axis ``\"x\"|\"y\"|\"z\"`` or a vector.\n:returns: the ``Part::Torus`` object.\n\nExample: ``create_torus(label=\"Loop\", radius1=10, radius2=0.5)``"
+  },
+  {
+   "name": "create_wedge",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "xmin",
+     "default": 0
+    },
+    {
+     "name": "ymin",
+     "default": 0
+    },
+    {
+     "name": "zmin",
+     "default": 0
+    },
+    {
+     "name": "x2min",
+     "default": 2
+    },
+    {
+     "name": "z2min",
+     "default": 2
+    },
+    {
+     "name": "xmax",
+     "default": 10
+    },
+    {
+     "name": "ymax",
+     "default": 10
+    },
+    {
+     "name": "zmax",
+     "default": 10
+    },
+    {
+     "name": "x2max",
+     "default": 8
+    },
+    {
+     "name": "z2max",
+     "default": 8
+    },
+    {
+     "name": "position",
+     "default": null
+    },
+    {
+     "name": "rotation",
+     "default": null
+    }
+   ],
+   "doc": "Create a parametric wedge (``Part::Wedge``) and return it.\n\nUse for ramps, tapers and trapezoidal prisms. The base face at\n``y = ymin`` spans ``[xmin, xmax] x [zmin, zmax]``; the top face at\n``y = ymax`` spans ``[x2min, x2max] x [z2min, z2max]`` (local frame).\nDefaults equal FreeCAD's *Part -> Primitives -> Wedge*.\n\n:param label: unique label (required).\n:param xmin..z2max: the ten Part::Wedge bounds (mm / quantity /\n    \"=PARAM\"); need ``xmin < xmax``, ``ymin < ymax``, ``zmin < zmax``,\n    ``x2min <= x2max``, ``z2min <= z2max``.\n:param position: ``[x, y, z]`` of the local origin (mm, bindable).\n:param rotation: optional ``{\"axis\": ..., \"angle\": deg}``.\n:returns: the ``Part::Wedge`` object.\n\nExample: ``create_wedge(label=\"Ramp\", x2min=0, x2max=10, z2min=0,\nz2max=0)`` (a triangular prism)."
+  },
+  {
+   "name": "cross_section",
+   "category": "preview",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "on",
+     "default": true
+    },
+    {
+     "name": "grid",
+     "default": null
+    },
+    {
+     "name": "plane",
+     "default": null
+    },
+    {
+     "name": "offset",
+     "default": null
+    },
+    {
+     "name": "flip",
+     "default": null
+    },
+    {
+     "name": "style",
+     "default": null
+    }
+   ],
+   "doc": "Cut the model open on a grid plane (view only; runs are unaffected).\n\nThe same tool as the Cross Section toolbar: everything on the kept side of\nthe plane is shown with a capped section face; ``grid`` draws the Domain's\ncell grid on the cut (implies the cut).\n\n:param on: raise (true) or take down (false) the cut.\n:param grid: draw the mesh grid on the cut plane (bool).\n:param plane: normal axis of the cut, ``'x'|'y'|'z'`` (``'xy'`` = z,\n    ``'xz'`` = y, ``'yz'`` = x also accepted).\n:param offset: plane position along that axis (default unit mm).\n:param flip: keep the high side instead of the low side.\n:param style: cap marking ``'Shaded'|'Hatched'|'Plain'``.\n:returns: the stored state ``{axis, position, flip, style, grid, on}``."
+  },
+  {
+   "name": "delete_object",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    },
+    {
+     "name": "force",
+     "default": false
+    }
+   ],
+   "doc": "Delete a geometry object.\n\nRefuses when other objects depend on it (boolean results, arrays,\nfillets, material assignments...) unless *force* is true. Like the Part\nGUI, inputs of a deleted feature that are no longer used elsewhere are\nshown again. Never deletes Wavesim simulation objects (sources,\nmonitors, materials, domain...) -- use the Wavesim setup functions.\n\n:param obj: the object (name or label).\n:param force: delete even if others depend on it (they will break).\n:returns: ``{\"deleted\": label, \"dependents\": [labels], \"shown\":\n    [labels made visible again]}``.\n\nExample: ``delete_object(obj=\"Old box\")``"
+  },
+  {
+   "name": "delete_setup_object",
+   "category": "setup",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": null
+    }
+   ],
+   "doc": "Delete a source, port, monitor, material or result object.\n\nMaterials: their bodies are detached first (the bodies themselves stay);\nthe domain's background material cannot be deleted. The Simulation,\nDomain and the Materials/Sources/Monitors groups cannot be deleted."
+  },
+  {
+   "name": "export_job",
+   "category": "run",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "workdir",
+     "default": null
+    },
+    {
+     "name": "steps",
+     "default": null
+    },
+    {
+     "name": "backend",
+     "default": null
+    },
+    {
+     "name": "wavesim_path",
+     "default": null
+    },
+    {
+     "name": "progress",
+     "default": null
+    }
+   ],
+   "doc": "Voxelize the document and write ``job.json`` + ``materials.npz``.\n\nNon-modal: no dialog, progress goes to *progress(done, total)* (the Agent\nbridge reports it). Previous job artefacts in *workdir* are removed first;\nother files are left alone. The GUI's own results folder is not touched.\n\n:param workdir: explicit output folder (created if needed). Required.\n:param steps: FDTD time steps; default derives them from the\n    Simulation's max time and the CFL step (like the GUI Run).\n:param backend: ``'auto'|'numba'|'numpy'`` to stamp into the job\n    (default: the workbench setting).\n:param wavesim_path: Wavesim repo path to stamp (default: setting).\n:returns: ``{\"workdir\", \"job\", \"materials\", \"mode\", \"steps\", \"grid\":\n    {\"Nx\",\"Ny\",\"Nz\"}, \"backend\"}``."
+  },
+  {
+   "name": "export_port_matrix_jobs",
+   "category": "port_matrix",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "ports",
+     "default": null
+    },
+    {
+     "name": "root_dir",
+     "default": null
+    },
+    {
+     "name": "steps",
+     "default": null
+    },
+    {
+     "name": "progress",
+     "default": null
+    }
+   ],
+   "doc": "Voxelise once and write one solver job per port-matrix drive.\n\nUse to run a port matrix without the modal GUI flow: each\n``<root_dir>/drive_<k>`` directory gets a ``job.json`` (port *k* driven\nwith the common excitation, every other source silenced) and the shared\n``materials.npz``, ready for the runner. Run them all, then call\n:func:`load_port_matrix_results`.\n\n:param ports: port names (see :func:`configure_port_matrix`); None = all.\n:param root_dir: output directory (absolute path). Default: the\n    document's ``matrix`` results folder, as the GUI uses. Existing\n    ``drive_*`` folders and job artefacts there are deleted.\n:param steps: optional step-count override (int > 0); default the job's.\n:param progress: optional Python callback for the voxeliser (not over the\n    bridge); return True from it to cancel.\n:returns: ``{\"root_dir\", \"steps\", \"ports\": [{name, kind, family, index}],\n    \"drives\": [{\"index\", \"port\", \"workdir\", \"job\"}], \"excitation\"}``."
+  },
+  {
+   "name": "fillet",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    },
+    {
+     "name": "edges",
+     "default": "__required__"
+    },
+    {
+     "name": "radius",
+     "default": "__required__"
+    }
+   ],
+   "doc": "Round edges of a solid with a ``Part::Fillet`` feature.\n\nUse to model rounded corners. Edges are chosen ONLY with a selector\n(see :func:`wavesim_gui.api_common.select_subshapes`), never raw indices:\n``{\"type\": \"all\"}``, ``{\"parallel_to\": \"z\"}``, ``{\"at_z\": 1.6}``,\n``{\"near_point\": [x, y, z]}``, combined keys = AND. The base is hidden.\n\n:param label: unique label (required).\n:param obj: the solid to fillet (name or label).\n:param edges: selector dict (evaluated on the object's current shape).\n:param radius: fillet radius (mm / quantity). A param expression is\n    evaluated once at creation (``Part::Fillet`` stores radii per edge,\n    so they cannot be bound).\n:returns: ``{\"object\": <description>, \"edges_matched\": n, \"edges\":\n    [\"Edge3\", ...]}``. Raises if no edge matches or the fillet fails.\n\nExample: ``fillet(label=\"Rounded\", obj=\"Block\", edges={\"parallel_to\":\n\"z\"}, radius=1)``"
+  },
+  {
+   "name": "get_object_props",
+   "category": "setup",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": null
+    }
+   ],
+   "doc": "All visible properties of a setup object, with dimensions and units.\n\n:returns: ``describe(obj)`` plus ``\"dimensions\": {prop: dimension}`` and\n    ``\"storage_units\": {dimension: unit}`` (mm, Hz, s, deg, ...)."
+  },
+  {
+   "name": "get_simulation",
+   "category": "simulation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    }
+   ],
+   "doc": "Return the Simulation container (raises if the document has none)."
+  },
+  {
+   "name": "import_step",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": "__required__"
+    },
+    {
+     "name": "label_prefix",
+     "default": null
+    }
+   ],
+   "doc": "Import a STEP file into the document and return the created objects.\n\nUse to bring in CAD parts (connectors, enclosures). Uses FreeCAD's\nSTEP importer (``Import.insert``; falls back to ``Part.read`` as one\n``Part::Feature``). Imported shapes are not parametric.\n\n:param path: absolute path of an existing ``.step``/``.stp`` file.\n:param label_prefix: optional; when given, the imported shape objects\n    are labelled ``<prefix>`` (single shape) or ``<prefix>_1``,\n    ``<prefix>_2``, ... (several). Labels must be unused.\n:returns: list of created objects.\n\nExample: ``import_step(path=\"C:/cad/sma.step\", label_prefix=\"SMA\")``"
+  },
+  {
+   "name": "linear_array",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    },
+    {
+     "name": "direction",
+     "default": "x"
+    },
+    {
+     "name": "count",
+     "default": "__required__"
+    },
+    {
+     "name": "spacing",
+     "default": "__required__"
+    }
+   ],
+   "doc": "Create a parametric linear array (Draft ortho array) of *obj*.\n\nUse for periodic structures (via fences, slot arrays, antenna elements).\nThe copies are fused into one shape only if they touch (Draft ``Fuse``\nis off); the source is hidden, as the Draft GUI does.\n\n:param label: unique label (required).\n:param obj: source object (name or label).\n:param direction: ``\"x\"|\"y\"|\"z\"`` (optionally signed) or a vector.\n:param count: number of copies including the original (integer >= 1,\n    or \"=PARAM\" bound to ``NumberX``).\n:param spacing: centre-to-centre distance along *direction* (mm /\n    quantity / \"=PARAM\"; bound as ``IntervalX`` components).\n:returns: the Draft Array object (``Part::FeaturePython``).\n\nExample: ``linear_array(label=\"Vias\", obj=\"Via\", direction=\"x\",\ncount=\"=N_VIAS\", spacing=\"=VIA_PITCH\")``"
+  },
+  {
+   "name": "list_bindings",
+   "category": "params",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    }
+   ],
+   "doc": "Every property driven by a ``Params`` expression.\n\n:returns: ``[{\"object\", \"label\", \"property\", \"expression\", \"params\":\n    [NAME, ...]}]`` (``property`` may be ``\"Position.x\"``)."
+  },
+  {
+   "name": "list_documents",
+   "category": "document",
+   "params": [],
+   "doc": "Every open document."
+  },
+  {
+   "name": "list_materials",
+   "category": "material",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    }
+   ],
+   "doc": "Every material: label, eps, mu, sigma (S/m), pec, assigned bodies."
+  },
+  {
+   "name": "list_objects",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "include_wavesim",
+     "default": false
+    }
+   ],
+   "doc": "List the geometry objects of a document.\n\n:param include_wavesim: also list Wavesim objects that have a shape.\n:returns: list of ``{\"name\", \"label\", \"type\", \"visible\", \"bbox\"\n    (min/max/size mm or None), \"volume\" (mm^3), \"is_solid\",\n    \"consumed_by\" (labels of features using it as input), \"material\"\n    (label of the Wavesim material whose Bodies contain it, or None)}``.\n\nExample: ``[o[\"label\"] for o in list_objects() if o[\"visible\"]]``"
+  },
+  {
+   "name": "list_setup",
+   "category": "setup",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    }
+   ],
+   "doc": "Structured description of the whole simulation setup.\n\n:returns: ``{\"simulation\": {...settings}, \"mesh\": mesh_info,\n    \"domain\": {...}, \"materials\": [...], \"sources\": [...],\n    \"monitors\": [...], \"refined_bodies\": [...], \"results\": [...]}``\n    where sources/monitors are ``{name, label, type, properties,\n    expressions}`` (lengths in mm, frequencies in Hz, times in s)."
+  },
+  {
+   "name": "load_port_matrix_results",
+   "category": "port_matrix",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "root_dir",
+     "default": null
+    },
+    {
+     "name": "ports",
+     "default": null
+    }
+   ],
+   "doc": "Assemble a finished port-matrix sweep and add it to the Results tree.\n\nUse after every drive written by :func:`export_port_matrix_jobs` (or the\nPort Matrix command) has run. Builds the *Port Matrix* group under the\nSimulation, replacing a previous one, exactly as the GUI does.\n\n:param root_dir: the sweep directory (default: the document's ``matrix``\n    results folder).\n:param ports: port names in drive order; None = read from each\n    ``drive_<k>/job.json`` (the one live excitation).\n:returns: ``{\"group\": ref, \"ports\": [names], \"root_dir\", \"bins\",\n    \"valid_bins\", \"f_min_hz\", \"f_max_hz\", \"max_reciprocity_error\"}``\n    (frequency span and reciprocity over the reported bins)."
+  },
+  {
+   "name": "load_results",
+   "category": "run",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "workdir",
+     "default": null
+    }
+   ],
+   "doc": "Load a finished run's results into the document tree.\n\nRebuilds the Simulation's *Results* group from ``<workdir>/results.npz``\nand ``summary.json`` (as *Run Simulation* does when its run finishes), so\nthe user can double-click result nodes to plot them.\n\n:param workdir: the run folder holding results.npz + summary.json.\n:returns: ``{\"results_group\", \"leaves\": n, \"summary\": {...ok, steps,\n    wall_time_s, Nx, Ny, Nz}}``."
+  },
+  {
+   "name": "measure",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    }
+   ],
+   "doc": "Measure an object's shape.\n\n:param obj: the object (name or label).\n:returns: ``{\"bbox\": {\"min\": [..], \"max\": [..], \"size\": [..]}`` (mm),\n    ``\"volume_mm3\"``, ``\"area_mm2\"``, ``\"center_of_mass\": [x, y, z]``\n    (mm, of the solids; geometric centre otherwise), ``\"solids\"``\n    (count), ``\"valid\"`` (``shape.isValid()``)}.\n\nExample: ``measure(obj=\"Dielectric\")[\"volume_mm3\"]``"
+  },
+  {
+   "name": "mesh_info",
+   "category": "simulation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    }
+   ],
+   "doc": "Current grid: cell counts, sizes, dt and step count (no voxelizing).\n\n:returns: ``{\"cells\": [Nx, Ny, Nz], \"total_cells\", \"cell_size_mm\",\n    \"min_spacing_mm\", \"nonuniform\", \"dt_s\", \"steps\", \"max_time_s\",\n    \"domain_min_mm\", \"domain_max_mm\", \"interior_min_mm\",\n    \"interior_max_mm\"}`` (interior = inside the PML)."
+  },
+  {
+   "name": "mirror",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    },
+    {
+     "name": "plane",
+     "default": "xy"
+    },
+    {
+     "name": "base_point",
+     "default": null
+    }
+   ],
+   "doc": "Create a parametric mirrored copy (``Part::Mirroring``) of *obj*.\n\nUse for symmetric structures (dipole arms, differential pairs). The\nsource is hidden as the Part GUI does.\n\n:param label: unique label of the copy (required).\n:param obj: source object (name or label).\n:param plane: mirror plane ``\"xy\"|\"yz\"|\"xz\"`` (through *base_point*) or\n    the plane normal ``[x, y, z]``.\n:param base_point: ``[x, y, z]`` point on the plane (mm, components\n    bindable as param expressions); default origin.\n:returns: the ``Part::Mirroring`` object.\n\nExample: ``mirror(label=\"Arm2\", obj=\"Arm1\", plane=\"yz\")``"
+  },
+  {
+   "name": "model_fingerprint",
+   "category": "params",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    }
+   ],
+   "doc": "Stable hashes of the simulated model, computed without voxelizing.\n\n``model_hash`` covers every material-assigned body (geometry digest plus\nits Wavesim body properties: potentials, refinement); ``setup_hash``\ncovers every object in the Simulation tree (materials, domain, sources,\nports, monitors; results excluded) and the Simulation's own settings.\nSame model -> same hashes, across save/reopen.\n\n:returns: ``{\"model_hash\", \"setup_hash\", \"workbench_version\",\n    \"api_version\", \"bodies\": n, \"setup_objects\": n}``."
+  },
+  {
+   "name": "new_document",
+   "category": "document",
+   "params": [
+    {
+     "name": "name",
+     "default": "Unnamed"
+    }
+   ],
+   "doc": "Create a new empty document and make it active."
+  },
+  {
+   "name": "new_simulation",
+   "category": "simulation",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "Simulation"
+    },
+    {
+     "name": "mode",
+     "default": "fdtd"
+    }
+   ],
+   "doc": "Create the Simulation container (one per document) and return it.\n\nCreates, exactly like *Wavesim -> New Simulation*: the Simulation group,\nits Domain, the Materials/Sources/Monitors groups, and the default Vacuum\n(domain background) and PEC materials.\n\n:param doc: document (None = active; a new document is NOT created here).\n:param label: label of the container.\n:param mode: ``'fdtd'`` (full wave, default) or ``'electrostatic'``."
+  },
+  {
+   "name": "open_document",
+   "category": "document",
+   "params": [
+    {
+     "name": "path",
+     "default": null
+    }
+   ],
+   "doc": "Open an ``.FCStd`` file (or activate it if it is already open)."
+  },
+  {
+   "name": "polar_array",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "__required__"
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    },
+    {
+     "name": "axis",
+     "default": "z"
+    },
+    {
+     "name": "center",
+     "default": null
+    },
+    {
+     "name": "count",
+     "default": "__required__"
+    },
+    {
+     "name": "angle",
+     "default": 360
+    }
+   ],
+   "doc": "Create a parametric polar array (Draft polar array) of *obj*.\n\nUse for rotationally periodic structures (radial stubs, slot rings).\n*count* copies (including the original) are spread over *angle*; with\n360 deg they are evenly spaced without a duplicate. Source hidden.\n\n:param label: unique label (required).\n:param obj: source object (name or label).\n:param axis: rotation axis ``\"x\"|\"y\"|\"z\"`` or a vector.\n:param center: ``[x, y, z]`` point on the axis (mm, bindable); default\n    origin.\n:param count: number of copies (integer >= 2, or \"=PARAM\").\n:param angle: total angle in degrees (default 360, bindable).\n:returns: the Draft Array object (``Part::FeaturePython``).\n\nExample: ``polar_array(label=\"Spokes\", obj=\"Spoke\", count=6)``"
+  },
+  {
+   "name": "property_dimension_of",
+   "category": "params",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": null
+    },
+    {
+     "name": "prop",
+     "default": null
+    }
+   ],
+   "doc": "Physical dimension a property expects (``\"length\"``, ``\"frequency\"``,\n...), or ``None`` if unknown -- used to check a binding before making it."
+  },
+  {
+   "name": "read_params_sheet",
+   "category": "params",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    }
+   ],
+   "doc": "Current values in the ``Params`` sheet: ``{NAME: value}`` (storage\nunits), or ``{}`` when there is no sheet."
+  },
+  {
+   "name": "recompute",
+   "category": "document",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    }
+   ],
+   "doc": "Recompute the document; report objects that failed."
+  },
+  {
+   "name": "refine_body",
+   "category": "simulation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "body",
+     "default": null
+    },
+    {
+     "name": "cells",
+     "default": null
+    }
+   ],
+   "doc": "Ask for at least N grid cells across a body's bounding box per axis.\n\nNeeds the non-uniform grid (see :func:`set_mesh`) and a body assigned to\na material. ``cells=[0, 0, 0]`` clears the request.\n\n:param body: the body (name or label).\n:param cells: ``[nx, ny, nz]`` integers >= 0 (0 = no refinement on that\n    axis), or one integer for all three.\n:returns: ``{\"body\", \"cells\", \"measured_cells\", \"warnings\"}``."
+  },
+  {
+   "name": "rename_object",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    },
+    {
+     "name": "new_label",
+     "default": "__required__"
+    }
+   ],
+   "doc": "Give a geometry object a new unique label and return it.\n\n:param obj: the object (name or current label).\n:param new_label: the new label (must be unused).\n:returns: the object.\n\nExample: ``rename_object(obj=\"Box\", new_label=\"Substrate\")``"
+  },
+  {
+   "name": "runner_path",
+   "category": "run",
+   "params": [],
+   "doc": "Absolute path of the workbench's ``runner.py`` (and ``exporter.py``\ndirectory), so an external launcher uses the matching solver bridge."
+  },
+  {
+   "name": "save_document",
+   "category": "document",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": null
+    }
+   ],
+   "doc": "Save the document (to *path* when given, as ``.FCStd``)."
+  },
+  {
+   "name": "screenshot",
+   "category": "preview",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "view",
+     "default": "iso"
+    },
+    {
+     "name": "path",
+     "default": null
+    },
+    {
+     "name": "width",
+     "default": 1280
+    },
+    {
+     "name": "height",
+     "default": 960
+    },
+    {
+     "name": "fit",
+     "default": true
+    },
+    {
+     "name": "background",
+     "default": "White"
+    }
+   ],
+   "doc": "Save a PNG of the 3D view from a standard direction.\n\n:param view: ``iso | front | back | top | bottom | left | right |\n    current``.\n:param path: output ``.png`` (folder must exist).\n:param width, height: pixels (64..4096).\n:param fit: fit the whole model in view first.\n:param background: ``\"White\"``, ``\"Black\"``, ``\"Transparent\"`` or\n    ``\"Current\"`` (the view's own background).\n:returns: ``{\"path\", \"view\", \"width\", \"height\"}``."
+  },
+  {
+   "name": "set_active_document",
+   "category": "document",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    }
+   ],
+   "doc": "Make an open document the active one."
+  },
+  {
+   "name": "set_domain",
+   "category": "simulation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "spacing",
+     "default": null
+    },
+    {
+     "name": "boundaries",
+     "default": null
+    },
+    {
+     "name": "pml_cells",
+     "default": null
+    },
+    {
+     "name": "background",
+     "default": null
+    },
+    {
+     "name": "es_boundaries",
+     "default": null
+    }
+   ],
+   "doc": "Set the Domain box padding, boundary conditions and background medium.\n\nThe domain auto-sizes to every material-assigned body (plus sources and\nsnapshot planes); ``spacing`` adds background medium around that bound.\nThe PML sits *inside* the box (its outer ``pml_cells`` cells).\n\n:param spacing: background gap per face (default unit mm). A single value\n    for all faces, or ``{\"x0\": 5, \"z1\": \"10 mm\", ...}`` (faces x0 x1 y0\n    y1 z0 z1 = low/high x, y, z). Param expressions allowed.\n:param boundaries: full-wave boundary per face, ``'PML'`` or ``'PEC'``;\n    single value or dict. Faces carrying a modal port / beam are forced\n    by the port at export regardless.\n:param pml_cells: PML depth in cells (integer 1..64).\n:param background: material filling empty space (name/label), e.g.\n    ``\"Vacuum\"``. Re-derives the cell size, as the Domain panel does.\n:param es_boundaries: electrostatic boundary per face, ``'ground'``\n    (phi = 0) or ``'symmetry'`` (no normal field)."
+  },
+  {
+   "name": "set_excitation",
+   "category": "excitation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": null
+    },
+    {
+     "name": "excitation",
+     "default": null
+    },
+    {
+     "name": "index",
+     "default": 0
+    }
+   ],
+   "doc": "Change the temporal waveform of a source, beam or port.\n\nUse to retune an existing excitation (frequency, bandwidth, amplitude,\nwaveform family) without recreating the object. Parameters left out keep\ntheir current values; ``type`` may be omitted to keep the current family.\n\n:param obj: the Source / Gaussian beam / LumpedPort / ModalPort (name or\n    label).\n:param excitation: waveform dict (see module doc), e.g.\n    ``{\"type\": \"gaussian_sine\", \"frequency\": \"5 GHz\", \"fmax\": \"2 GHz\"}``.\n:param index: drive row for a multi-conductor modal port (0 = first row,\n    in the order of its ``Conductors`` table); 0 for everything else.\n:returns: the modified object.\n\nA lumped port with ``drive=\"none\"`` stores the waveform but does not use\nit until it gets a drive. The auto label follows the change."
+  },
+  {
+   "name": "set_material",
+   "category": "material",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "material",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "eps",
+     "default": null
+    },
+    {
+     "name": "mu",
+     "default": null
+    },
+    {
+     "name": "sigma",
+     "default": null
+    },
+    {
+     "name": "pec",
+     "default": null
+    },
+    {
+     "name": "color",
+     "default": null
+    }
+   ],
+   "doc": "Edit an existing material (the New/Edit Material panel's fields).\n\n``None`` leaves a field unchanged. Units as in :func:`create_material`.\nTurning ``pec`` on gives its bodies conductor (potential) properties."
+  },
+  {
+   "name": "set_mesh",
+   "category": "simulation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "cell_size",
+     "default": null
+    },
+    {
+     "name": "cells_per_wavelength",
+     "default": null
+    },
+    {
+     "name": "cells_per_feature",
+     "default": null
+    },
+    {
+     "name": "nonuniform",
+     "default": null
+    },
+    {
+     "name": "max_grading",
+     "default": null
+    },
+    {
+     "name": "min_cell_size",
+     "default": null
+    },
+    {
+     "name": "curvature_refinement",
+     "default": null
+    }
+   ],
+   "doc": "Set the grid: cell size, resolution rules and non-uniform grading.\n\nIn full wave the default cell size is ``c / (fmax * cells_per_wavelength\n* n)``; in electrostatics it is the thinnest assigned feature divided by\n``cells_per_feature``. Like the Domain panel, changing a resolution rule\n(or the grid type) without giving ``cell_size`` re-derives it.\n\n:param cell_size: ``\"auto\"`` (derive), one length for cubic cells, or\n    ``[dx, dy, dz]`` (default unit mm; param expressions allowed). With a\n    non-uniform grid it is the coarse (background) target.\n:param cells_per_wavelength: integer >= 4 (full wave), default 20.\n:param cells_per_feature: integer >= 1 (electrostatic), default 10.\n:param nonuniform: graded non-uniform (snapped) grid on/off.\n:param max_grading: largest neighbour cell-size ratio, 1.0..3.0.\n:param min_cell_size: smallest cell the snapper may create (mm, 0 = no\n    limit).\n:param curvature_refinement: refinement factor on curved surfaces\n    (>= 1, 1 = off).\n:returns: :func:`mesh_info` after the change."
+  },
+  {
+   "name": "set_monitor_path",
+   "category": "monitor",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "monitor",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": null
+    },
+    {
+     "name": "circle",
+     "default": null
+    }
+   ],
+   "doc": "Give a voltage/current/field-along-curve monitor a new path.\n\nThe equivalent of dropping a sketch onto the monitor in the tree: the\ncurve is linked, an auto label is updated, a field-along-curve monitor's\nvertex range restarts (0 .. end), and the domain re-sizes. The previous\npath object is left in the document.\n\n:param monitor: the monitor (name or label).\n:param path: points or an existing curve object, as in\n    :func:`add_voltage_monitor` / :func:`add_current_monitor`.\n:param circle: ``{\"center\", \"radius\", \"normal\"}`` (current and\n    field-along-curve monitors only).\n:returns: the monitor.\n\nExample: ``set_monitor_path(sim, \"Voltage Monitor (Gap)\", path=\"Gap\")``"
+  },
+  {
+   "name": "set_object_props",
+   "category": "setup",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": null
+    },
+    {
+     "name": "props",
+     "default": null
+    }
+   ],
+   "doc": "Set properties of a setup object (source, port, monitor, material,\nDomain, Simulation) by name, with validation.\n\nUse :func:`get_object_props` first to see names, dimensions and units.\nValues follow the quantity rules (number in the storage unit, ``\"2 GHz\"``,\nor ``\"=PARAM\"`` to bind a parameter); enumerations accept any listed\nchoice (case-insensitive); links take object names/labels; vectors take\n``[x, y, z]``. Read-only/derived properties are refused.\n\n:param props: ``{\"Frequency\": \"2.4 GHz\", \"Position\": [0, 0, \"=H/2\"]}``."
+  },
+  {
+   "name": "set_potential",
+   "category": "electrostatics",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "body",
+     "default": null
+    },
+    {
+     "name": "mode",
+     "default": "potential"
+    },
+    {
+     "name": "volts",
+     "default": null
+    },
+    {
+     "name": "charge",
+     "default": null
+    },
+    {
+     "name": "unset_default",
+     "default": null
+    }
+   ],
+   "doc": "Set an electrostatic conductor condition on a PEC body.\n\nUse in an electrostatic simulation to hold a conductor at a potential, or\nlet it float at a fixed charge. Same effect as the *Set Potential* panel's\nrow for that body (plus its \"Conductors nobody set\" combo).\n\nA body on ``default`` takes the condition of any conductor it touches,\nelse the document fallback (*unset_default*). Touching bodies given two\ndifferent conditions are a conflict the solver refuses; the result lists\nany conflict found.\n\n:param body: the PEC body (name or label); it must be assigned to a PEC\n    material.\n:param mode: ``\"potential\"`` (held at *volts*), ``\"floating\"`` (holds\n    *charge*, its potential is solved for) or ``\"default\"``.\n:param volts: potential in V (quantity or ``\"=PARAM\"``); None keeps the\n    stored value. Stored whatever the mode, so switching back restores it.\n:param charge: floating charge in coulombs (number) or ``\"5 pC\"``; None\n    keeps the stored value.\n:param unset_default: optional document fallback for bodies nobody set:\n    ``\"ground\"`` (0 V) or ``\"float\"`` (0 C).\n:returns: ``{\"body\", \"mode\", \"volts\", \"charge_C\", \"held_at\", \"origin\",\n    \"unset_default\", \"conflicts\"}`` -- the resolved condition.\n\nExample::\n\n    set_potential(body=\"Electrode\", mode=\"potential\", volts=\"5 V\")"
+  },
+  {
+   "name": "set_run_settings",
+   "category": "simulation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "max_time",
+     "default": null
+    },
+    {
+     "name": "max_frequency",
+     "default": null
+    },
+    {
+     "name": "time_unit",
+     "default": null
+    },
+    {
+     "name": "frequency_unit",
+     "default": null
+    },
+    {
+     "name": "subpixel",
+     "default": null
+    },
+    {
+     "name": "conformal_pec",
+     "default": null
+    },
+    {
+     "name": "conformal_area_threshold",
+     "default": null
+    }
+   ],
+   "doc": "Set the Simulation panel's run settings. ``None`` leaves a value as is.\n\n:param max_time: simulated time span (default unit s; e.g. ``\"5 ns\"``,\n    or a param expression ``\"=T_MAX\"``). FDTD steps = max_time / dt.\n:param max_frequency: highest frequency of interest (default unit Hz;\n    e.g. ``\"10 GHz\"``). Drives the default cell size: changing it\n    re-derives the Domain's Dx/Dy/Dz like the Simulation panel does.\n:param time_unit: display unit for times in the GUI (s ms us ns ps fs).\n:param frequency_unit: display unit for frequencies (Hz kHz MHz GHz THz).\n:param subpixel: subpixel smoothing of dielectric interfaces (bool).\n:param conformal_pec: conformal (cut-cell) PEC conductors (bool).\n:param conformal_area_threshold: starting clamp fraction, 0 <= x < 1."
+  },
+  {
+   "name": "set_solver_mode",
+   "category": "simulation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "mode",
+     "default": "fdtd"
+    },
+    {
+     "name": "extract_capacitance",
+     "default": null
+    },
+    {
+     "name": "unset_conductors",
+     "default": null
+    }
+   ],
+   "doc": "Switch between full-wave FDTD and electrostatics.\n\nSwitching re-derives the Domain cell size from the new driver (max\nfrequency in FDTD, thinnest assigned feature in electrostatics), exactly\nlike the Simulation panel.\n\n:param mode: ``'fdtd'`` or ``'electrostatic'``.\n:param extract_capacitance: electrostatic only -- also extract the\n    capacitance matrix (one extra solve per conductor). Default unchanged.\n:param unset_conductors: electrostatic only -- what a PEC body with no\n    potential set (and touching none that has one) does: ``'grounded'``\n    (0 V) or ``'floating'`` (0 C)."
+  },
+  {
+   "name": "set_visibility",
+   "category": "preview",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "objects",
+     "default": null
+    },
+    {
+     "name": "visible",
+     "default": true
+    }
+   ],
+   "doc": "Show or hide objects in the 3D view (no effect on the simulation).\n\n:param objects: an object reference, a list of them, or ``\"domain\"`` for\n    the Domain box/grid.\n:param visible: true to show, false to hide."
+  },
+  {
+   "name": "sync_params_to_spreadsheet",
+   "category": "params",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "params",
+     "default": null
+    },
+    {
+     "name": "remove_missing",
+     "default": true
+    }
+   ],
+   "doc": "Write resolved parameters into the ``Params`` sheet and recompute.\n\nCalled by the MCP server after it has parsed and validated PARAMS.md --\nthe file wins: any value edited by hand in FreeCAD is overwritten and\nreported as drift.\n\n:param params: ``{NAME: {\"value\": number_in_storage_unit | \"text\",\n    \"unit\": storage_unit, \"description\": \"...\"}}``.\n:param remove_missing: drop sheet rows whose name is no longer in\n    *params* (only when nothing is bound to them; otherwise kept and\n    reported).\n:returns: ``{\"created\": [...], \"updated\": [...], \"drift\": [{\"name\",\n    \"sheet_value\", \"file_value\"}], \"removed\": [...],\n    \"kept_missing_bound\": [...], \"unknown_references\": [{\"object\",\n    \"property\", \"name\"}], \"unused\": [...], \"recompute_errors\": [...]}``."
+  },
+  {
+   "name": "transform",
+   "category": "geometry",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": "__required__"
+    },
+    {
+     "name": "translate",
+     "default": null
+    },
+    {
+     "name": "rotate_axis",
+     "default": "z"
+    },
+    {
+     "name": "angle",
+     "default": 0
+    },
+    {
+     "name": "center",
+     "default": null
+    }
+   ],
+   "doc": "Move and/or rotate an object relative to its current placement.\n\nUse to reposition existing geometry (also imported STEP parts). The\nrotation (if *angle* != 0) is applied first, about *center*, then the\ntranslation. One undo step. Objects whose Placement is bound to\nparameters are refused -- change the parameters instead.\n\n:param obj: the object (name or label).\n:param translate: ``[dx, dy, dz]`` (mm / quantities; no param\n    expressions -- this is a relative, one-off change).\n:param rotate_axis: ``\"x\"|\"y\"|\"z\"`` or ``[x, y, z]``.\n:param angle: rotation angle in degrees (number or \"90 deg\"/\"1.57 rad\").\n:param center: ``[x, y, z]`` rotation centre (mm); default the centre of\n    the object's bounding box.\n:returns: the modified object.\n\nExample: ``transform(obj=\"Patch\", translate=[0, 0, 1.6])``"
+  },
+  {
+   "name": "unassign_material",
+   "category": "material",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "bodies",
+     "default": null
+    }
+   ],
+   "doc": "Remove bodies from whatever material holds them."
+  },
+  {
+   "name": "unbind_param",
+   "category": "params",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": null
+    },
+    {
+     "name": "prop",
+     "default": null
+    }
+   ],
+   "doc": "Remove the expression on ``obj.prop`` (its current value stays)."
+  },
+  {
+   "name": "validate_setup",
+   "category": "setup",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "max_cells",
+     "default": null
+    },
+    {
+     "name": "throughput",
+     "default": null
+    }
+   ],
+   "doc": "Check the setup before running; nothing is voxelized or written.\n\n:param max_cells: hard cap on the total cell count (e.g. the PARAMS\n    ``MAX_NUM_CELLS``); exceeding it is an error.\n:param throughput: assumed solver speed in cell-updates per second for\n    the runtime estimate (default 1e8, a rough multicore numba figure).\n:returns: ``{\"ok\": bool, \"errors\": [...], \"warnings\": [...],\n    \"estimates\": {\"cells\", \"total_cells\", \"memory_MB\", \"dt_s\", \"steps\",\n    \"runtime_s\"}}``. ``ok`` is false when there is any error."
+  },
+  {
+   "name": "voxel_preview",
+   "category": "preview",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "plane",
+     "default": "z"
+    },
+    {
+     "name": "offset",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": null
+    },
+    {
+     "name": "quantity",
+     "default": "material"
+    },
+    {
+     "name": "show_grid",
+     "default": true
+    }
+   ],
+   "doc": "Render what the solver will see: the voxelized materials on a plane.\n\nVoxelizes the document (like a run's export, but nothing is written to a\nrun folder) and draws one grid slice: PEC black, dielectrics coloured by\npermittivity (or conductivity), with the cell grid. Useful to check that\nthin features survive the mesh. Can take a while on fine grids.\n\n:param plane: slice normal ``'x'|'y'|'z'``.\n:param offset: slice position along that axis (default: domain centre;\n    default unit mm).\n:param path: output ``.png``.\n:param quantity: ``'material'`` (eps + PEC), ``'eps'``, ``'sigma'`` or\n    ``'pec'``.\n:param show_grid: draw cell boundaries (skipped above 300 lines).\n:returns: ``{\"path\", \"plane\", \"offset_mm\", \"index\", \"cells\", \"pec_cells\",\n    \"materials_seen\": [eps values]}``."
+  }
+ ]
+}

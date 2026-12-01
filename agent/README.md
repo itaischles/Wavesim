@@ -1,0 +1,153 @@
+# Wavesim AI Agent
+
+An AI agent for VS Code (GitHub Copilot agent mode, or Claude Code) that drives an
+electromagnetic simulation workflow — specification ↔ CAD → setup → run →
+results — in the user's **live FreeCAD window** with the Wavesim
+FDTD/electrostatic solver and its FreeCAD workbench. It consists of the custom
+**Wavesim** agent and its skills ([.github/](.github/)) and the MCP tool server
+`wavesim_agent_mcp`. The agent works only through a curated set of MCP tools: it
+never runs code and never writes arbitrary files.
+
+Related repositories:
+[Wavesim](https://github.com/itaischles/Wavesim) (solver) and
+[Wavesim-FreeCAD-Workbench](https://github.com/itaischles/Wavesim-FreeCAD-Workbench)
+(FreeCAD workbench with the Agent bridge).
+
+```
+VS Code chat ──MCP stdio──► wavesim_agent_mcp ──XML-RPC 127.0.0.1──► FreeCAD + Wavesim workbench (Agent bridge)
+                                   └──subprocess──► runner.py / exporter.py in the Wavesim Python (visible console)
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
+[docs/TOOLS.md](docs/TOOLS.md) for the tool catalogue.
+
+## Requirements
+
+* Windows 10/11.
+* **FreeCAD 1.1** (bundled Python 3.11).
+* The **Wavesim workbench** (current `master`, which includes the scripting API
+  and the Agent bridge), installed as
+  `%APPDATA%\FreeCAD\v1-1\Mod\wavesim-workbench`.
+* The **Wavesim** solver repository and a Python (≥ 3.10) with `numpy scipy
+  numba matplotlib pillow` (the "Wavesim Python"; the workbench's Settings dialog
+  calls it *Solver Python interpreter*). Optional: `PySpice` + ngspice for SPICE
+  ports, `ffmpeg` on PATH for MP4 animations.
+* Python ≥ 3.10 for this repository's MCP server (a venv;
+  [uv](https://docs.astral.sh/uv/) recommended) and VS Code with GitHub Copilot.
+
+## Setup
+
+1. **Workbench** (clone it into FreeCAD's Mod folder, or update an existing one):
+   ```powershell
+   git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim-workbench"
+   # existing clone:
+   cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim-workbench; git checkout master; git pull
+   ```
+2. **Wavesim Python** (if not done yet):
+   ```powershell
+   <wavesim python> -m pip install numpy scipy numba matplotlib pillow
+   ```
+   In FreeCAD: *Wavesim → Settings* → set the solver Python and the Wavesim
+   repository.
+3. **MCP server venv:**
+   ```powershell
+   cd <this repo>
+   uv venv --python 3.12 .venv
+   uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
+   ```
+   (or `python -m venv .venv; .venv\Scripts\pip install -e ".[dev]"`).
+4. **Agent config** — `%APPDATA%\wavesim-agent\config.json` (override the path
+   with the `WAVESIM_AGENT_CONFIG` environment variable). Copy
+   [config.example.json](config.example.json) and fill in your paths, or let the
+   agent do it with `set_config` during first-time setup:
+
+   | key | meaning |
+   |---|---|
+   | `freecad_bin` | FreeCAD's `bin` folder |
+   | `workbench_path` | the workbench folder (contains `runner.py`) |
+   | `wavesim_path` | the Wavesim repository (contains `wavesim/`) |
+   | `wavesim_python` | the Wavesim Python executable |
+   | `projects_root` | folder for agent projects |
+   | `rpc_host` / `rpc_port` | always `127.0.0.1` / default `9875` |
+   | `rpc_token` | leave empty to use the token FreeCAD stores in its Wavesim settings |
+   | `backend` | `auto`, `numba` or `numpy` |
+   | `ngspice_dll` | optional, for SPICE ports |
+
+5. **Enable the Agent bridge** in FreeCAD: switch to the Wavesim workbench and
+   press *Agent Bridge On/Off* (next to *Settings*). The status bar shows
+   **Agent bridge: ON (127.0.0.1:9875)**. In *Wavesim → Settings → Agent bridge*
+   you can tick *Start the Agent bridge when FreeCAD starts*, change the port, and
+   copy/regenerate the token.
+6. **Register the MCP server in VS Code:** opening this folder is enough —
+   [.vscode/mcp.json](.vscode/mcp.json) registers the `wavesim` server
+   (`${workspaceFolder}/.venv/Scripts/python.exe -m wavesim_agent_mcp.server`,
+   stdio). Start it from the MCP view or the chat tools picker. To use it from
+   another workspace, add the same entry to that workspace's `.vscode/mcp.json`
+   (with absolute paths) or to your user MCP configuration.
+   **Claude Code:** [.mcp.json](.mcp.json) registers the same server; Claude
+   Code asks once to approve it when you open this folder (`/mcp` shows its
+   status). Claude Code starts it from this folder, so the relative venv path
+   works only with this folder open as the workspace.
+7. In chat, ask the agent to run `check_environment`; every required item should
+   pass.
+
+## Using the agent
+
+The repository ships a custom Copilot agent, **Wavesim**
+([.github/agents/wavesim.agent.md](.github/agents/wavesim.agent.md)), with skills
+for every phase in [.github/skills/](.github/skills/) (first-time setup, new
+project, specification iterated with the live model build, setup, run, results,
+sweeps, resume, and a cited physics guide). Pick **Wavesim** in the Chat view's
+agent picker with FreeCAD open and the Agent bridge on. The agent can only use
+the `wavesim` MCP tools (plus read-only access to load its skills).
+
+**Claude Code:** open this folder, start a new Claude Code chat and type
+`/wavesim` (optionally followed by your request, e.g. `/wavesim resume coax`).
+The [wavesim skill](.claude/skills/wavesim/SKILL.md) loads the same agent file
+and skills from `.github/` and maps the Copilot specifics to Claude Code. Claude
+Code itself has file-edit and terminal tools; the agent's rules forbid using
+them, but unlike Copilot this is not enforced by a tool list.
+
+See [docs/USING_THE_AGENT.md](docs/USING_THE_AGENT.md) for the user guide,
+[docs/AGENT_TEST_LOG.md](docs/AGENT_TEST_LOG.md) for the test scenarios and
+[docs/MISSING_TOOLS.md](docs/MISSING_TOOLS.md) for known tool gaps.
+
+## Tests
+
+```powershell
+# MCP server unit tests (no FreeCAD needed)
+.venv\Scripts\python.exe -m pytest -q
+# + console launcher integration tests (opens console windows, runs the solver)
+$env:WAVESIM_RUN_INTEGRATION=1; .venv\Scripts\python.exe -m pytest -q tests\test_runs.py
+# workbench API tests (headless FreeCAD)
+cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim-workbench
+& "<FreeCAD>\bin\freecadcmd.exe" tests\run_api_tests.py      # ends with "API TESTS: OK"
+# exporter gate (Wavesim Python)
+<wavesim python> tools\check_exporter.py
+# end-to-end smoke test: FreeCAD GUI open with the bridge on
+.venv\Scripts\python.exe scripts\smoke_e2e.py
+```
+
+## Maintenance
+
+* After changing the workbench scripting API: re-dump the catalog with
+  `"<FreeCAD>\bin\freecadcmd.exe" scripts\dump_api_catalog.py`, then regenerate the
+  tool reference with `.venv\Scripts\python.exe scripts\gen_tools_doc.py`.
+* Bump `API_VERSION` (workbench `api_common.py`) and
+  `EXPECTED_API_VERSION` (`rpc_client.py`) together on incompatible changes.
+
+## Documentation
+
+* [docs/TOOLS.md](docs/TOOLS.md) — every tool: purpose, arguments with units,
+  returns, errors, example call.
+* [docs/PARAMS_FORMAT.md](docs/PARAMS_FORMAT.md) — PARAMS.md syntax, units,
+  expressions, sync and binding.
+* [docs/PROJECT_LAYOUT.md](docs/PROJECT_LAYOUT.md) — project folders, run files,
+  fingerprints and automatic archiving.
+* [docs/OUTPUT_FORMATS.md](docs/OUTPUT_FORMATS.md) — exported results.
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, threads, security.
+* [docs/USING_THE_AGENT.md](docs/USING_THE_AGENT.md) — user guide for the Wavesim
+  agent.
+* [docs/MISSING_TOOLS.md](docs/MISSING_TOOLS.md) — missing tools and known
+  limitations.
+* [docs/AGENT_TEST_LOG.md](docs/AGENT_TEST_LOG.md) — agent acceptance scenarios.
