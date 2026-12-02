@@ -54,4 +54,5 @@ results exporter in an appendix. See the [changelog](CHANGELOG.md) for what chan
 between versions.
 
 Workbench checks live in `workbench/tools`; existing `tools/check_*.py` commands
-remain available as compatibility launchers.
+remain available as compatibility launchers. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for how the kernel, workbench and agent fit together and how to test each one.
