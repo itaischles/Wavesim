@@ -123,13 +123,14 @@ import os
 
 import FreeCAD
 
+from wavesim_gui.paths import ICONS_DIR
+
 
 # --------------------------------------------------------------------------- #
 # Constants
 # --------------------------------------------------------------------------- #
 
-_WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
-_ICONS_DIR = os.path.join(_WB_DIR, "Resources", "icons")
+_ICONS_DIR = ICONS_DIR
 # The cut's own icon is the on/off button: with the task panel gone there is
 # nothing else for it to be.
 _XSEC_ICON = os.path.join(_ICONS_DIR, "cross_section.svg")

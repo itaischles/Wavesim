@@ -8,10 +8,9 @@ FDTD/electrostatic solver and its FreeCAD workbench. It consists of the custom
 `wavesim_agent_mcp`. The agent works only through a curated set of MCP tools: it
 never runs code and never writes arbitrary files.
 
-Related repositories:
-[Wavesim](https://github.com/itaischles/Wavesim) (solver) and
-[Wavesim-FreeCAD-Workbench](https://github.com/itaischles/Wavesim-FreeCAD-Workbench)
-(FreeCAD workbench with the Agent bridge).
+This is the `agent/` component of the combined Wavesim repository, alongside
+the solver (`kernel/`) and the FreeCAD workbench with the Agent bridge (repository
+root).
 
 ```
 VS Code chat ──MCP stdio──► wavesim_agent_mcp ──XML-RPC 127.0.0.1──► FreeCAD + Wavesim workbench (Agent bridge)
@@ -27,9 +26,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
 * **FreeCAD 1.1** (bundled Python 3.11).
 * The **Wavesim workbench** (current `master`, which includes the scripting API
   and the Agent bridge), installed as
-  `%APPDATA%\FreeCAD\v1-1\Mod\wavesim-workbench`.
-* The **Wavesim** solver repository and a Python (≥ 3.10) with `numpy scipy
-  numba matplotlib pillow` (the "Wavesim Python"; the workbench's Settings dialog
+  `%APPDATA%\FreeCAD\v1-1\Mod\wavesim` (the legacy
+  `wavesim-workbench` folder remains supported).
+* A Python (≥ 3.10) with `numpy scipy numba matplotlib pillow` for the solver
+  bundled under `kernel/` (the "Wavesim Python"; the workbench's Settings dialog
   calls it *Solver Python interpreter*). Optional: `PySpice` + ngspice for SPICE
   ports, `ffmpeg` on PATH for MP4 animations.
 * Python ≥ 3.10 for this repository's MCP server (a venv;
@@ -39,19 +39,19 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
 
 1. **Workbench** (clone it into FreeCAD's Mod folder, or update an existing one):
    ```powershell
-   git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim-workbench"
+   git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim"
    # existing clone:
-   cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim-workbench; git checkout master; git pull
+   cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim; git checkout master; git pull
    ```
 2. **Wavesim Python** (if not done yet):
    ```powershell
    <wavesim python> -m pip install numpy scipy numba matplotlib pillow
    ```
-   In FreeCAD: *Wavesim → Settings* → set the solver Python and the Wavesim
-   repository.
+   In FreeCAD: *Wavesim → Settings* → set the solver Python (the solver path
+   defaults to the bundled `kernel/`).
 3. **MCP server venv:**
    ```powershell
-   cd <this repo>
+   cd <workbench>\agent
    uv venv --python 3.12 .venv
    uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
    ```
@@ -65,7 +65,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
    |---|---|
    | `freecad_bin` | FreeCAD's `bin` folder |
    | `workbench_path` | the workbench folder (contains `runner.py`) |
-   | `wavesim_path` | the Wavesim repository (contains `wavesim/`) |
+   | `wavesim_path` | the folder containing `wavesim/`: normally `<workbench>\kernel` |
    | `wavesim_python` | the Wavesim Python executable |
    | `projects_root` | folder for agent projects |
    | `rpc_host` / `rpc_port` | always `127.0.0.1` / default `9875` |
@@ -120,7 +120,7 @@ See [docs/USING_THE_AGENT.md](docs/USING_THE_AGENT.md) for the user guide,
 # + console launcher integration tests (opens console windows, runs the solver)
 $env:WAVESIM_RUN_INTEGRATION=1; .venv\Scripts\python.exe -m pytest -q tests\test_runs.py
 # workbench API tests (headless FreeCAD)
-cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim-workbench
+cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim
 & "<FreeCAD>\bin\freecadcmd.exe" tests\run_api_tests.py      # ends with "API TESTS: OK"
 # exporter gate (Wavesim Python)
 <wavesim python> tools\check_exporter.py

@@ -34,7 +34,7 @@ print(api.validate_setup(sim))
   `{"at_z": 1.6}`, `{"near_point": [x, y, z]}` — never by index.
 * Errors are raised as `api.ApiError` with a readable message; nothing opens a
   dialog.
-* `docs/API_INVENTORY.md` lists every toolbar command and the matching function;
+* [`API_INVENTORY.md`](API_INVENTORY.md) lists every toolbar command and the matching function;
   `help(api.add_lumped_port)` shows units and examples.
 
 ## Agent bridge

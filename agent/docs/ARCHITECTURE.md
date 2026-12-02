@@ -28,7 +28,7 @@ FreeCAD 1.1 GUI (visible to the user)    (new console window, Job Object:
   domain/mesh, geometry (Part), sources/ports, monitors, params/bindings,
   fingerprint, previews, job export, results loading, document operations. GUI
   commands call the same creation helpers ("one creation path"). Documented in
-  the workbench's `docs/API_INVENTORY.md`.
+  the workbench's `workbench/docs/API_INVENTORY.md`.
 * `wavesim_gui/bridge.py` — opt-in XML-RPC listener (toolbar *Agent Bridge
   On/Off*, auto-start setting). Binds 127.0.0.1 only, token required, dispatches
   **only** functions registered with `@api_function` (no eval/exec, no attribute

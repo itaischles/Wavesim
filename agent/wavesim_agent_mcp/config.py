@@ -55,6 +55,20 @@ def config_path() -> Path:
     return agent_home() / "config.json"
 
 
+def find_workbench_runner(appdata: Path | str | None = None) -> Path | None:
+    """Find the combined checkout, retaining the legacy folder as fallback."""
+    root = Path(appdata or os.environ.get("APPDATA", "")) / "FreeCAD"
+    if not root.is_dir():
+        return None
+    for version in sorted(root.iterdir(), key=lambda path: path.name, reverse=True):
+        mod = version / "Mod"
+        for folder in ("wavesim", "wavesim-workbench"):
+            runner = mod / folder / "runner.py"
+            if runner.is_file():
+                return runner
+    return None
+
+
 def generate_token() -> str:
     return secrets.token_urlsafe(32)
 

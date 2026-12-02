@@ -73,17 +73,19 @@ Either way, `numba` is optional (PyPI wheel; works with the current numpy).
 
 ---
 
-## 3. Clone the repository
+## 3. Get the code
+
+The solver is the `kernel/` folder of the combined Wavesim repository:
 
 ```bat
-git clone https://github.com/itaischles/Wavesim.git
-cd Wavesim
+git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench.git Wavesim
+cd Wavesim\kernel
 ```
 
-The directory layout is:
+The kernel layout is:
 
 ```
-Wavesim\
+kernel\
 ├── README.md
 ├── wavesim\                  ← the solver package (import name: wavesim)
 │   ├── __init__.py
@@ -106,12 +108,12 @@ Wavesim\
 
 ## 4. Run a simulation
 
-Run scripts **from the project root** (or add the repo to `sys.path`) with the
+Run scripts **from the `kernel` folder** (or add it to `sys.path`) with the
 environment active — `conda activate wavesim` (Option A) or the venv activate
 (Option B):
 
 ```bat
-cd Wavesim
+cd Wavesim\kernel
 conda activate wavesim           :: Option A;  Option B: .venv\Scripts\activate
 python your_script.py
 ```

@@ -127,7 +127,7 @@ def _stagger_of(comp):
 
 
 def _wavesim_repo_candidates(job):
-    """Where the ``wavesim`` package may live: job, env, workbench settings."""
+    """Where ``wavesim`` may live: job, env, workbench settings, bundled kernel."""
     out = []
     for repo in ((job or {}).get("wavesim_path"),
                  os.environ.get("WAVESIM_PATH")):
@@ -141,6 +141,9 @@ def _wavesim_repo_candidates(job):
             data = _read_json(path) or {}
             if data.get("wavesim_path"):
                 out.append(data["wavesim_path"])
+    kernel = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kernel")
+    if os.path.isfile(os.path.join(kernel, "wavesim", "__init__.py")):
+        out.append(kernel)
     return out
 
 

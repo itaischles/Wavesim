@@ -39,14 +39,14 @@ import FreeCAD
 from wavesim_gui.commands import active_simulation, fdtd_only_active
 from wavesim_gui import expressions, labels as labels_mod, units
 from wavesim_gui import excitation as exc
+from wavesim_gui.paths import RESOURCES_DIR
 
 
 # --------------------------------------------------------------------------- #
 # Constants
 # --------------------------------------------------------------------------- #
 
-_WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
-_RESOURCES_DIR = os.path.join(_WB_DIR, "Resources")
+_RESOURCES_DIR = RESOURCES_DIR
 # The 24x24 SVG icon set (grouped by colour: blue setup, amber sources,
 # teal monitors).
 _ICONS_DIR = os.path.join(_RESOURCES_DIR, "icons")

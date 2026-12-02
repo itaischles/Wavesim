@@ -139,9 +139,9 @@ pip install numba          # optional — only for the faster backend='numba'
 ```
 
 ```bash
-# then, either way, clone
-git clone https://github.com/itaischles/Wavesim.git
-cd Wavesim
+# then, either way, get the code (the solver is the kernel/ folder)
+git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench.git Wavesim
+cd Wavesim/kernel
 ```
 
 A minimal free-space pulse:
@@ -311,10 +311,10 @@ current for a one-way launch.
 
 ---
 
-## Repository layout
+## Kernel layout
 
 ```
-Wavesim/
+kernel/
 ├── README.md
 ├── wavesim/              # solver package
 │   ├── grid.py           # FDTDGrid dataclass, uniform + rectilinear construction

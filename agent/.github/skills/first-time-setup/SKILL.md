@@ -37,7 +37,8 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
 2. **FreeCAD** (`freecad_bin`): FreeCAD 1.1's `bin` folder. Why: the agent checks
    the installation and the version. → `set_config("freecad_bin", ...)`.
 3. **Wavesim workbench** (`workbench_path`): normally
-   `%APPDATA%\FreeCAD\v1-1\Mod\wavesim-workbench`. Why: runs are started and
+   `%APPDATA%\FreeCAD\v1-1\Mod\wavesim` (legacy `wavesim-workbench` remains
+   supported). Why: runs are started and
    exported with the workbench's `runner.py` / `exporter.py`. It must be a
    current `master` of Wavesim-FreeCAD-Workbench (it contains the scripting API
    and the Agent bridge; older checkouts lack `bridge.py` / `exporter.py`, which
@@ -56,7 +57,8 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
      `set_config("rpc_token", ...)`.
    - Port: only if the user changed it in FreeCAD → `set_config("rpc_port", N)`.
 5. **Wavesim repository** (`wavesim_path`): the folder that contains the
-   `wavesim/` package. Why: the solver code. → `set_config`.
+   `wavesim/` package, normally the workbench's bundled `kernel` folder
+   (`<workbench_path>\kernel`). Why: the solver code. → `set_config`.
 6. **Wavesim Python** (`wavesim_python`): the interpreter (conda env or venv
    `python.exe`) that has `numpy scipy numba matplotlib pillow` and can import
    `wavesim`. Why: runs execute in it, in a visible console window.

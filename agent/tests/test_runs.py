@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from wavesim_agent_mcp import progress, runs
+from wavesim_agent_mcp import config, progress, runs
 
 HERE = Path(__file__).parent
 
@@ -124,9 +124,8 @@ def _tools():
     wavesim = os.environ.get("WAVESIM_PATH") or s.get("wavesim_path")
     runner = os.environ.get("WAVESIM_RUNNER")
     if not runner:
-        hits = glob.glob(os.path.join(os.environ.get("APPDATA", ""), "FreeCAD", "*", "Mod",
-                                      "wavesim-workbench", "runner.py"))
-        runner = hits[0] if hits else None
+        found = config.find_workbench_runner()
+        runner = str(found) if found else None
     if not (python and wavesim and runner and os.path.isfile(python)):
         return None
     return {"python": os.path.normpath(python), "wavesim": os.path.normpath(wavesim),

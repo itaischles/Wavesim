@@ -23,17 +23,8 @@ import time
 import FreeCAD
 
 import wavesim_settings
+from wavesim_gui.paths import CONSOLE_RUNNER_PATH, RUNNER_PATH
 
-
-# Path to the conda-executed runner at the workbench root. FreeCAD ``exec``s the
-# init files without a stable ``__file__``, so derive it from the app-data dir.
-_WB_DIR = os.path.join(
-    FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench"
-)
-RUNNER_PATH = os.path.join(_WB_DIR, "runner.py")
-# The console wrapper a non-blocking run starts runner.py through (it runs under
-# the solver Python too, stdlib-only).
-CONSOLE_RUNNER_PATH = os.path.join(_WB_DIR, "console_runner.py")
 
 # Written by console_runner.py when runner.py exits by itself; its absence with
 # the console gone means the window was closed, i.e. the run was cancelled.

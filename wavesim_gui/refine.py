@@ -58,13 +58,14 @@ import os
 
 import FreeCAD
 
+from wavesim_gui.paths import ICONS_DIR
+
 
 # --------------------------------------------------------------------------- #
 # Constants
 # --------------------------------------------------------------------------- #
 
-_WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
-_ICONS_DIR = os.path.join(_WB_DIR, "Resources", "icons")
+_ICONS_DIR = ICONS_DIR
 _REFINE_ICON = os.path.join(_ICONS_DIR, "refine.svg")
 
 _MM_PER_M = 1000.0

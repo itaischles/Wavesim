@@ -8,21 +8,13 @@ selector. Command registration happens lazily in :meth:`Initialize`, which
 FreeCAD calls the first time the user activates the workbench.
 """
 
-import os
-
 import FreeCAD
 import FreeCADGui as Gui
 
+from wavesim_gui.paths import WORKBENCH_ICON
 
-# Locate this workbench's resources. FreeCAD ``exec``s the init files rather
-# than importing them as modules, so ``__file__`` is not available here; build
-# the path from the user's app-data directory instead.
-WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
-RESOURCES_DIR = os.path.join(WB_DIR, "Resources")
-
-# Workbench icon, from the 24x24 SVG set in Resources/icons (the old
-# placeholder wavesim_workbench.svg is still in Resources/).
-WB_ICON = os.path.join(RESOURCES_DIR, "icons", "wavesim.svg")
+# Workbench icon, from the 24x24 SVG set in Resources/icons.
+WB_ICON = WORKBENCH_ICON
 
 
 class WavesimWorkbench(Gui.Workbench):

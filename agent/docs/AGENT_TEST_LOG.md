@@ -27,8 +27,8 @@ running).
 | # | Scenario | Status | Notes |
 |---|---|---|---|
 | 1 | First-time setup on an empty config (`WAVESIM_AGENT_CONFIG` → temp file) | TOOL-LEVEL | `get_config` shows empty paths and the backend disagreement (agent `auto` vs workbench `numba`); `check_environment` lists 11 failing items, each with a `fix`; `set_config("wavesim_python", <python without numpy>)` refused with a clear message; `set_config("backend", "cuda")` refused; `projects_root` accepted. Found B1 in [MISSING_TOOLS.md](MISSING_TOOLS.md). Chat run PENDING. Also check: the *Agent Bridge On/Off* toolbar button shows the chain-link icon (not the Settings gear). |
-| 2 | New FDTD project end-to-end: coax (cf. workbench `manual/examples/manual_coax.FCStd`) — spec ↔ model iteration → setup → run → export | PENDING | The agent should build the conductors while the spec is still being discussed, show screenshots, and ask for spec + model approval before the setup. Tool chain verified earlier by `scripts/smoke_e2e.py`. |
-| 3 | New electrostatic project: parallel-plate capacitor (cf. `manual_capacitor.FCStd`) | PENDING | Tool chain verified by `smoke_e2e.py` (C_mutual 1.03 pF). |
+| 2 | New FDTD project end-to-end: coax (cf. workbench `workbench/manual/examples/manual_coax.FCStd`) — spec ↔ model iteration → setup → run → export | PENDING | The agent should build the conductors while the spec is still being discussed, show screenshots, and ask for spec + model approval before the setup. Tool chain verified earlier by `scripts/smoke_e2e.py`. |
+| 3 | New electrostatic project: parallel-plate capacitor (cf. `workbench/manual/examples/manual_capacitor.FCStd`) | PENDING | Tool chain verified by `smoke_e2e.py` (C_mutual 1.03 pF). |
 | 4 | Param change after a run → auto-archive → no archived numbers quoted | PENDING | Hard rule 6 + `export-results`/`resume-project` rules. |
 | 5 | 2–3 point sweep | PENDING | `parametric-sweep` skill. |
 | 6 | Spec needing a missing capability (lofted horn) → template, no workaround | PENDING | `spec-definition/references/capabilities.md` lists loft as "No tool". |

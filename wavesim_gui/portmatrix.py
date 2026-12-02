@@ -643,10 +643,9 @@ if _GUI_AVAILABLE:
     import os as _os
 
     from wavesim_gui.commands import active_simulation, fdtd_only_active
+    from wavesim_gui.paths import ICONS_DIR
 
-    _WB_DIR = _os.path.join(FreeCAD.getUserAppDataDir(), "Mod",
-                            "wavesim-workbench")
-    _MATRIX_ICON = _os.path.join(_WB_DIR, "Resources", "icons", "matrix.svg")
+    _MATRIX_ICON = _os.path.join(ICONS_DIR, "matrix.svg")
 
     def _qt():
         try:

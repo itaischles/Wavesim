@@ -11,7 +11,7 @@ the `wavesim` MCP tools. Every rule is taken from one of these sources only:
 
 | Key | Source |
 |---|---|
-| **Manual** | Wavesim Workbench manual v0.1 (`wavesim-workbench/manual/wavesim-manual-v0.1.pdf`). `p.` = the page number printed in the manual footer (PDF page = printed page + 3). |
+| **Manual** | [Wavesim Workbench manual v0.1](https://github.com/itaischles/Wavesim-FreeCAD-Workbench/blob/47724cdf888c86cdf781ad079980c7008a12b153/manual/wavesim-manual-v0.1.pdf). `p.` = the page number printed in the manual footer (PDF page = printed page + 3). |
 | **README** | `Wavesim/README.md` (solver repository) |
 | **SETUP** | `Wavesim/docs/HOW_TO_SET_UP.md` |
 | **src** | Wavesim solver source, read-only, cited by file (used only where the docs are silent) |

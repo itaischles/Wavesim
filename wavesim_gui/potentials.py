@@ -86,14 +86,14 @@ except ImportError:                                   # headless (freecadcmd)
 
 from wavesim_gui import materials as materials_mod
 from wavesim_gui.commands import UNSET_FLOAT, UNSET_GROUND
+from wavesim_gui.paths import ICONS_DIR
 
 
 # --------------------------------------------------------------------------- #
 # Constants
 # --------------------------------------------------------------------------- #
 
-_WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
-_ICONS_DIR = os.path.join(_WB_DIR, "Resources", "icons")
+_ICONS_DIR = ICONS_DIR
 _POTENTIAL_ICON = os.path.join(_ICONS_DIR, "potential.svg")
 
 # How close two solids must be, in millimetres, to count as touching for the

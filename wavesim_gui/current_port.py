@@ -31,13 +31,13 @@ import FreeCAD
 from wavesim_gui import labels as labels_mod
 from wavesim_gui import lumped_port as lumped_mod
 from wavesim_gui.commands import active_simulation, is_magnetostatic
+from wavesim_gui.paths import ICONS_DIR
 
 _TYPE = "CurrentPort"
 _TYPE_PROP = "WavesimType"
 _SOURCES_GROUP = "Sources"
 
-_WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
-_ICON = os.path.join(_WB_DIR, "Resources", "icons", "current_port.svg")
+_ICON = os.path.join(ICONS_DIR, "current_port.svg")
 
 # Amber like every source; the two terminals take the lumped port's +/- tints,
 # A (where current leaves into the gap) green and B red.

@@ -40,7 +40,7 @@ sim = api.new_simulation(App.ActiveDocument)
 api.create_material(sim, label="FR4", eps=4.4)
 ```
 
-[`wavesim_gui/api.py`](../wavesim_gui/api.py) is the single import. It imports
+[`wavesim_gui/api.py`](../../wavesim_gui/api.py) is the single import. It imports
 every `api_*` module listed below and re-exports each module's `__all__`, plus
 `API_VERSION`, `ApiError`, `describe`, `registered_functions` and
 `select_subshapes` from `api_common`. If one of the listed modules is missing
@@ -48,20 +48,20 @@ from an installation, the facade skips it. Any other import error is raised.
 
 | Module | Categories (registered functions) | Scope |
 |---|---|---|
-| [`api_common.py`](../wavesim_gui/api_common.py) | none | Conventions, registry, units, quantities, transactions, `describe`, selectors |
-| [`api_document.py`](../wavesim_gui/api_document.py) | `document` (8) | Create, open, save, recompute, activate, list and close documents |
-| [`api_simulation.py`](../wavesim_gui/api_simulation.py) | `simulation` (8), `material` (5), `setup` (5) | Simulation container, solver mode, run settings, domain, mesh, refinement, materials, generic setup edits, validation |
-| [`api_geometry.py`](../wavesim_gui/api_geometry.py) | `geometry` (20) | Part/Draft primitives, booleans, transforms, arrays, fillets, STEP import, checks |
-| [`api_excitation.py`](../wavesim_gui/api_excitation.py) | `excitation` (7), `electrostatics` (1), `magnetostatics` (2), `port_matrix` (3) | Sources, ports, beams, waveforms, conductor potentials, magnetostatic currents, port matrix |
-| [`api_monitors.py`](../wavesim_gui/api_monitors.py) | `monitor` (8) | Probes, snapshots, energy/dissipation, voltage/current, field along curve |
-| [`api_params.py`](../wavesim_gui/api_params.py) | `params` (7) | `Params` spreadsheet, expression bindings, model fingerprint |
-| [`api_preview.py`](../wavesim_gui/api_preview.py) | `preview` (4) | Screenshots, visibility, cross-section, voxel slice image |
-| [`api_run.py`](../wavesim_gui/api_run.py) | `run` (3) | Export a solver job, locate the runner, load results |
+| [`api_common.py`](../../wavesim_gui/api_common.py) | none | Conventions, registry, units, quantities, transactions, `describe`, selectors |
+| [`api_document.py`](../../wavesim_gui/api_document.py) | `document` (8) | Create, open, save, recompute, activate, list and close documents |
+| [`api_simulation.py`](../../wavesim_gui/api_simulation.py) | `simulation` (8), `material` (5), `setup` (5) | Simulation container, solver mode, run settings, domain, mesh, refinement, materials, generic setup edits, validation |
+| [`api_geometry.py`](../../wavesim_gui/api_geometry.py) | `geometry` (20) | Part/Draft primitives, booleans, transforms, arrays, fillets, STEP import, checks |
+| [`api_excitation.py`](../../wavesim_gui/api_excitation.py) | `excitation` (7), `electrostatics` (1), `magnetostatics` (2), `port_matrix` (3) | Sources, ports, beams, waveforms, conductor potentials, magnetostatic currents, port matrix |
+| [`api_monitors.py`](../../wavesim_gui/api_monitors.py) | `monitor` (8) | Probes, snapshots, energy/dissipation, voltage/current, field along curve |
+| [`api_params.py`](../../wavesim_gui/api_params.py) | `params` (7) | `Params` spreadsheet, expression bindings, model fingerprint |
+| [`api_preview.py`](../../wavesim_gui/api_preview.py) | `preview` (4) | Screenshots, visibility, cross-section, voxel slice image |
+| [`api_run.py`](../../wavesim_gui/api_run.py) | `run` (3) | Export a solver job, locate the runner, load results |
 
 There are **79** registered functions in total.
 
 **Bridge whitelist.** `@api_function(category, name=None)`
-([`api_common.py`](../wavesim_gui/api_common.py)) records a function in the
+([`api_common.py`](../../wavesim_gui/api_common.py)) records a function in the
 module-level registry. Registering a second function under the same name
 raises a `RuntimeError`. `registered_functions()` returns
 `{name: (function, category)}`. Registration is the *only* way a function
@@ -194,42 +194,42 @@ open on a double-click and the GUI-only buttons. "VP" means view provider.
 
 | GUI command id (menu text) | Object type / proxy / VP | API function(s) | Source |
 |---|---|---|---|
-| `Wavesim_NewSimulation` (New Simulation) | `App::DocumentObjectGroupPython` "Simulation" / `SimulationContainer` / `SimulationViewProvider`; it also creates the Domain, the Materials/Sources/Monitors groups and the Vacuum and PEC materials | `new_simulation`, `get_simulation` | [`commands.py`](../wavesim_gui/commands.py), [`api_simulation.py`](../wavesim_gui/api_simulation.py) |
-| Simulation panel (double-click Simulation) | `TaskSimulationPanel` editing the Simulation | `set_run_settings`, `set_solver_mode`, `mesh_info` (time steps) | [`commands.py`](../wavesim_gui/commands.py) |
-| Domain panel (double-click Domain) | `App::FeaturePython` "Domain" / `DomainObject` / `DomainViewProvider`; `TaskDomainPanel` | `set_domain`, `set_mesh`, `mesh_info` | [`domain.py`](../wavesim_gui/domain.py) |
-| `Wavesim_AssignMaterial` (New Material) | `App::FeaturePython` "Material" / `MaterialObject` / `MaterialViewProvider`; `TaskMaterialPanel` (also opened by double-clicking a material) | `create_material`, `set_material`, `list_materials` | [`materials.py`](../wavesim_gui/materials.py) |
-| Tree drag & drop of a body onto / off a material | `Material.Bodies` (LinkList); body tint; PEC body gets potential properties | `assign_material`, `unassign_material` | [`materials.py`](../wavesim_gui/materials.py) |
-| `Wavesim_RefineBody` (Refine Body Mesh) | `WavesimCellsX/Y/Z` integer properties on the **body**; `TaskRefinePanel` | `refine_body` | [`refine.py`](../wavesim_gui/refine.py) |
-| `Wavesim_AddSource` (Add Point Source) | "Source" / `SourceObject` / `SourceViewProvider` | `add_source`, `set_excitation` | [`source.py`](../wavesim_gui/source.py) |
-| `Wavesim_AddModalPort` (Add Modal Port) | "ModalPort" / `ModalPortObject` / `ModalPortViewProvider` | `add_modal_port`, `set_excitation` | [`modal_port.py`](../wavesim_gui/modal_port.py) |
-| `Wavesim_AddTEMSource` (legacy id of the same command) | same as `Wavesim_AddModalPort`; `tem_source.TEMSourceObject` is kept as an unpickling alias | `add_modal_port` | [`modal_port.py`](../wavesim_gui/modal_port.py), [`tem_source.py`](../wavesim_gui/tem_source.py) |
-| `Wavesim_AddGaussianBeam` (Add Gaussian Beam) | "GaussianBeam" / `GaussianBeamObject` / `GaussianBeamViewProvider` | `add_gaussian_beam`, `set_excitation` | [`gaussian_beam.py`](../wavesim_gui/gaussian_beam.py) |
-| `Wavesim_AddLumpedPort` (Add Lumped Port) | "LumpedPort" / `LumpedPortObject` / `LumpedPortViewProvider` | `add_lumped_port`, `set_excitation` | [`lumped_port.py`](../wavesim_gui/lumped_port.py) |
-| `Wavesim_AddSpiceLinePort` (Add SPICE Line Port) | "SpiceLinePort" / `SpiceLinePortObject` / `SpiceLinePortViewProvider` | `add_spice_line_port` | [`spice_port.py`](../wavesim_gui/spice_port.py) |
-| `Wavesim_AddSpiceTEMPort` (Add SPICE TEM Port) | "SpiceTEMPort" / `SpiceTEMPortObject` / `SpiceTEMPortViewProvider` (legacy) | `add_spice_tem_port` (new work: `add_modal_port(drive_mode="spice")`) | [`spice_port.py`](../wavesim_gui/spice_port.py) |
-| `Wavesim_SetPotential` (Set Potential) | no object: `WavesimConductorMode` / `WavesimPotential` / `WavesimFloatingCharge` on PEC bodies, `Simulation.UnsetConductorMode` | `set_potential` | [`potentials.py`](../wavesim_gui/potentials.py) |
-| `Wavesim_SetCurrent` (Set Current) + curve drop | "CurrentLoop" / `CurrentLoopObject` / `CurrentLoopViewProvider` | `add_current_loop` | [`current_loop.py`](../wavesim_gui/current_loop.py) |
-| `Wavesim_AddCurrentPort` (Add Current Port) | "CurrentPort" / `CurrentPortObject` / `CurrentPortViewProvider` | `add_current_port` | [`current_port.py`](../wavesim_gui/current_port.py) |
-| `Wavesim_AddProbe` (Add Probe) | "Probe" / `ProbeObject` / `ProbeViewProvider` | `add_probe` | [`monitors.py`](../wavesim_gui/monitors.py) |
-| `Wavesim_AddSnapshot` (Add Snapshot) | "Snapshot" / `SnapshotObject` / `SnapshotViewProvider` | `add_snapshot` | [`monitors.py`](../wavesim_gui/monitors.py) |
-| `Wavesim_AddEnergyMonitor` (Add Energy Monitor) | "EnergyMonitor" / `EnergyObject` / `EnergyViewProvider` | `add_energy_monitor` | [`monitors.py`](../wavesim_gui/monitors.py) |
-| `Wavesim_AddDissipationMonitor` (Add Dissipation Monitor) | "DissipationMonitor" / `DissipationObject` / `DissipationViewProvider` | `add_dissipation_monitor` | [`monitors.py`](../wavesim_gui/monitors.py) |
-| `Wavesim_AddVoltageMonitor` (Add Voltage Monitor) + curve drop | "VoltageMonitor" / `PathMonitorObject` / `PathMonitorViewProvider` | `add_voltage_monitor`, `set_monitor_path` | [`monitors.py`](../wavesim_gui/monitors.py) |
-| `Wavesim_AddCurrentMonitor` (Add Current Monitor) + curve drop | "CurrentMonitor" / `PathMonitorObject` / `PathMonitorViewProvider` | `add_current_monitor`, `set_monitor_path` | [`monitors.py`](../wavesim_gui/monitors.py) |
-| `Wavesim_AddFieldLineMonitor` (Add Field Along Curve) + curve drop | "FieldLineMonitor" / `FieldLineObject` / `FieldLineViewProvider` | `add_field_line_monitor`, `set_monitor_path` | [`monitors.py`](../wavesim_gui/monitors.py) |
-| `Wavesim_Run` (Run Simulation) | voxelize → `job.json` + `materials.npz` → out-of-process `runner.py` → Results group | `export_job` + external `runner.py` (`runner_path`) + `load_results` | [`commands.py`](../wavesim_gui/commands.py), [`run.py`](../wavesim_gui/run.py), [`job.py`](../wavesim_gui/job.py), [`api_run.py`](../wavesim_gui/api_run.py) |
-| `Wavesim_PortMatrix` (Port Matrix (Z / Y)) | modal picker → N runs → Port Matrix results group | `configure_port_matrix`, `export_port_matrix_jobs`, `load_port_matrix_results` | [`portmatrix.py`](../wavesim_gui/portmatrix.py) |
-| `Wavesim_CrossSectionToggle` (Cross Section On/Off) | state on the Domain (`WavesimXSec*`, `GridPlaneX/Y/Z`) | `cross_section(on=…, plane=…, offset=…, flip=…, style=…)` | [`crosssection.py`](../wavesim_gui/crosssection.py) |
-| `Wavesim_CrossSectionGrid` (Mesh Grid On/Off) | same state (`WavesimXSecGrid`) | `cross_section(grid=True/False)` | [`crosssection.py`](../wavesim_gui/crosssection.py) |
-| `Wavesim_Settings` (Settings...) | `wavesim_settings.json` (no document object) | **not exposed**; `export_job(backend=, wavesim_path=)` override two values per job | [`wavesim_settings.py`](../wavesim_settings.py) |
-| `Wavesim_AgentBridge` (Agent Bridge On/Off), new | XML-RPC listener; nothing in the document | **not exposed** (it is the transport, see [§4](#4-agent-bridge)) | [`bridge.py`](../wavesim_gui/bridge.py) |
-| Modal-port / SPICE-TEM panel **Compute Mode** button | out-of-process mode solve (`modal_port.run_mode_solve`), modes plotted without touching the document | **not exposed** (`voxel_preview` is a different thing: an image of a voxelized material slice) | [`modal_port.py`](../wavesim_gui/modal_port.py), [`spice_port.py`](../wavesim_gui/spice_port.py) |
-| Property editor edits, tree *Delete* on setup objects | any setup object | `get_object_props`, `set_object_props`, `delete_setup_object`, `list_setup`, `validate_setup` | [`api_simulation.py`](../wavesim_gui/api_simulation.py) |
-| f(x) expression editor, Spreadsheet workbench | `Params` sheet, `ExpressionEngine` | `sync_params_to_spreadsheet`, `read_params_sheet`, `bind_param`, `unbind_param`, `list_bindings`, `property_dimension_of`, `model_fingerprint` | [`api_params.py`](../wavesim_gui/api_params.py) |
-| Part / Draft workbench modelling (no Wavesim command) | `Part::Box`, `Part::Cylinder`, …, Draft arrays | `create_*`, `boolean`, `transform`, `mirror`, `*_array`, `fillet`, `chamfer`, `import_step`, `measure`, `check_geometry`, `delete_object`, `rename_object`, `list_objects` | [`api_geometry.py`](../wavesim_gui/api_geometry.py) |
-| FreeCAD view menu: standard views, Save picture, Space bar / eye | 3D view | `screenshot`, `set_visibility` | [`api_preview.py`](../wavesim_gui/api_preview.py) |
-| FreeCAD File menu | documents | `new_document`, `open_document`, `save_document`, `close_document`, `recompute`, `list_documents`, `active_document`, `set_active_document` | [`api_document.py`](../wavesim_gui/api_document.py) |
-| Double-click a result node to plot it | result viewers | **not exposed** (the agent reads `results.npz` outside FreeCAD) | [`results.py`](../wavesim_gui/results.py) |
+| `Wavesim_NewSimulation` (New Simulation) | `App::DocumentObjectGroupPython` "Simulation" / `SimulationContainer` / `SimulationViewProvider`; it also creates the Domain, the Materials/Sources/Monitors groups and the Vacuum and PEC materials | `new_simulation`, `get_simulation` | [`commands.py`](../../wavesim_gui/commands.py), [`api_simulation.py`](../../wavesim_gui/api_simulation.py) |
+| Simulation panel (double-click Simulation) | `TaskSimulationPanel` editing the Simulation | `set_run_settings`, `set_solver_mode`, `mesh_info` (time steps) | [`commands.py`](../../wavesim_gui/commands.py) |
+| Domain panel (double-click Domain) | `App::FeaturePython` "Domain" / `DomainObject` / `DomainViewProvider`; `TaskDomainPanel` | `set_domain`, `set_mesh`, `mesh_info` | [`domain.py`](../../wavesim_gui/domain.py) |
+| `Wavesim_AssignMaterial` (New Material) | `App::FeaturePython` "Material" / `MaterialObject` / `MaterialViewProvider`; `TaskMaterialPanel` (also opened by double-clicking a material) | `create_material`, `set_material`, `list_materials` | [`materials.py`](../../wavesim_gui/materials.py) |
+| Tree drag & drop of a body onto / off a material | `Material.Bodies` (LinkList); body tint; PEC body gets potential properties | `assign_material`, `unassign_material` | [`materials.py`](../../wavesim_gui/materials.py) |
+| `Wavesim_RefineBody` (Refine Body Mesh) | `WavesimCellsX/Y/Z` integer properties on the **body**; `TaskRefinePanel` | `refine_body` | [`refine.py`](../../wavesim_gui/refine.py) |
+| `Wavesim_AddSource` (Add Point Source) | "Source" / `SourceObject` / `SourceViewProvider` | `add_source`, `set_excitation` | [`source.py`](../../wavesim_gui/source.py) |
+| `Wavesim_AddModalPort` (Add Modal Port) | "ModalPort" / `ModalPortObject` / `ModalPortViewProvider` | `add_modal_port`, `set_excitation` | [`modal_port.py`](../../wavesim_gui/modal_port.py) |
+| `Wavesim_AddTEMSource` (legacy id of the same command) | same as `Wavesim_AddModalPort`; `tem_source.TEMSourceObject` is kept as an unpickling alias | `add_modal_port` | [`modal_port.py`](../../wavesim_gui/modal_port.py), [`tem_source.py`](../../wavesim_gui/tem_source.py) |
+| `Wavesim_AddGaussianBeam` (Add Gaussian Beam) | "GaussianBeam" / `GaussianBeamObject` / `GaussianBeamViewProvider` | `add_gaussian_beam`, `set_excitation` | [`gaussian_beam.py`](../../wavesim_gui/gaussian_beam.py) |
+| `Wavesim_AddLumpedPort` (Add Lumped Port) | "LumpedPort" / `LumpedPortObject` / `LumpedPortViewProvider` | `add_lumped_port`, `set_excitation` | [`lumped_port.py`](../../wavesim_gui/lumped_port.py) |
+| `Wavesim_AddSpiceLinePort` (Add SPICE Line Port) | "SpiceLinePort" / `SpiceLinePortObject` / `SpiceLinePortViewProvider` | `add_spice_line_port` | [`spice_port.py`](../../wavesim_gui/spice_port.py) |
+| `Wavesim_AddSpiceTEMPort` (Add SPICE TEM Port) | "SpiceTEMPort" / `SpiceTEMPortObject` / `SpiceTEMPortViewProvider` (legacy) | `add_spice_tem_port` (new work: `add_modal_port(drive_mode="spice")`) | [`spice_port.py`](../../wavesim_gui/spice_port.py) |
+| `Wavesim_SetPotential` (Set Potential) | no object: `WavesimConductorMode` / `WavesimPotential` / `WavesimFloatingCharge` on PEC bodies, `Simulation.UnsetConductorMode` | `set_potential` | [`potentials.py`](../../wavesim_gui/potentials.py) |
+| `Wavesim_SetCurrent` (Set Current) + curve drop | "CurrentLoop" / `CurrentLoopObject` / `CurrentLoopViewProvider` | `add_current_loop` | [`current_loop.py`](../../wavesim_gui/current_loop.py) |
+| `Wavesim_AddCurrentPort` (Add Current Port) | "CurrentPort" / `CurrentPortObject` / `CurrentPortViewProvider` | `add_current_port` | [`current_port.py`](../../wavesim_gui/current_port.py) |
+| `Wavesim_AddProbe` (Add Probe) | "Probe" / `ProbeObject` / `ProbeViewProvider` | `add_probe` | [`monitors.py`](../../wavesim_gui/monitors.py) |
+| `Wavesim_AddSnapshot` (Add Snapshot) | "Snapshot" / `SnapshotObject` / `SnapshotViewProvider` | `add_snapshot` | [`monitors.py`](../../wavesim_gui/monitors.py) |
+| `Wavesim_AddEnergyMonitor` (Add Energy Monitor) | "EnergyMonitor" / `EnergyObject` / `EnergyViewProvider` | `add_energy_monitor` | [`monitors.py`](../../wavesim_gui/monitors.py) |
+| `Wavesim_AddDissipationMonitor` (Add Dissipation Monitor) | "DissipationMonitor" / `DissipationObject` / `DissipationViewProvider` | `add_dissipation_monitor` | [`monitors.py`](../../wavesim_gui/monitors.py) |
+| `Wavesim_AddVoltageMonitor` (Add Voltage Monitor) + curve drop | "VoltageMonitor" / `PathMonitorObject` / `PathMonitorViewProvider` | `add_voltage_monitor`, `set_monitor_path` | [`monitors.py`](../../wavesim_gui/monitors.py) |
+| `Wavesim_AddCurrentMonitor` (Add Current Monitor) + curve drop | "CurrentMonitor" / `PathMonitorObject` / `PathMonitorViewProvider` | `add_current_monitor`, `set_monitor_path` | [`monitors.py`](../../wavesim_gui/monitors.py) |
+| `Wavesim_AddFieldLineMonitor` (Add Field Along Curve) + curve drop | "FieldLineMonitor" / `FieldLineObject` / `FieldLineViewProvider` | `add_field_line_monitor`, `set_monitor_path` | [`monitors.py`](../../wavesim_gui/monitors.py) |
+| `Wavesim_Run` (Run Simulation) | voxelize → `job.json` + `materials.npz` → out-of-process `runner.py` → Results group | `export_job` + external `runner.py` (`runner_path`) + `load_results` | [`commands.py`](../../wavesim_gui/commands.py), [`run.py`](../../wavesim_gui/run.py), [`job.py`](../../wavesim_gui/job.py), [`api_run.py`](../../wavesim_gui/api_run.py) |
+| `Wavesim_PortMatrix` (Port Matrix (Z / Y)) | modal picker → N runs → Port Matrix results group | `configure_port_matrix`, `export_port_matrix_jobs`, `load_port_matrix_results` | [`portmatrix.py`](../../wavesim_gui/portmatrix.py) |
+| `Wavesim_CrossSectionToggle` (Cross Section On/Off) | state on the Domain (`WavesimXSec*`, `GridPlaneX/Y/Z`) | `cross_section(on=…, plane=…, offset=…, flip=…, style=…)` | [`crosssection.py`](../../wavesim_gui/crosssection.py) |
+| `Wavesim_CrossSectionGrid` (Mesh Grid On/Off) | same state (`WavesimXSecGrid`) | `cross_section(grid=True/False)` | [`crosssection.py`](../../wavesim_gui/crosssection.py) |
+| `Wavesim_Settings` (Settings...) | `wavesim_settings.json` (no document object) | **not exposed**; `export_job(backend=, wavesim_path=)` override two values per job | [`wavesim_settings.py`](../../wavesim_settings.py) |
+| `Wavesim_AgentBridge` (Agent Bridge On/Off), new | XML-RPC listener; nothing in the document | **not exposed** (it is the transport, see [§4](#4-agent-bridge)) | [`bridge.py`](../../wavesim_gui/bridge.py) |
+| Modal-port / SPICE-TEM panel **Compute Mode** button | out-of-process mode solve (`modal_port.run_mode_solve`), modes plotted without touching the document | **not exposed** (`voxel_preview` is a different thing: an image of a voxelized material slice) | [`modal_port.py`](../../wavesim_gui/modal_port.py), [`spice_port.py`](../../wavesim_gui/spice_port.py) |
+| Property editor edits, tree *Delete* on setup objects | any setup object | `get_object_props`, `set_object_props`, `delete_setup_object`, `list_setup`, `validate_setup` | [`api_simulation.py`](../../wavesim_gui/api_simulation.py) |
+| f(x) expression editor, Spreadsheet workbench | `Params` sheet, `ExpressionEngine` | `sync_params_to_spreadsheet`, `read_params_sheet`, `bind_param`, `unbind_param`, `list_bindings`, `property_dimension_of`, `model_fingerprint` | [`api_params.py`](../../wavesim_gui/api_params.py) |
+| Part / Draft workbench modelling (no Wavesim command) | `Part::Box`, `Part::Cylinder`, …, Draft arrays | `create_*`, `boolean`, `transform`, `mirror`, `*_array`, `fillet`, `chamfer`, `import_step`, `measure`, `check_geometry`, `delete_object`, `rename_object`, `list_objects` | [`api_geometry.py`](../../wavesim_gui/api_geometry.py) |
+| FreeCAD view menu: standard views, Save picture, Space bar / eye | 3D view | `screenshot`, `set_visibility` | [`api_preview.py`](../../wavesim_gui/api_preview.py) |
+| FreeCAD File menu | documents | `new_document`, `open_document`, `save_document`, `close_document`, `recompute`, `list_documents`, `active_document`, `set_active_document` | [`api_document.py`](../../wavesim_gui/api_document.py) |
+| Double-click a result node to plot it | result viewers | **not exposed** (the agent reads `results.npz` outside FreeCAD) | [`results.py`](../../wavesim_gui/results.py) |
 
 Command availability (`IsActive`) is enforced by the API in the same way:
 
@@ -744,7 +744,7 @@ Names must be `UPPER_SNAKE_CASE`.
 
 ### 3.7 Excitation: sources, ports, potentials, port matrix
 
-Source: [`api_excitation.py`](../wavesim_gui/api_excitation.py) (categories `excitation`, `electrostatics`, `port_matrix`): sources, ports,
+Source: [`api_excitation.py`](../../wavesim_gui/api_excitation.py) (categories `excitation`, `electrostatics`, `port_matrix`): sources, ports,
 beams, electrostatic potentials and the port matrix.
 
 #### Common rules
@@ -1081,9 +1081,9 @@ one live excitation in each `drive_<k>/job.json`.
 
 ### 3.8 Monitors
 
-Module: [`api_monitors.py`](../wavesim_gui/api_monitors.py) (category `"monitor"`).
+Module: [`api_monitors.py`](../../wavesim_gui/api_monitors.py) (category `"monitor"`).
 Shared creation helpers (used by both the commands and the API):
-[`monitors.py`](../wavesim_gui/monitors.py) → `new_probe`, `new_snapshot`, `new_energy_monitor`,
+[`monitors.py`](../../wavesim_gui/monitors.py) → `new_probe`, `new_snapshot`, `new_energy_monitor`,
 `new_dissipation_monitor`, `new_path_monitor`, `new_field_line_monitor`,
 `attach_path` (the tree drop), plus module-level `_is_curve_object`,
 `_after_path_changed`, `_default_point_mm` (moved out of the GUI block).
@@ -1092,7 +1092,7 @@ All monitors are `App::FeaturePython` objects placed in the simulation's
 **Monitors** group (`monitors_group(sim)`, falls back to the Simulation), with a
 read-only `WavesimType` marker (group "Wavesim"). View providers are attached
 only when a GUI and `ViewObject` exist. Labels are auto labels
-([`labels.py`](../wavesim_gui/labels.py)): re-titled when settings change unless the user
+([`labels.py`](../../wavesim_gui/labels.py)): re-titled when settings change unless the user
 renamed the object. Solver-mode gating mirrors `IsActive`: **only** the
 field-along-curve command is mode-restricted (electrostatic only). Probes,
 energy, dissipation, voltage and current monitors are enabled in both modes in
@@ -1217,7 +1217,7 @@ warns about probes). The API keeps that parity (no ApiError in ES mode).
 
 ### 3.9 Geometry
 
-Source: [`api_geometry.py`](../wavesim_gui/api_geometry.py) (category `geometry`).
+Source: [`api_geometry.py`](../../wavesim_gui/api_geometry.py) (category `geometry`).
 
 The workbench has **no GUI commands for geometry** — users model with the Part
 (and Draft) workbench. The geometry API is therefore new code with no GUI path
@@ -1294,7 +1294,7 @@ chamfers and arrays are hidden).
 
 ### 3.10 Preview: screenshots, visibility, cross-section, voxels
 
-Source: [`api_preview.py`](../wavesim_gui/api_preview.py) (category `preview`).
+Source: [`api_preview.py`](../../wavesim_gui/api_preview.py) (category `preview`).
 
 **`Wavesim_CrossSectionToggle` ("Cross Section On/Off") and
 `Wavesim_CrossSectionGrid` ("Mesh Grid On/Off").** These are two checkable
@@ -1374,7 +1374,7 @@ without touching the document. No API function solves or plots port modes.
 
 ### 3.11 Run and results
 
-**`Wavesim_Run` ("Run Simulation")** ([`commands.py`](../wavesim_gui/commands.py)).
+**`Wavesim_Run` ("Run Simulation")** ([`commands.py`](../../wavesim_gui/commands.py)).
 `IsActive` requires a simulation. The command runs these steps in order:
 
 1. It asks before overwriting the document's run folder
@@ -1427,7 +1427,7 @@ matrix sweep (`Wavesim_PortMatrix`), see
 ### 3.12 Documents and settings
 
 Documents use FreeCAD's File menu; there is no Wavesim command for them. Their
-functions live in [`api_document.py`](../wavesim_gui/api_document.py)
+functions live in [`api_document.py`](../../wavesim_gui/api_document.py)
 (category `document`). Every function returns
 `{name, label, path, modified, objects, active}` unless noted otherwise.
 
@@ -1447,7 +1447,7 @@ functions live in [`api_document.py`](../wavesim_gui/api_document.py)
   true.
 
 **`Wavesim_Settings` ("Settings...")**
-([`wavesim_settings.py`](../wavesim_settings.py)) opens a dialog that edits
+([`wavesim_settings.py`](../../wavesim_settings.py)) opens a dialog that edits
 `<FreeCAD user app data>/wavesim_settings.json`. The keys and the environment
 variables that override them:
 
@@ -1473,7 +1473,7 @@ those two values for a single job.
 
 ## 4. Agent bridge
 
-Source: [`wavesim_gui/bridge.py`](../wavesim_gui/bridge.py). An XML-RPC
+Source: [`wavesim_gui/bridge.py`](../../wavesim_gui/bridge.py). An XML-RPC
 listener lets the MCP server in [Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) drive this FreeCAD
 session.
 

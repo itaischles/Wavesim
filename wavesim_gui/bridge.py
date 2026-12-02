@@ -469,9 +469,9 @@ except Exception:
 if _GUI_AVAILABLE:
     import os
 
-    _ICON = os.path.join(FreeCAD.getUserAppDataDir(), "Mod",
-                         "wavesim-workbench", "Resources", "icons",
-                         "agent_bridge.svg")
+    from wavesim_gui.paths import ICONS_DIR
+
+    _ICON = os.path.join(ICONS_DIR, "agent_bridge.svg")
 
     class CommandAgentBridge(object):
         """Toggle the Agent bridge (opt-in AI agent access)."""

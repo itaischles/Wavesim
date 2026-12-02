@@ -59,8 +59,8 @@ def check_environment() -> dict:
     items.append(_item(
         "Workbench found (agent-bridge branch)", wb_ok and has_bridge,
         "{} (version {})".format(wb, version) if wb_ok else "not set or no runner.py",
-        "set_config('workbench_path', '%APPDATA%\\FreeCAD\\v1-1\\Mod\\wavesim-workbench') "
-        "and check out its 'agent-bridge' branch (needs bridge.py and exporter.py)"))
+        "set_config('workbench_path', '%APPDATA%\\FreeCAD\\v1-1\\Mod\\wavesim') "
+        "(legacy Mod\\wavesim-workbench remains supported; needs bridge.py and exporter.py)"))
 
     token = config.effective_token(cfg)
     port = config.effective_port(cfg)

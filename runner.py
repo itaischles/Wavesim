@@ -498,14 +498,23 @@ def _load_job(workdir):
         return json.load(handle)
 
 
+def _bundled_kernel_dir():
+    """The bundled ``kernel/`` folder if it holds the ``wavesim`` package."""
+    kernel = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kernel")
+    if os.path.isfile(os.path.join(kernel, "wavesim", "__init__.py")):
+        return kernel
+    return ""
+
+
 def _ensure_wavesim_importable(job):
     """Put the Wavesim repo on ``sys.path`` so ``import wavesim`` resolves.
 
     Precedence: an explicit ``wavesim_path`` in the job, else the ``WAVESIM_PATH``
-    environment variable. Either must point at the repo *containing* the
-    ``wavesim`` package.
+    environment variable, else the bundled ``kernel/`` beside this file. Each
+    must point at the folder *containing* the ``wavesim`` package.
     """
-    repo = job.get("wavesim_path") or os.environ.get("WAVESIM_PATH")
+    repo = (job.get("wavesim_path") or os.environ.get("WAVESIM_PATH")
+            or _bundled_kernel_dir())
     if repo and os.path.isdir(repo) and repo not in sys.path:
         sys.path.insert(0, repo)
 

@@ -10,11 +10,25 @@ from wavesim_agent_mcp import config as C
 # set WAVESIM_TEST_PYTHON / WAVESIM_TEST_REPO to run it on another machine.
 REAL_PY = Path(os.environ.get("WAVESIM_TEST_PYTHON", r"C:\Program Files\Python314\python.exe"))
 REAL_WAVESIM = Path(os.environ.get("WAVESIM_TEST_REPO",
-                                   str(Path.home() / "Desktop" / "Wavesim")))
+                                   str(Path(__file__).resolve().parents[2] / "kernel")))
 
 
 def test_config_path_env(isolated_home):
     assert C.config_path() == isolated_home / "config.json"
+
+
+def test_find_workbench_runner_prefers_combined_checkout(tmp_path):
+    mod = tmp_path / "FreeCAD" / "v1-1" / "Mod"
+    legacy = mod / "wavesim-workbench" / "runner.py"
+    combined = mod / "wavesim" / "runner.py"
+    legacy.parent.mkdir(parents=True)
+    combined.parent.mkdir(parents=True)
+    legacy.write_text("", encoding="utf-8")
+    combined.write_text("", encoding="utf-8")
+
+    assert C.find_workbench_runner(tmp_path) == combined
+    combined.unlink()
+    assert C.find_workbench_runner(tmp_path) == legacy
 
 
 def test_defaults_and_token(isolated_home, tmp_path, monkeypatch):

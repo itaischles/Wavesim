@@ -36,13 +36,13 @@ import FreeCAD
 from wavesim_gui import labels as labels_mod
 from wavesim_gui import monitors as monitors_mod
 from wavesim_gui.commands import active_simulation, is_magnetostatic
+from wavesim_gui.paths import ICONS_DIR
 
 _TYPE = "CurrentLoop"
 _TYPE_PROP = "WavesimType"
 _SOURCES_GROUP = "Sources"
 
-_WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
-_ICON = os.path.join(_WB_DIR, "Resources", "icons", "current_loop.svg")
+_ICON = os.path.join(ICONS_DIR, "current_loop.svg")
 
 # Amber, as every source and port draws in, against the teal of a monitor.
 _ARROW_COLOR = (0.95, 0.55, 0.05)

@@ -166,8 +166,17 @@ def get_wavesim_python():
 
 
 def get_wavesim_path():
-    """Path to the repository that contains the ``wavesim`` package."""
-    return get("wavesim_path")
+    """Path to the folder that contains the ``wavesim`` package.
+
+    A saved value or ``WAVESIM_PATH`` wins; otherwise the bundled ``kernel/``.
+    The fallback is not written back, so the settings dialog still shows the
+    stored value.
+    """
+    path = get("wavesim_path")
+    if path:
+        return path
+    from wavesim_gui.paths import bundled_kernel_dir
+    return bundled_kernel_dir()
 
 
 def get_results_path():
@@ -336,10 +345,9 @@ except Exception as exc:  # console mode / no Qt — log so it is diagnosable
 
 if _GUI_AVAILABLE:
 
-    _WB_DIR = os.path.join(
-        FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench"
-    )
-    _SETTINGS_ICON = os.path.join(_WB_DIR, "Resources", "icons", "settings.svg")
+    from wavesim_gui.paths import ICONS_DIR
+
+    _SETTINGS_ICON = os.path.join(ICONS_DIR, "settings.svg")
 
     # (stored value, display label) for the backend combo. 'auto' first so it is
     # the default selection; the GPU is only usable when a CUDA card + toolkit

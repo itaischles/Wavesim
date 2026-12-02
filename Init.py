@@ -5,10 +5,9 @@ FreeCAD imports this file at startup (both GUI and console modes), before
 ``InitGui.py``. Its job is to make the Wavesim solver package importable from
 FreeCAD's bundled Python so the workbench can drive it later.
 
-The solver lives in its own repository, separate from this workbench, so we add
-its location to ``sys.path``. The path is taken from the ``WAVESIM_PATH``
-environment variable when set, otherwise it falls back to the development
-checkout location.
+The solver ``wavesim`` package is bundled under ``kernel/``. A saved solver
+path or the ``WAVESIM_PATH`` environment variable takes precedence; otherwise
+the bundled kernel is added to ``sys.path``.
 """
 
 import os
@@ -17,12 +16,9 @@ import sys
 import FreeCAD
 
 
-# Location of the Wavesim repository (the folder that contains the ``wavesim``
-# package). Sourced from the workbench-local settings (saved value > the
-# WAVESIM_PATH environment variable > built-in default). The settings module is
-# Qt-free and console-safe, so importing it here (before InitGui) is fine; fall
-# back to the env/default if it cannot be imported. There is no built-in path:
-# set it once via Wavesim -> Settings (or the WAVESIM_PATH environment variable).
+# Folder containing the ``wavesim`` package: saved setting > WAVESIM_PATH >
+# bundled kernel/ (see wavesim_settings.get_wavesim_path). The settings module
+# is Qt-free and console-safe, so importing it before InitGui is fine.
 _DEFAULT_WAVESIM_PATH = ""
 try:
     import wavesim_settings

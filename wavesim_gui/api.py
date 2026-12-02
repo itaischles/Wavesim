@@ -12,7 +12,7 @@ in :func:`registered_functions` -- from the Agent bridge.
 
 Conventions (argument order, references, quantities with units and param
 expressions, transactions, errors) are documented in
-:mod:`wavesim_gui.api_common`; ``docs/API_INVENTORY.md`` maps every GUI
+:mod:`wavesim_gui.api_common`; ``workbench/docs/API_INVENTORY.md`` maps every GUI
 command to its API function.
 """
 

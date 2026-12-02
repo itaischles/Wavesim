@@ -15,6 +15,17 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ## [Unreleased]
 
+### Changed
+
+- The solver (`kernel/`) and the AI agent (`agent/`) are now part of this
+  repository, with their histories preserved. When no solver path is set in
+  Settings or `WAVESIM_PATH`, the bundled `kernel/` is used.
+- The recommended FreeCAD `Mod` folder name is now `wavesim`; an existing
+  `wavesim-workbench` checkout keeps working.
+- The manual, API documentation, API tests and check scripts moved under
+  `workbench/`. The `tests\run_api_tests.py` and `tools\check_*.py` commands
+  still work.
+
 ## [0.3.0]
 
 ### Added
@@ -53,11 +64,11 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 - Scripting API: `capture_window` saves a task panel or a result window as a
   PNG, and `delete_setup_object` deletes a Results or Port Matrix group whole.
 - A third worked example in the manual, a ring with a resistor
-  (`manual/examples/manual_inductor.FCStd`).
+  (`workbench/manual/examples/manual_inductor.FCStd`).
 
 ### Changed
 
-- The user manual is updated to v0.3 (`manual/wavesim-manual-v0.3.pdf`), with a chapter on
+- The user manual is updated to v0.3 (`workbench/manual/wavesim-manual-v0.3.pdf`), with a chapter on
   magnetostatic simulations and an appendix on the scripting API, the Agent bridge and
   the results exporter. It replaces the v0.2 PDF.
 - `set_monitor_path` deletes the monitor's previous path when the API generated it and
@@ -87,12 +98,12 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 - A scripting API (`from wavesim_gui import api`) for simulation setup,
   materials, domain and mesh, parametric geometry, sources and ports, monitors,
   Params spreadsheet bindings, validation, previews, job export and results
-  loading. Document-changing calls are undoable. See docs/API_INVENTORY.md.
+  loading. Document-changing calls are undoable. See workbench/docs/API_INVENTORY.md.
 - An optional Agent bridge for the Wavesim AI Agent, with an
   Agent Bridge On/Off toolbar button beside Settings. The bridge listens on
   127.0.0.1, requires a token and exposes registered scripting API operations
   rather than arbitrary Python execution. Settings include automatic startup,
-  port selection and token management. See docs/AGENT_BRIDGE.md.
+  port selection and token management. See workbench/docs/AGENT_BRIDGE.md.
 - A standalone results exporter for CSV, PNG, GIF and Touchstone output,
   including a summary and manifest. It supports ordinary runs and port-matrix
   results:

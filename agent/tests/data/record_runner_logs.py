@@ -120,8 +120,10 @@ def main():
     args = ap.parse_args()
     runner = args.runner
     if runner is None:
-        hits = glob.glob(os.path.join(os.environ.get("APPDATA", ""), "FreeCAD", "*", "Mod",
-                                      "wavesim-workbench", "runner.py"))
+        root = os.path.join(os.environ.get("APPDATA", ""), "FreeCAD")
+        hits = []
+        for folder in ("wavesim", "wavesim-workbench"):
+            hits.extend(glob.glob(os.path.join(root, "*", "Mod", folder, "runner.py")))
         if not hits:
             sys.exit("runner.py not found; pass --runner")
         runner = hits[0]

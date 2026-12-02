@@ -21,19 +21,16 @@ import os
 import FreeCAD
 
 from wavesim_gui import expressions, units
+from wavesim_gui.paths import RESOURCES_DIR
 
 
 # --------------------------------------------------------------------------- #
 # Constants
 # --------------------------------------------------------------------------- #
 
-# FreeCAD ``exec``s the init files and restores objects without a stable
-# ``__file__`` here, so build resource paths from the user app-data directory.
-_WB_DIR = os.path.join(FreeCAD.getUserAppDataDir(), "Mod", "wavesim-workbench")
-_RESOURCES_DIR = os.path.join(_WB_DIR, "Resources")
 # The 24x24 SVG icon set (grouped by colour: blue setup, amber sources,
 # teal monitors).
-_ICONS_DIR = os.path.join(_RESOURCES_DIR, "icons")
+_ICONS_DIR = os.path.join(RESOURCES_DIR, "icons")
 _SIM_ICON = os.path.join(_ICONS_DIR, "sim_new.svg")
 # Tree/view-provider icon for the Simulation object (the "New Simulation"
 # toolbar command keeps _SIM_ICON).
