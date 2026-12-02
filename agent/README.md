@@ -78,7 +78,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
    **Agent bridge: ON (127.0.0.1:9875)**. In *Wavesim → Settings → Agent bridge*
    you can tick *Start the Agent bridge when FreeCAD starts*, change the port, and
    copy/regenerate the token.
-6. **Register the MCP server in VS Code:** opening this folder is enough —
+6. **Register the MCP server in VS Code:** open the repository's `agent` folder
+   (not the repository root) as the workspace —
    [.vscode/mcp.json](.vscode/mcp.json) registers the `wavesim` server
    (`${workspaceFolder}/.venv/Scripts/python.exe -m wavesim_agent_mcp.server`,
    stdio). Start it from the MCP view or the chat tools picker. To use it from

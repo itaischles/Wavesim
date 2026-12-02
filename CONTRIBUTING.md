@@ -69,6 +69,9 @@ the import rules.
   unavoidable (for example `wavesim_gui/subpixel.py`, `wavesim_gui/spectrum.py`),
   keep both in step and add a check that compares them.
 
+The agent's MCP registrations, custom agent and skills live in `agent/` and
+work when `agent/` is opened as the VS Code or Claude Code workspace.
+
 ## Testing
 
 Run each component's tests in its own environment (paths are relative to the

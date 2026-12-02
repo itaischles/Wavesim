@@ -10,7 +10,8 @@ than your project's `SPECS.md` / `PARAMS.md` and its own configuration.
 
 1. Install and configure everything as described in the [README](../README.md)
    (venv, Wavesim workbench `master`, Wavesim Python).
-2. Open this folder in VS Code. The `wavesim` MCP server is registered by
+2. Open the repository's `agent` folder (not the repository root) in VS Code.
+   The `wavesim` MCP server is registered by
    [.vscode/mcp.json](../.vscode/mcp.json); start it from the MCP view or the
    chat tools picker if VS Code asks.
 3. Start **FreeCAD 1.1**, switch to the Wavesim workbench and press
