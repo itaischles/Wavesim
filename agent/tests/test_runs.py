@@ -2,12 +2,11 @@
 
 The integration tests at the bottom open real console windows and run the real
 workbench runner, so they are opt-in: set ``WAVESIM_RUN_INTEGRATION=1``. They
-find the Wavesim Python / runner.py / solver repo through ``WAVESIM_PYTHON``,
+find the Wavesim Python / runner.py / solver through ``WAVESIM_PYTHON``,
 ``WAVESIM_RUNNER``, ``WAVESIM_PATH`` or else the workbench's
 ``wavesim_settings.json`` under ``%APPDATA%\\FreeCAD``.
 """
 
-import ctypes
 import glob
 import json
 import os

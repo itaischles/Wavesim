@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 
 import wavesim as ws
-from wavesim.spectrum import Spectrum, spectrum, transfer_function, impedance, \
+from wavesim.spectrum import spectrum, transfer_function, impedance, \
     admittance
 
 

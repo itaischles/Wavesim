@@ -3,7 +3,6 @@
 
 import unittest
 
-import FreeCAD
 
 from _fixtures import DocTestCase
 from wavesim_gui import api

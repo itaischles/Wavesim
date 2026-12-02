@@ -45,7 +45,7 @@ connected-conductor labelling (:func:`scipy.ndimage.label`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, Dict, List, Tuple
 import warnings
 
@@ -78,10 +78,10 @@ from wavesim.pec import (build_pec_edge_masks, build_conformal_edge_masks,
 #   E, H   — the field-component names driven on the plane,
 #   h_sign — (sa, sb) so that  H_a = sa·E_b/η,  H_b = sb·E_a/η  (= n̂ × E_t / η).
 #
-# The rectilinear (non-uniform) rehaul (``docs/nonuniform_grid_plan.md`` Session
-# 6) drives every transverse derivative and area weight off the per-cell ``dp``
-# widths / ``cen`` coordinates instead of the scalar ``ds``, so the solve is
-# correct on a graded transverse mesh; a uniform mesh reduces to the old result.
+# The rectilinear (non-uniform) rework drives every transverse derivative and
+# area weight off the per-cell ``dp`` widths / ``cen`` coordinates instead of the
+# scalar ``ds``, so the solve is correct on a graded transverse mesh; a uniform
+# mesh reduces to the old result.
 # ====================================================================== #
 _NORMAL_CFG = {
     'z': dict(axes=('x', 'y'), ds=('dx', 'dy'),
@@ -499,7 +499,7 @@ class TEMMode:
         Zeroing it on the *nodes* — which is what ``Ea[self.pec] = 0`` did —
         deletes the live edge a surface node owns out into the gap, the one
         carrying the largest field on a coax plane; see
-        ``docs/mode_solver_staircase_node_mask.md``.
+        the staircase node-mask note, commit ``7c8f238``.
         """
         cfg = _NORMAL_CFG[self.normal]
         phi = self.phi
@@ -595,7 +595,7 @@ class TEMMode:
         contributes nothing to the energy — masking it by the node mask instead
         left the staircase path reading ≈1.006, which looked like a
         discretisation floor and was not (see
-        ``docs/mode_solver_staircase_node_mask.md``). An inhomogeneous
+        the staircase node-mask note, commit ``7c8f238``). An inhomogeneous
         cross-section still has a genuine residue.
 
         ``dA`` is what makes the two readings the *same* integral, and it is an
@@ -912,7 +912,7 @@ def solve_tem_modes(grid: FDTDGrid, *,
     # staircase conductor a cell short along each axis on its high side only:
     # −7.7% in C' on a parallel-plate line, −8.1% on a coarse coax, and a port
     # solved on geometry the run does not step. See
-    # ``docs/mode_solver_staircase_node_mask.md``.
+    # the staircase node-mask note, commit ``7c8f238``.
     #
     # Both paths ask :func:`~wavesim.parts.pec_node_mask`, which reads whichever
     # edge rule the grid is actually running. Asking the conformal fractions

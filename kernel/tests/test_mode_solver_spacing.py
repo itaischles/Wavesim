@@ -179,7 +179,7 @@ def test_graded_mesh_capacitance_is_the_analytic_value(eps_r):
     surface node. Slicing ``pec_mask`` as if it were a node mask put the lower
     face one cell low and made this read ``d + dyp[lo−1]`` — 1/13 of the drop
     per step against a true 1/12, the bug in
-    ``docs/mode_solver_staircase_node_mask.md``.
+    the staircase node-mask note, commit ``7c8f238``.
 
     Asserted on :func:`_fv_energy`, the operator's own quadratic form, because
     that is what S5b changed — and since S5d it is also where

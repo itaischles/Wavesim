@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 """Gate: the ``lumped_ports`` cross-process contract, end to end.
 
-Run under the **solver conda Python** (it needs numpy + ``wavesim``), not
+Run under the **solver Python** (it needs numpy + ``wavesim``), not
 FreeCAD's::
 
-    "%USERPROFILE%\\miniconda3\\envs\\wavesim\\python.exe" \\
-        tools/check_lumped_port.py
+    <solver-python> tools/check_lumped_port.py
 
 Writes a ``job.json`` holding four lumped ports into a scratch workdir, runs
 ``runner.run_job`` on it, and checks the saved ``lumped_<i>v_*``/``_i_*`` series

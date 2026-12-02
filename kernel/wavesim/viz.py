@@ -167,7 +167,6 @@ def plot_materials_xy(grid: FDTDGrid, component: str = 'eps_z',
     else:
         fig = ax.figure
 
-    Nx, Ny = grid.Nx, grid.Ny
     # Node coordinates are the true cell boundaries — pcolormesh renders each
     # cell at its physical width, so a non-uniform (rectilinear) grid is drawn
     # correctly; on a uniform grid it matches the old imshow.
@@ -1186,9 +1185,8 @@ def plot_field_slices_3d(data, grid: FDTDGrid, component: str = '',
         cmap = 'RdBu_r' if symmetric else 'inferno'
     vmin = -vmax if symmetric else 0.0
 
-    # Physical extents and cut positions from the true node coordinates (each
-    # equals N*ds / i*ds on a uniform grid, but tracks a graded mesh correctly).
-    Lx, Ly, Lz = grid.x[-1], grid.y[-1], grid.z[-1]
+    # Cut positions from the true node coordinates (i*ds on a uniform grid, but
+    # tracks a graded mesh correctly).
     xi, yj = grid.x[i], grid.y[j]
     zk = grid.z[k]
 
@@ -1566,7 +1564,6 @@ def _draw_pml_overlay(ax, grid: FDTDGrid, d_pml: int):
 
     Called internally by plot_grid_xy and plot_materials_xy.
     """
-    Nx, Ny = grid.Nx, grid.Ny
     xn, yn = grid.x, grid.y
 
     # Domain span and PML-shell thickness from the true node coordinates. The

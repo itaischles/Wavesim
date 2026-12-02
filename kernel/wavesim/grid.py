@@ -295,7 +295,7 @@ class FDTDGrid:
     def cell_volume(self) -> np.ndarray:
         """Per-cell volume (Nx, Ny, Nz) — outer product of the dual widths.
 
-        Used by the energy monitor and port code (Session 5) so integrals weight
+        Used by the energy monitor and port code so integrals weight
         each cell by its true local volume. Reduces to the constant
         ``dx*dy*dz`` on a uniform grid.
         """

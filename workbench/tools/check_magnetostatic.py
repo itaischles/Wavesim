@@ -85,8 +85,8 @@ import tempfile
 
 import FreeCAD
 
-HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools")
-WB = os.path.dirname(HERE)
+HERE = os.path.dirname(os.path.abspath(__file__))
+WB = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, WB)
 
 try:                                                           # noqa: E402

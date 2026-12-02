@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """Geometry voxelisation and job-from-document building (FreeCAD side).
 
-Session 3 replaces the hardcoded Session-2 material box with real CAD geometry.
 :func:`voxelize_materials` samples each Material's bodies onto a regular grid
 (one planar ``Shape.slice`` per Z-layer, then a vectorised point-in-polygon test
 of that cross-section over the layer's cell centres) to fill the per-cell
@@ -1254,7 +1253,6 @@ def _interleaved_block(nodes_mm, os_, a, b):
 
 def _dilate_band(mask):
     """*mask* OR-ed with itself shifted +-1 cell along each axis (clamped)."""
-    import numpy as np
 
     out = mask.copy()
     for ax in range(3):
@@ -2301,7 +2299,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     Returns ``(spec, arrays)`` where *spec* is the ``job.json`` dict and *arrays*
     is the voxelised material dict to write as ``materials.npz`` -- or ``(None, None)``
     if there is no simulation or no material-assigned geometry, so the caller can
-    fall back to the Session-2 demo box.
+    fall back to the demo box.
 
     Raises :class:`GridRequiredError` if materials are assigned but no Domain
     object exists (it should always exist, created with the simulation).
@@ -2482,13 +2480,12 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     dx, dy, dz = grid["dx"], grid["dy"], grid["dz"]
     origin_m = vox["origin_m"]
 
-    # Sources: the user-defined point source (Session 6) and the modal ports,
+    # Sources: the user-defined point source and the modal ports,
     # converted to the solver frame (the domain origin is baked into the voxel
     # arrays). With no point source and no port, fall back to a centre Gaussian
     # pulse so a bare run still works; a port is excitation enough, so the
     # fallback is skipped when one is present.
     from wavesim_gui import source as source_mod
-    from wavesim_gui import spice_port as spice_mod
     from wavesim_gui import lumped_port as lumped_mod
     from wavesim_gui import gaussian_beam as beam_mod
 
@@ -2575,7 +2572,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
         d_pml = max(4, min(10, min(Nx, Ny) // 6))
         d_pml = min(d_pml, min(Nx, Ny) // 4)
 
-    # Monitors: the user-defined probes/snapshots/energy (Session 7), converted to
+    # Monitors: the user-defined probes/snapshots/energy, converted to
     # the solver frame. With none defined the job records nothing -- add an Energy
     # monitor explicitly to get the whole-domain energy diagnostic.
     from wavesim_gui import monitors as monitors_mod
@@ -2989,7 +2986,6 @@ def _electrostatic_warnings(sim, dom, potentials, floating, boundary,
     from wavesim_gui import modal_port as modal_mod
     from wavesim_gui import monitors as monitors_mod
     from wavesim_gui import materials as materials_mod
-    from wavesim_gui import domain as domain_mod
     from wavesim_gui import lumped_port as lumped_mod
     from wavesim_gui import potentials as potentials_mod
 

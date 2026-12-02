@@ -9,7 +9,7 @@ and spawns::
     <wavesim_python> runner.py <workdir>
 
 The runner reads ``job.json`` (and an optional ``materials.npz`` of voxelised
-material arrays, used from Session 3 onward), runs the FDTD solver, and writes
+material arrays), runs the FDTD solver, and writes
 ``results.npz`` + ``summary.json`` back into the same directory. While running it
 prints ``PROGRESS n/N`` lines to stdout so the FreeCAD side can drive a progress
 bar and cancel by killing the process, plus ``STATUS <text>`` lines for the
@@ -20,8 +20,8 @@ The job/result contract is intentionally small and JSON-based so a future
 persistent-worker server can reuse :func:`run_job` without re-spawning a fresh
 interpreter (and re-paying the numba JIT warmup) on every run.
 
-job.json schema (Session 2)
----------------------------
+job.json schema
+---------------
     {
       "wavesim_path": "<repo dir>",          # optional; else WAVESIM_PATH env
       "backend": "auto",                      # 'auto'|'cuda'|'numba'|'numpy'
@@ -769,7 +769,7 @@ def _build_waveform(ws, s):
 
 
 # --------------------------------------------------------------------------- #
-# TEM ports — solve each plane's transverse-static mode (Session 9)
+# TEM ports — solve each plane's transverse-static mode
 # --------------------------------------------------------------------------- #
 
 def _f(value):
@@ -2381,7 +2381,7 @@ def run_job(workdir):
         )
     grid = ws.set_vacuum(grid)
 
-    # Optional voxelised materials (Session 3+). Absent in the Session 2 slice.
+    # Optional voxelised materials.
     materials_path = os.path.join(workdir, "materials.npz")
     voxel_summary = {}
     if os.path.isfile(materials_path):
@@ -2604,7 +2604,7 @@ def run_job(workdir):
     lumped_ports = _build_lumped_ports(ws, job)
     sources.extend(port for _name, port, _entry in lumped_ports)
 
-    # Monitors. Probes and snapshots (Session 7) are point/plane recorders
+    # Monitors. Probes and snapshots are point/plane recorders
     # described in the job. All locations are already in the solver frame
     # (origin baked into the voxel arrays).
     mon_cfg = job.get("monitors", {})

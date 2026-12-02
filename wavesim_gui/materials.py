@@ -4,7 +4,7 @@
 A *Material* is a scripted FreeCAD DocumentObject grouped under the simulation's
 "Materials" child group. It carries the electromagnetic parameters (relative
 permittivity / permeability, an electric conductivity, or a PEC flag) and a link
-list to the CAD bodies it applies to. Session 3's voxeliser
+list to the CAD bodies it applies to. The voxeliser
 (:mod:`wavesim_gui.voxelize`) reads these to fill the per-cell material arrays
 the solver consumes.
 

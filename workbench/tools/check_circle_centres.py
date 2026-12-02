@@ -271,7 +271,7 @@ def main():
     emit("FAILED: " + "; ".join(_failures) if _failures else "All checks passed.")
     path = os.environ.get(
         "CIRCLE_CENTRES_REPORT",
-        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "circle_centres.txt"))
     with open(path, "w") as fh:
         fh.write("\n".join(_report) + "\n")

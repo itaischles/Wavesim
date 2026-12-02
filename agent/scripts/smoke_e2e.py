@@ -1,6 +1,6 @@
 """End-to-end smoke test: drive FreeCAD + Wavesim only through the MCP tools.
 
-Prerequisites: FreeCAD running with the Wavesim workbench (agent-bridge branch)
+Prerequisites: FreeCAD running with the Wavesim workbench
 and the Agent bridge switched on; the agent config filled in (check_environment
 passes). Then::
 

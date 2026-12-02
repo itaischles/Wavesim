@@ -1726,7 +1726,7 @@ class ModalPort:
         this is redundant (``tests/test_modal_port_ghost_plane.py``); it is kept
         because the plane it guards is open loop, where being wrong is unbounded.
 
-        Measured on the plan's reference coax at ``d`` = 0.5 mm with a 1 GHz
+        Measured on the reference coax at ``d`` = 0.5 mm with a 1 GHz
         modulated Gaussian: ``max|Ez|`` on the ghost plane reached 6.87e3 V/m
         against 0.35 V/m one cell in — five orders — and was reproduced to
         3.6e-12 V/m by ``(dt/(ε₀ε))·∇_t·ê/η·Σₙ ampₙ``, i.e. it is exactly this

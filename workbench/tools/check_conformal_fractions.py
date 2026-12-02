@@ -12,7 +12,7 @@ solids -- the same cross-section the solver's own conformal tests use --
 voxelises it with
 ``conformal=True``, and compares all six open-fraction arrays against a
 closed-form answer written here **independently of the voxeliser**. The maths
-mirrors the solver's ``tests/conformal_shapes.py`` but is driven by node arrays
+mirrors the kernel's ``kernel/tests/conformal_shapes.py`` but is driven by node arrays
 rather than an ``FDTDGrid``, so this side needs no ``import wavesim``.
 
 It reports three things, in descending order of importance:
@@ -480,5 +480,5 @@ def main(out_path):
 
 sys.exit(main(os.environ.get(
     "CONFORMAL_REPORT",
-    os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "conformal_fractions.txt"))))

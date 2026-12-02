@@ -1,4 +1,4 @@
-"""Phase 4 — the conformal H update in the Numba backend.
+"""The conformal H update in the Numba backend.
 
 Until this landed, a conformal grid on ``backend='numba'`` was a **silently
 wrong answer**: the Numba H update integrated the full face area while
@@ -10,7 +10,6 @@ to the NumPy reference.
 """
 
 import numpy as np
-import pytest
 
 import wavesim as ws
 from wavesim import backend_numba as nb

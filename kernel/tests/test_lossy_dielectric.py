@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 import wavesim as ws
-from wavesim.constants import C0, EPS0, MU0
+from wavesim.constants import EPS0, MU0
 from wavesim.grid import create_grid
 from wavesim.loss import build_loss_coefficients, loss_coefficients
 

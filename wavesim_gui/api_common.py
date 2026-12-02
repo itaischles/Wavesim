@@ -41,7 +41,6 @@ FreeCAD-side only.
 """
 
 import contextlib
-import functools
 import math
 import re
 

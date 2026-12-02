@@ -413,7 +413,7 @@ def test_to_source_launches_one_volt_independent_of_fill(directional):
     The ±0.15 band is **staircase error, and it is now understood** rather than
     slack. The launch impresses the modal current, so what a downstream monitor
     reads is scaled by how far the mode's Z₀ sits from the impedance the
-    staircased FDTD line actually presents. Measured on the plan's reference
+    staircased FDTD line actually presents. Measured on the reference
     coax at d = 0.5 mm: mode Z₀ 70.39 Ω against the line's own V/I of 62.05 Ω,
     a ratio of **1.134** — which is what these launches read (1.131 / 1.133).
     Conformal PEC closes that gap to 1.014, and the same measurement on a

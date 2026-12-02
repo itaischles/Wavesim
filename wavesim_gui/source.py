@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Point source + excitation for the Wavesim workbench (Session 6).
+"""Point source + excitation for the Wavesim workbench.
 
 A *Source* is a scripted FreeCAD DocumentObject grouped under the simulation's
 "Sources" child group. It bundles the two halves of a soft point excitation:
@@ -11,10 +11,10 @@ A *Source* is a scripted FreeCAD DocumentObject grouped under the simulation's
   The catalogue + maths live in :mod:`wavesim_gui.excitation`; the panel rebuilds
   its parameter widgets to match the selection and can plot a preview. The chosen
   waveform is emitted as an ``excitation`` spec dict in :func:`source_spec`, from
-  which the conda-side runner builds the actual solver waveform.
+  which the solver-side runner builds the actual solver waveform.
 
-This replaces the Session-2/3 hardcoded centre source: :mod:`wavesim_gui.voxelize`
-now reads the first Source under the simulation when building the job.
+:mod:`wavesim_gui.voxelize` reads the first Source under the simulation when
+building the job.
 
 Rendering
 ---------

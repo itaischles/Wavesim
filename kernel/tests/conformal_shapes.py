@@ -105,7 +105,7 @@ def binary_fractions(mask):
     Stating the edge rule as "covered iff both end nodes are PEC cells" instead
     (which is what this did while the staircase mode solve sliced ``pec_mask`` as
     if it were a node mask) describes a conductor one cell smaller on every high
-    side — see ``docs/mode_solver_staircase_node_mask.md``.
+    side — see the staircase node-mask note, commit ``7c8f238``.
 
     This is how the conformal *code path* is separated from the cut cells
     themselves: whatever it computes on these fractions is what the staircase

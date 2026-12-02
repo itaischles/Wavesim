@@ -644,7 +644,7 @@ def test_both_solvers_agree_on_the_coax_to_round_off():
     (−5.3% at N=48) and this read high (+6.5%) — because the mode solver sliced
     ``pec_mask`` as if it were a node mask and so modelled every conductor a
     cell short on its high side. That is the bug in
-    ``docs/mode_solver_staircase_node_mask.md``, and this test is how it was
+    the staircase node-mask note, commit ``7c8f238``, and this test is how it was
     found. The remaining +6.5% is shared staircase error, which
     :func:`test_coax_capacitance_converges_under_refinement` pins.
     """

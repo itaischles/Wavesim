@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Agent bridge: lets an AI agent drive this FreeCAD session over XML-RPC.
 
-The MCP server in the ``Wavesim-AI-Agent`` repository talks to FreeCAD
+The MCP server in ``agent/`` talks to FreeCAD
 through this listener. Security and safety rules, all enforced here:
 
 * bound to **127.0.0.1 only**; every call carries the **token** stored in the
@@ -298,7 +298,6 @@ class Bridge(object):
         self._calls += 1
         _status_message("Agent: {} ...".format(job.name))
         try:
-            from wavesim_gui import api_common
             result = job.func(**job.kwargs)
             job.result = {"ok": True, "result": _serialize(result)}
         except Exception as exc:  # noqa: BLE001 -- every error is reported

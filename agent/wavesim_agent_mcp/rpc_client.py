@@ -46,7 +46,7 @@ class _TimeoutTransport(xmlrpc.client.Transport):
 
 UNAVAILABLE_HINT = (
     "The FreeCAD Agent bridge is not reachable at {host}:{port}. Start FreeCAD "
-    "(with the Wavesim workbench from the agent-bridge branch) and switch on "
+    "with the Wavesim workbench and switch on "
     "Wavesim -> Agent Bridge On/Off (or enable auto-start in Wavesim -> "
     "Settings). Check that rpc_port/rpc_token in the agent config match the "
     "Settings dialog.")
@@ -117,7 +117,7 @@ class RpcClient:
             raise BridgeError(
                 "Version mismatch: the FreeCAD bridge speaks protocol {} / API {} "
                 "but this MCP server expects protocol {} / API {}. Update the "
-                "workbench (agent-bridge branch) or the harness so they match."
+                "workbench or the agent so they match."
                 .format(info.get("protocol"), info.get("api_version"),
                         EXPECTED_PROTOCOL, EXPECTED_API_VERSION), "VersionMismatch")
         self._checked = True

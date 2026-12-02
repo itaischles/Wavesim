@@ -39,8 +39,8 @@ written to ``workbench/tools/lumped_geometry.txt``.
 import os
 import sys
 
-_HERE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools")
-sys.path.insert(0, os.path.dirname(_HERE))          # the workbench package
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(_HERE)))  # the workbench package
 
 import FreeCAD
 

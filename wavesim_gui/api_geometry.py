@@ -20,7 +20,6 @@ general conventions.
 """
 
 import contextlib
-import math
 import os
 import re
 

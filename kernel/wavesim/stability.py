@@ -3,7 +3,7 @@ stability.py — will this conformal grid actually run? (conformal-PEC plan, S7)
 
 The Dey–Mittra small-cut threshold (S4, :func:`wavesim.pec.build_conformal_geometry`)
 bounds the ``1/A_open`` coefficient, but the default of 0.4 is **not safe by
-itself**: the plan's reference coax diverges at a transverse cell of 0.25 mm with
+itself**: the reference coax diverges at a transverse cell of 0.25 mm with
 no sources and no ports at all, while the *finer* 0.1875 mm mesh is fine.
 Stability is not monotone in resolution, so no amount of testing at one mesh
 licenses another and a user cannot be asked to guess. This module measures it

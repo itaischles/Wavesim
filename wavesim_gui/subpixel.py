@@ -28,7 +28,7 @@ approximated. The interface normal is estimated from the gradient of the finely
 sampled permittivity, averaged over the cell.
 
 This is a **verbatim numeric port** of ``wavesim.subpixel.reduce_fine_eps`` from
-the solver repo. It lives here because the FreeCAD-side voxeliser (which owns the
+the kernel. It lives here because the FreeCAD-side voxeliser (which owns the
 CAD geometry and therefore the sub-cell sampling) is the only place that can build
 the fine permittivity field; the solver Python cannot import FreeCAD/``Part``.
 Keep the two reducers in step -- they share the physics, not the code (the same

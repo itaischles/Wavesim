@@ -3,7 +3,6 @@
 
 import unittest
 
-import FreeCAD
 import Part
 
 from _fixtures import DocTestCase

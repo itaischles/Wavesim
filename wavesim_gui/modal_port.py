@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Modal Port for the Wavesim workbench (replaces the Session 9 TEM source).
+"""Modal Port for the Wavesim workbench.
 
 A *Modal Port* terminates one domain face with the TEM mode of the PEC
 cross-section lying on it (a coax, stripline or microstrip port), and optionally

@@ -33,7 +33,6 @@ Exit status is not usable under freecadcmd (it swallows ``sys.exit``); read the
 PASS/FAIL line.
 """
 
-import copy
 import os
 import shutil
 import sys

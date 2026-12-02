@@ -5,7 +5,7 @@ When the Domain's ``UseNonuniformGrid`` is on, :func:`build_domain_nodes` places
 grid lines *on* the material geometry's features and grades the spacing out to a
 coarse interior, so small features get fine cells without refining the whole
 domain. The result is the Domain's ``NodesX/Y/Z`` arrays (world mm); everything
-downstream (voxeliser, runner, plots, 3D preview) already consumes those (Phase 2).
+downstream (voxeliser, runner, plots, 3D preview) already consumes those.
 
 The mesh is built per axis, independently:
 
@@ -86,7 +86,6 @@ the solver happens later in ``node_coords_m`` / the voxeliser.
 
 import math
 
-import FreeCAD
 
 _MM_PER_M = 1000.0
 

@@ -5,7 +5,6 @@ tests/data/record_runner_logs.py); the run folders around them are synthetic,
 and the wrapper's liveness is injected so no process is involved.
 """
 
-import json
 from datetime import datetime, timedelta
 from pathlib import Path
 

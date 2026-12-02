@@ -283,7 +283,7 @@ def main():
     emit("FAILED: " + "; ".join(_failures) if _failures else "All checks passed.")
     path = os.environ.get(
         "FEATURE_EDGES_REPORT",
-        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "feature_edges.txt"))
     with open(path, "w") as fh:
         fh.write("\n".join(_report) + "\n")

@@ -39,8 +39,7 @@ import pytest
 
 import wavesim as ws
 import wavesim.pec as pec
-from wavesim.mode_solver import (solve_tem_modes, port_sheet_divergence,
-                                 port_plane_pinned_nodes)
+from wavesim.mode_solver import (solve_tem_modes, port_plane_pinned_nodes)
 
 from conformal_shapes import coax_fractions
 

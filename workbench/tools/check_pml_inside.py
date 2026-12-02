@@ -139,9 +139,7 @@ def check_extent():
             try:
                 nodes = domain_mod.node_coords_mm(dom)
                 spans[d_pml] = tuple((a[0], a[-1]) for a in nodes)
-                mn, mx = dom.DomainMin, dom.DomainMax
-                if d_pml == 8 or d_pml == 4:
-                    pass
+                mn = dom.DomainMin
                 ok = (abs(nodes[0][0] - mn.x) < TOL and
                       abs(nodes[1][0] - mn.y) < TOL and
                       abs(nodes[2][0] - mn.z) < TOL)
@@ -399,7 +397,7 @@ def main():
          else "All checks passed.")
     path = os.environ.get(
         "PML_INSIDE_REPORT",
-        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "pml_inside.txt"))
     with open(path, "w") as fh:
         fh.write("\n".join(_report) + "\n")

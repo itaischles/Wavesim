@@ -11,7 +11,6 @@ the document tree exactly like *Run Simulation* does after its dialog.
 import json
 import os
 
-import FreeCAD
 
 from wavesim_gui import api_common as c
 from wavesim_gui.api_common import ApiError, api_function
@@ -62,7 +61,7 @@ def export_job(doc=None, workdir=None, steps=None, backend=None,
     from wavesim_gui import voxelize as vox_mod
 
     doc = c.get_doc(doc)
-    sim = c.get_sim(doc)
+    c.get_sim(doc)  # raises ApiError when the document has no simulation
     if not workdir:
         raise ApiError("export_job needs an explicit workdir.")
     if steps is not None:

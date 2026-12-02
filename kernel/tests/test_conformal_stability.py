@@ -1,7 +1,7 @@
 """S7 — make the conformal clamp threshold safe by itself.
 
 S4's threshold bounds the ``1/A_open`` coefficient, but 0.4 is not safe on real
-geometry: the plan's reference coax diverges at a 0.25 mm transverse cell with no
+geometry: the reference coax diverges at a 0.25 mm transverse cell with no
 sources and no ports, while the *finer* 0.1875 mm mesh runs. Stability is not
 monotone in resolution, so the setting cannot be reasoned about — it has to be
 measured, which is what :mod:`wavesim.stability` does.

@@ -79,6 +79,42 @@ class WorkbenchPathsTests(unittest.TestCase):
                     )
                     self.assertEqual(sys.argv, args)
 
+    def test_relocated_tools_resolve_repository_root(self):
+        import ast
+
+        tools_dir = os.path.join(paths.WORKBENCH_DIR, "workbench", "tools")
+        names = ("_HERE", "HERE", "_WB", "WB", "_WB_DIR")
+        for name in sorted(os.listdir(tools_dir)):
+            if not (name.startswith("check_") and name.endswith(".py")):
+                continue
+            with self.subTest(script=name):
+                path = os.path.join(tools_dir, name)
+                with open(path, encoding="utf-8") as source:
+                    tree = ast.parse(source.read(), path)
+                env = {"os": os, "__file__": path}
+                roots = []
+                inserted = False
+                for node in tree.body:
+                    if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                            and isinstance(node.targets[0], ast.Name)
+                            and node.targets[0].id in names):
+                        env[node.targets[0].id] = eval(
+                            compile(ast.Expression(node.value), path, "eval"), env)
+                        if node.targets[0].id in ("_WB", "WB", "_WB_DIR"):
+                            roots.append(env[node.targets[0].id])
+                    elif (not inserted and isinstance(node, ast.Expr)
+                            and isinstance(node.value, ast.Call)
+                            and ast.unparse(node.value.func) == "sys.path.insert"):
+                        # The first insert is the repository root; check_spectrum's
+                        # second one is the solver path.
+                        inserted = True
+                        roots.append(eval(compile(
+                            ast.Expression(node.value.args[1]), path, "eval"), env))
+                self.assertTrue(roots)
+                for root in roots:
+                    self.assertEqual(os.path.normcase(os.path.abspath(root)),
+                                     os.path.normcase(paths.WORKBENCH_DIR))
+
 
 if __name__ == "__main__":
     unittest.main()

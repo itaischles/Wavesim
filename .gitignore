@@ -1,12 +1,12 @@
-# Editor / IDE
-.vscode/
+# Editor / IDE (root only; components keep their own tracked .vscode settings)
+/.vscode/
 
 # Python bytecode cache
 __pycache__/
 *.py[cod]
 
-# Architecture map — local working doc, not part of the workbench
-ARCHITECTURE.md
+# Architecture map: local working doc at the root
+/ARCHITECTURE.md
 
 # Legacy root-level solver checkout (the solver is now bundled under kernel/)
 /wavesim/
@@ -14,43 +14,19 @@ ARCHITECTURE.md
 # Solver run output
 wavesim_results/
 
-# Reports written by workbench/tools/check_*.py
-workbench/tools/conformal_fractions.txt
-
-# Report written by workbench/tools/check_mask_symmetry.py
-workbench/tools/mask_symmetry.txt
-
-# Report written by workbench/tools/check_circle_centres.py
-workbench/tools/circle_centres.txt
-
 # Unused image assets
 Resources/Gemini_Generated_Image_.png
 Resources/excitation.png
 
-# Report written by workbench/tools/check_lumped_geometry.py
-workbench/tools/lumped_geometry.txt
-
-# Report written by workbench/tools/check_body_refinement.py
-workbench/tools/body_refinement.txt
-
-# Report written by workbench/tools/check_feature_edges.py
-workbench/tools/feature_edges.txt
-
-# Report written by workbench/tools/check_pml_inside.py
-workbench/tools/pml_inside.txt
-
-# Reports written by the static-mode gates, and the byte-identity baseline
-# workbench/tools/check_static_modes.py records (machine-local: it holds this machine's
-# test documents' builds)
-workbench/tools/static_modes.txt
+# Reports written by workbench/tools/check_*.py, and the machine-local
+# byte-identity baseline check_static_modes.py records
+workbench/tools/*.txt
 workbench/tools/static_modes_baseline.json
-workbench/tools/magnetostatic.txt
-workbench/tools/ms_conductors.txt
 
 # User manual: sources, figures and notes stay local. Only the built PDF and the
 # example documents are tracked.
-manual/*
-!manual/wavesim-manual-v0.3.pdf
-!manual/examples/
-manual/examples/*
-!manual/examples/*.FCStd
+workbench/manual/*
+!workbench/manual/wavesim-manual-v0.3.pdf
+!workbench/manual/examples/
+workbench/manual/examples/*
+!workbench/manual/examples/*.FCStd

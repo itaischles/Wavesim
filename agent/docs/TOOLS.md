@@ -95,7 +95,7 @@ A failing tool returns an MCP error result whose text starts with
 Check everything the agent needs and return a pass/fail checklist with fix hints.
 
 Use first in every session and whenever something fails unexpectedly. Items:
-FreeCAD found, workbench (agent-bridge branch) found + version, Agent bridge
+FreeCAD found, workbench (with Agent bridge) found + version, Agent bridge
 reachable / token valid / API version match, the Wavesim Python imports wavesim,
 numpy, scipy, numba, matplotlib, pillow; optional SPICE (PySpice/ngspice) and
 ffmpeg; projects root writable; disagreements between this config and FreeCAD's

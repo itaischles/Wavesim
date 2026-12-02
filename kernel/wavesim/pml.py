@@ -194,7 +194,7 @@ class CPMLArrays:
     byE_s: np.ndarray; cyE_s: np.ndarray     # shape (Nx, n_yE, Nz)
     bzE_s: np.ndarray; czE_s: np.ndarray     # shape (Nx, Ny, n_zE)
 
-    # --- Per-cell spacing sampled at sel_*, reshaped to broadcast (Session 4) -- #
+    # --- Per-cell spacing sampled at sel_*, reshaped to broadcast ------------- #
     # The CPML correction is part of the SAME curl as the base field update, so
     # its derivative divisor must match update.py cell-for-cell: PRIMARY widths on
     # the H-side psi (which correct E-derivatives, like update_H) and DUAL widths
@@ -275,8 +275,8 @@ def _sigma_alpha_1d(N, ds_lo, ds_hi, d_pml, staggered, low=True, high=True):
     (b, c), which is the whole of the material awareness. Keeping the two apart
     is what lets one 1D grading serve every cell of a slab.
 
-    Non-uniform grid (Session 4)
-    ----------------------------
+    Non-uniform grid
+    ----------------
     ``ds_lo`` / ``ds_hi`` are the (constant) PML cell widths at the low- and
     high-index faces (from :func:`_pml_face_widths`). Under the uniform-PML
     constraint the outermost ``d_pml`` cells of each face are constant, so the
@@ -476,7 +476,6 @@ def _slab_indices(c, grid_type):
     E-grid updates use [1, N) (a leading `[1:]` slice). Indices outside the
     nonzero-c set carry psi == 0 identically, so dropping them is exact.
     """
-    N = len(c)
     if grid_type == 'H':
         return np.nonzero(c[:-1])[0].astype(np.intp)            # in [0, N-1)
     return (np.nonzero(c[1:])[0] + 1).astype(np.intp)           # in [1, N)
@@ -590,7 +589,7 @@ def init_cpml(grid: FDTDGrid, d_pml: int = 10,
     byE_s, cyE_s = _slab_bc(sy_E, ay_E, sel_yE, 1)
     bzE_s, czE_s = _slab_bc(sz_E, az_E, sel_zE, 2)
 
-    # Per-cell spacing divisors sampled at the slab indices (Session 4). The CPML
+    # Per-cell spacing divisors sampled at the slab indices. The CPML
     # correction shares the base update's curl, so it uses the same divisor:
     # primary widths on the H-side (sampled at sel_*H, like update_H's dyp[sy]) and
     # dual widths on the E-side (sampled at sel_*E - 1, since the Yee [1:] cell j
@@ -661,7 +660,7 @@ def update_H_pml(grid: FDTDGrid, cpml: CPMLArrays) -> tuple[FDTDGrid, CPMLArrays
     Nz = grid.Nz
     sx, sy, sz = cpml.sel_xH, cpml.sel_yH, cpml.sel_zH
     # Non-uniform divisors: every E-derivative in the H-side curl is divided by
-    # the PRIMARY width, sampled at the slab indices (Session 4). On a uniform grid
+    # the PRIMARY width, sampled at the slab indices. On a uniform grid
     # these are the constant PML spacing → bit-identical to the old scalar /ds.
     dxp, dyp, dzp = cpml.dxp_sH, cpml.dyp_sH, cpml.dzp_sH
 
@@ -783,7 +782,7 @@ def update_E_pml(grid: FDTDGrid, cpml: CPMLArrays) -> tuple[FDTDGrid, CPMLArrays
             return dt / (EPS0 * eps_of[comp][sl])
         return getattr(loss, 'Cb_' + comp)[sl]
     # Non-uniform divisors: every H-derivative in the E-side curl is divided by
-    # the DUAL width, sampled at sel_* - 1 (Session 4). On a uniform grid these
+    # the DUAL width, sampled at sel_* - 1. On a uniform grid these
     # are the constant PML spacing → bit-identical to the old scalar /ds.
     dxd, dyd, dzd = cpml.dxd_sE, cpml.dyd_sE, cpml.dzd_sE
 

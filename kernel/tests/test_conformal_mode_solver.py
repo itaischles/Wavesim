@@ -3,7 +3,7 @@
 The FDTD steps the cut geometry after S2–S4, but the port is solved by
 ``mode_solver.py``, and until it sees the *same* cut geometry the Z₀ the port
 presents is not the Z₀ the run presents. This is the step that closes that gap,
-and it is the one that pays: on the plan's reference coax the modal Z₀ error
+and it is the one that pays: on the reference coax the modal Z₀ error
 goes from **+14.4% to −0.8%** at the coarsest resolution.
 
 The whole conformal branch follows from one identity. A TEM mode is the
@@ -14,8 +14,8 @@ Faraday contour integral vanishes:
 
 which is solved identically by ``E_a·L_a = φ[i,j] − φ[i+1,j]``. So the field is
 the gradient of a node potential divided by the **open** edge length: the open
-fraction lands on the stencil's centre distance, not on its face length (the
-plan §S5 guessed the latter). Everything else — the energy integral's open
+fraction lands on the stencil's centre distance, not on its face length.
+Everything else — the energy integral's open
 areas, the modal conductance, the launched ê — is that one substitution carried
 through consistently.
 """
@@ -30,7 +30,7 @@ from wavesim.parts import pec_node_mask
 
 from conformal_shapes import coax_fractions, binary_fractions as _binary_fractions
 
-# The plan §7 reference coax: air, a = 3 mm, b = 9 mm, dz = 1 mm.
+# The reference coax: air, a = 3 mm, b = 9 mm, dz = 1 mm.
 A_IN, B_OUT, DZ = 3.0e-3, 9.0e-3, 1.0e-3
 Z0_ANALYTIC = 59.9585 * np.log(B_OUT / A_IN)          # 65.871 Ω
 
@@ -187,7 +187,7 @@ def test_conformal_impedance_beats_the_staircase_target():
     the geometry.
 
     The staircase column changed sign when the node-mask bug was fixed
-    (``docs/mode_solver_staircase_node_mask.md``): its conductor used to be a
+    (the staircase node-mask note, commit ``7c8f238``): its conductor used to be a
     cell short on every high side, which widened the coax gap and read Z₀ high
     (+6.86% at 0.5 mm). The dilated conductor the run actually steps is the
     slightly *fat* one, so the error is now negative — and it is the error the
@@ -295,7 +295,7 @@ def test_launched_h_sheet_carries_the_exact_modal_current():
     curl-free in the gap to ~1e-4. The staircase column used to read
     1.0052 → 1.0034 → 1.0016 (spread 3.6e-3), and that drift was read as
     spurious staircase curl; it was the undersized conductor
-    (``docs/mode_solver_staircase_node_mask.md``). With the conductor the run
+    (the staircase node-mask note, commit ``7c8f238``). With the conductor the run
     actually steps, the staircase Ĥ is as loop-independent as the conformal one,
     so no contrast is asserted here — what R8 needs of the conformal launch is
     tested where it is used, in ``tests/test_modal_port.py``.
@@ -332,7 +332,7 @@ def test_admittance_scale_is_unity_for_a_homogeneous_fill():
     energy still counted, and the leftover 1.0058 at this resolution was that
     mismatch, not a discretisation floor. Both paths now mask ``ê`` on the edge
     set their own PEC rule zeroes, so both give 1 — see
-    ``docs/mode_solver_staircase_node_mask.md``.
+    the staircase node-mask note, commit ``7c8f238``.
     """
     for geometry in ('conformal', 'staircase'):
         for eps_r in (1.0, 2.3):

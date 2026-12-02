@@ -1,4 +1,4 @@
-"""The conformal-PEC reference case (plan §7/§8) — build, run, measure.
+"""The conformal-PEC reference case — build, run, measure.
 
 Air coax, a = 3 mm, b = 9 mm, 100 mm long, dz = 1 mm, Gaussian fmax = 10 GHz,
 a ModalPort at each end (amplitude 1 and 0). Analytic Z₀ = 59.9585·ln(b/a) =
@@ -11,14 +11,14 @@ run directly:
 
 The coax is built **analytically** (``pec_mask`` from r² on cell centres) rather
 than from a voxelised ``materials.npz``, so the case is independent of the
-FreeCAD workbench. Two details from §8 that are easy to get wrong:
+FreeCAD workbench. Two details that are easy to get wrong:
 
 * ``pec_faces`` must be passed to the ``Simulation``, not applied once before the
   loop — PEC enforcement belongs after *every* E update, and applying it once
   gives a completely different, unstable-looking answer;
 * ``backend='numba'`` — the NumPy path is far too slow at these sizes.
 
-Modal purity (§8) is measured without any solver change, by comparing a
+Modal purity is measured without any solver change, by comparing a
 VoltageMonitor on a radial line against a CurrentMonitor looping the inner
 conductor. ``∮H·dl`` measures net enclosed current, which is zero for an m=1
 azimuthal pattern, so a TE11 parasitic shows up in V only; a TEM residue shows
@@ -26,10 +26,9 @@ equally in both. The split between the two floors is therefore a non-TEM
 detector.
 
 Conformal mode (``--conformal``) runs the same case with the analytic cut-cell
-fractions from :mod:`conformal_shapes`, which is how V3-V5 are re-measured after
-S5. It runs on Numba like everything else — the conformal H update landed there
-in phase 4, and ``tests/test_conformal_backend.py`` pins it bit-identical to the
-NumPy reference.
+fractions from :mod:`conformal_shapes`. It runs on Numba like everything else —
+the conformal H update is implemented there, and
+``tests/test_conformal_backend.py`` pins it bit-identical to the NumPy reference.
 """
 
 import sys

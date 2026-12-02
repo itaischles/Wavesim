@@ -193,7 +193,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Dict, Optional, Tuple
-import warnings
 
 import numpy as np
 from scipy.sparse import bmat, coo_matrix, csr_matrix, diags

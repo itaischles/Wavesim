@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Diagnostic monitors for the Wavesim workbench (Session 7).
+"""Diagnostic monitors for the Wavesim workbench.
 
 Seven kinds of monitor are scripted FreeCAD DocumentObjects grouped under the
 simulation's "Monitors" child group, each mapping onto one of the solver's
@@ -2816,7 +2816,7 @@ if _GUI_AVAILABLE:
                 return
             doc.openTransaction(self._TRANSACTION)
             try:
-                mon = new_path_monitor(sim, self._TYPE)
+                new_path_monitor(sim, self._TYPE)
             except Exception:
                 doc.abortTransaction()
                 raise

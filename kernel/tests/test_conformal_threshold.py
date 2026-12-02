@@ -131,7 +131,7 @@ def test_threshold_restores_stability(fraction):
 
 
 # ---------------------------------------------------------------------- #
-# Reference case — analytic coax (plan §7)
+# Reference case — analytic coax
 # ---------------------------------------------------------------------- #
 
 def _coax(eps_r, n, nz, threshold):

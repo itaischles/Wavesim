@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Job serialisation for the Wavesim workbench bridge (FreeCAD side).
 
-A "job" is a self-contained working directory the conda-side ``runner.py``
-consumes: a ``job.json`` describing the simulation plus, from Session 3 onward,
+A "job" is a self-contained working directory the solver-side ``runner.py``
+consumes: a ``job.json`` describing the simulation plus, optionally,
 a ``materials.npz`` of voxelised materials. The runner writes ``results.npz`` and
 ``summary.json`` back into the same directory, so a run's inputs and outputs live
 together and persist for later inspection.
@@ -140,11 +140,11 @@ def write_job(workdir, job):
 
 
 def build_demo_job(steps=800):
-    """Return the hardcoded Session-2 vertical-slice job.
+    """Return the built-in demo job.
 
     A small vacuum box with CPML on all faces and one Gaussian-pulse point source
-    at the centre, with an energy monitor. No real geometry yet — this exists to
-    prove the bridge round-trip end to end.
+    at the centre, with an energy monitor. Run Simulation falls back to it when
+    no material is assigned.
     """
     Nx, Ny, Nz = 60, 60, 1
     dx = 1.0e-3  # 1 mm cells

@@ -174,7 +174,7 @@ class SpiceCoupler:
         mid = f"{self.source_name}_mid"
         tstop = self.dt * 1e12   # effectively unbounded; we drive via `step`
         companion = [
-            f"* --- wavesim FDTD port (Thevenin companion: v_mid behind kappa/2) ---",
+            "* --- wavesim FDTD port (Thevenin companion: v_mid behind kappa/2) ---",
             f"{self.source_name} {self.plus} {mid} dc 0 external",
             f"rwsport {mid} {self.minus} {self.kappa / 2.0:.12g}",
             f".tran {self.dt:.12g} {tstop:.12g} 0 {self.dt:.12g}"

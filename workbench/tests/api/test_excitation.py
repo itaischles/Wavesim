@@ -478,7 +478,7 @@ class MagnetostaticSourceTests(ExcitationTestCase):
         self.assertIn(obj, loop_mod.find_current_loops(sim))
         self.assertIsNone(loop_mod.loop_problem(obj))
 
-        open_curve = self.doc.addObject("Part::Line", "Open")
+        self.doc.addObject("Part::Line", "Open")
         self.doc.recompute()
         with self.assertRaises(api.ApiError):
             api.add_current_loop(sim, curve="Open")

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Results visualisation for the Wavesim workbench (Session 8).
+"""Results visualisation for the Wavesim workbench.
 
 After a successful run, :func:`build_results` adds a "Results" group to the
 Simulation tree holding one leaf object per monitor that produced data:

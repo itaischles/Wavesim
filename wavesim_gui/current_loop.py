@@ -28,7 +28,6 @@ Importing this module registers ``Wavesim_SetCurrent`` with ``Gui.addCommand``
 when a GUI is available.
 """
 
-import math
 import os
 
 import FreeCAD

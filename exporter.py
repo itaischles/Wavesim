@@ -12,8 +12,7 @@ repo on ``sys.path``), never in FreeCAD::
 one ``drive_<k>`` subfolder per driven port (``wavesim_gui/portmatrix.py``).
 Everything lands in *out_dir* under fixed sub-folders (``csv/``, ``plots/``,
 ``animations/``, ``sparams/``) plus ``summary.md`` and ``manifest.json``; the
-formats are documented for agents in the harness repo's
-``docs/OUTPUT_FORMATS.md``.
+formats are documented for agents in ``agent/docs/OUTPUT_FORMATS.md``.
 
 Why this lives beside ``runner.py`` rather than in the FreeCAD GUI: an export is
 a pure function of the files a run left behind, so it must not need the document

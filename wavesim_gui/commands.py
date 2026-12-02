@@ -1009,7 +1009,7 @@ if _GUI_AVAILABLE:
                 return
 
             # Build from real geometry when materials are assigned; otherwise
-            # fall back to the Session-2 hardcoded vacuum box. Materials without
+            # fall back to the built-in demo vacuum box. Materials without
             # a grid is a user error -- refuse rather than guess a cell size.
             # Voxelisation runs on the GUI thread and can be slow on fine grids;
             # show a cancelable progress dialog while it sweeps the geometry.

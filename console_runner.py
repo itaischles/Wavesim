@@ -28,9 +28,8 @@ This script is what the user watches:
   "cancelled" from a dead console with no ``exit.json``. FreeCAD deletes it once
   read, so a finished run folder holds exactly what it always did.
 
-The Job Object handling follows the AI agent's own console wrapper
-(``Wavesim-AI-Agent/wavesim_agent_mcp/console_wrapper.py``), which is where it was
-proven out.
+The Job Object handling follows the AI agent's console wrapper
+(``agent/wavesim_agent_mcp/console_wrapper.py``), where it was proven out.
 """
 
 import argparse

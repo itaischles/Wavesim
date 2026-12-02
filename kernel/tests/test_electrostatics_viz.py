@@ -200,7 +200,7 @@ def test_the_conductor_outline_comes_from_the_solved_conductor():
     """Outlined from ``node_pec``, the metal the solve pinned, not ``pec_mask``.
 
     The two differ by half a cell on every high-side surface — the distinction
-    ``docs/mode_solver_staircase_node_mask.md`` was written about — so an
+    the staircase node-mask note (commit ``7c8f238``) was written about — so an
     outline from the cell mask would not sit on the equipotential the colours
     show.
     """

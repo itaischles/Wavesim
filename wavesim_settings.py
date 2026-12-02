@@ -7,9 +7,9 @@ FreeCAD app-data directory, fully decoupled from FreeCAD's own configuration so
 a FreeCAD reset never wipes them and they never clutter Edit -> Preferences.
 
 The settings answer one question: which external Python interpreter and which
-Wavesim repository should the workbench use to run the solver? The solver runs
-out-of-process in a separate conda environment (see the workbench bridge
-design), so FreeCAD needs to know where that interpreter and repository live.
+``wavesim`` package should the workbench use to run the solver? The solver runs
+out-of-process in its own Python environment (conda or venv), so FreeCAD needs
+to know that interpreter; the package defaults to the bundled ``kernel/``.
 
 This module is split in two halves:
 
@@ -74,8 +74,8 @@ DEFAULTS = {
     # ticked: the selected colour map cut into this many flat bands, so equal
     # steps of the field read as contour-like steps of colour.
     "colormap_bands": 12,
-    # Agent bridge: the XML-RPC listener an AI agent (via the MCP server in the
-    # Wavesim-AI-Agent repo) uses to drive this FreeCAD session. Off unless
+    # Agent bridge: the XML-RPC listener the AI agent's MCP server (agent/)
+    # uses to drive this FreeCAD session. Off unless
     # switched on with the toolbar toggle or auto-started here. Bound to
     # 127.0.0.1 only; every call must carry the token (generated on first use).
     "bridge_autostart": False,
@@ -351,7 +351,7 @@ if _GUI_AVAILABLE:
 
     # (stored value, display label) for the backend combo. 'auto' first so it is
     # the default selection; the GPU is only usable when a CUDA card + toolkit
-    # are installed in the solver's conda environment.
+    # are installed in the solver's Python environment.
     _BACKEND_CHOICES = [
         ("auto", "Automatic (CUDA GPU if available, else Numba)"),
         ("cuda", "CUDA GPU (NVIDIA)"),
@@ -509,8 +509,9 @@ if _GUI_AVAILABLE:
             layout.addWidget(bridge_box)
 
             hint = QtWidgets.QLabel(
-                "These point the workbench at the external conda environment "
-                "and the Wavesim solver source. Stored at:\n{}".format(
+                "These point the workbench at the solver's Python environment "
+                "and the Wavesim solver source (empty = bundled kernel). "
+                "Stored at:\n{}".format(
                     CONFIG_PATH
                 )
             )
