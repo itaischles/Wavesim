@@ -394,6 +394,7 @@ if _GUI_AVAILABLE:
             form = QtWidgets.QFormLayout()
             self._python_edit = QtWidgets.QLineEdit(current["wavesim_python"])
             self._path_edit = QtWidgets.QLineEdit(current["wavesim_path"])
+            self._path_edit.setPlaceholderText("Empty: use the bundled kernel")
             self._results_edit = QtWidgets.QLineEdit(current["wavesim_results"])
             self._ngspice_edit = QtWidgets.QLineEdit(current["ngspice_dll"])
 
@@ -613,13 +614,14 @@ if _GUI_AVAILABLE:
                         python_path
                     )
                 )
-            if not os.path.isdir(repo_path):
+            # An empty repository path means the bundled kernel/.
+            if repo_path and not os.path.isdir(repo_path):
                 warnings.append(
                     "The Wavesim repository path does not exist:\n{}".format(
                         repo_path
                     )
                 )
-            if not os.path.isdir(os.path.join(repo_path, "wavesim")):
+            elif repo_path and not os.path.isdir(os.path.join(repo_path, "wavesim")):
                 warnings.append(
                     "No 'wavesim' package found under:\n{}".format(repo_path)
                 )

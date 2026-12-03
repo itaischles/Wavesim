@@ -1,12 +1,16 @@
 # Wavesim
 
-Wavesim is an electromagnetic simulator in three parts: a Python solver
-(`kernel/`), a FreeCAD workbench (the repository root) and an AI agent (`agent/`). See
-[CONTRIBUTING.md](CONTRIBUTING.md) for how they fit together.
+Wavesim simulates electromagnetic fields in FreeCAD models. It has three parts,
+all in this repository:
 
-The Wavesim workbench turns FreeCAD solids into electromagnetic simulations.
-Assign materials, configure the mesh, place sources, ports and monitors, and run
-the simulation. Results appear in the FreeCAD document tree as plots and tables.
+- a **FreeCAD workbench** (the repository root) that turns CAD solids into
+  simulations and shows the results in FreeCAD;
+- a Python **solver**, the `wavesim` package in [`kernel/`](kernel/README.md),
+  which also works on its own without FreeCAD;
+- an optional **AI agent** ([`agent/`](agent/README.md)) that builds, runs and
+  reports simulations in your FreeCAD window from VS Code.
+
+## Features
 
 Three solvers use the same geometry, materials and mesh:
 
@@ -19,44 +23,114 @@ Three solvers use the same geometry, materials and mesh:
   conductors, providing magnetic field and current distributions, circuit
   resistances and inductance matrices.
 
+In the workbench you assign materials (permittivity, permeability,
+conductivity or PEC) to bodies, set up a graded mesh that follows the geometry
+(with per-body refinement), and add:
+
+- **sources and ports**: point sources, Gaussian beams, modal (TEM) ports,
+  lumped R/L/C ports, and SPICE line and TEM ports co-simulated with ngspice;
+- **static drives**: conductor potentials (electrostatic), and currents around
+  curves or through conductors (magnetostatic);
+- **monitors**: field probes, field snapshots, energy, dissipation, voltage and
+  current monitors, and fields along curves.
+
+A Port Matrix run extracts Z and Y matrices over several ports, exported as
+Touchstone S-parameters. A cross-section view cuts the model and shows the mesh
+on the cut. On Windows the solver runs in its own console window while FreeCAD
+stays usable, and a time-domain run's partial results can be loaded while it
+runs. Results appear in the FreeCAD document tree as plots and tables, and can
+be exported to CSV, PNG, GIF, MP4 and Touchstone files.
+
 Models can be built interactively, through a parametric
-[scripting API](workbench/docs/API_INVENTORY.md), or with the
-[Wavesim AI Agent](agent/README.md) through an
-optional local [Agent bridge](workbench/docs/AGENT_BRIDGE.md). Saved results can be exported
-to CSV, PNG, GIF and Touchstone files.
+[scripting API](workbench/docs/API_INVENTORY.md), or by the
+[AI agent](agent/README.md) through the local
+[Agent bridge](workbench/docs/AGENT_BRIDGE.md).
+
+## Requirements
+
+- **FreeCAD 1.1**. Wavesim is developed and tested on Windows.
+- A separate **Python 3.10 or newer** for the solver, with `numpy`, `scipy`,
+  `numba`, `matplotlib` and `pillow`. FreeCAD's own Python lacks these, so the
+  workbench runs the solver in this second Python as a separate process.
+- Optional: `PySpice` and the ngspice shared library (`ngspice.dll`) for SPICE
+  ports; `ffmpeg` on `PATH` for MP4 animations.
 
 ## Installation
 
-1. Clone this repository into FreeCAD's `Mod` folder as `wavesim` (an existing
-   `wavesim-workbench` checkout keeps working). In PowerShell:
+1. Clone this repository into FreeCAD's `Mod` folder. In PowerShell:
 
    ```
    git clone https://github.com/itaischles/Wavesim "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim"
    ```
 
-   A downloaded ZIP works too; rename the folder after unpacking it. Do not
-   install two copies in `Mod` at once.
-2. Create a Python environment (3.10 or newer) with `numpy`, `scipy` and `numba`
-   for the solver. The solver itself is bundled under `kernel/` and is used
-   automatically unless another Wavesim repository is set in **Settings** or
-   `WAVESIM_PATH`.
-3. Restart FreeCAD, select the Wavesim workbench, and set the solver Python under
-   **Settings**.
+   A downloaded ZIP works too. Keep only one copy of Wavesim in `Mod`.
+2. Create the solver environment, for example with conda:
 
-Chapter 2 of the manual gives the details.
+   ```
+   conda create -n wavesim python=3.11 -y
+   conda install -n wavesim numpy scipy matplotlib pillow -y
+   conda run -n wavesim pip install numba
+   ```
 
-## About
+   A venv with `pip install numpy scipy numba matplotlib pillow` works equally.
+   The solver itself is bundled in `kernel/` and needs no installation.
+3. Restart FreeCAD and select the **Wavesim** workbench. Under **Settings**, set
+   *Solver Python interpreter* to the environment's `python.exe`. Leave
+   *Wavesim repository* empty to use the bundled solver.
+4. To check the installation, save a new document, press **New Simulation** and
+   then **Run Simulation**. With no materials assigned, Wavesim runs a small
+   demo box and reports `run complete` in the Report view.
 
-The workbench runs inside **FreeCAD 1.1**; the separate Wavesim solver runs in its
-own Python environment with `numpy`, `scipy` and `numba`. On Windows, the solver
-can run in its own console while FreeCAD remains usable, with partial results
-available during time-domain runs.
+### Upgrading from the separate repositories
 
-The [user manual](workbench/manual/wavesim-manual-v0.3.pdf) explains installation, numerical
-methods and worked examples, and covers the scripting API, the Agent bridge and the
-results exporter in an appendix. See the [changelog](CHANGELOG.md) for what changed
-between versions.
+The solver, workbench and agent used to live in three repositories
+(`Wavesim`, `Wavesim-FreeCAD-Workbench` and `Wavesim-AI-Agent`, now archived).
+To upgrade:
 
-Workbench checks live in `workbench/tools`; existing `tools/check_*.py` commands
-remain available as compatibility launchers. See [CONTRIBUTING.md](CONTRIBUTING.md)
-for how the kernel, workbench and agent fit together and how to test each one.
+1. Replace the old workbench folder in `Mod` with a clone of this repository.
+   The folder may keep its old name `wavesim-workbench`; do not keep both.
+2. In **Settings**, clear *Wavesim repository* (or point it at this
+   repository's `kernel` folder). A saved path to an old solver checkout takes
+   precedence over the bundled solver.
+3. For the AI agent, set `workbench_path` to the new folder and `wavesim_path`
+   to its `kernel` folder (see the [agent README](agent/README.md)).
+
+## The AI agent
+
+The agent runs in VS Code (GitHub Copilot agent mode) or Claude Code and works
+only through a curated set of tools: it never runs code or writes arbitrary
+files. It needs its own Python environment and the Agent bridge switched on in
+FreeCAD. Open the `agent` folder as the VS Code workspace and follow the
+[agent README](agent/README.md).
+
+## Using the solver without FreeCAD
+
+The `wavesim` package in `kernel/` is a standalone Python library with its own
+examples and tests; see the [kernel README](kernel/README.md) and its
+[setup guide](kernel/docs/HOW_TO_SET_UP.md).
+
+## Documentation
+
+- The [user manual](workbench/manual/wavesim-manual-v0.3.pdf) explains the
+  numerical methods and gives worked examples
+  ([example documents](workbench/manual/examples/)). It also covers the
+  scripting API, the Agent bridge and the results exporter in an appendix. Its
+  installation chapter (Chapter 2) predates the combined repository: follow
+  [Installation](#installation) above instead. The solver is bundled, the
+  folder name is free, and the *Wavesim repository* setting is optional.
+- [Scripting API](workbench/docs/API_INVENTORY.md) and
+  [Agent bridge](workbench/docs/AGENT_BRIDGE.md) references.
+- [Changelog](CHANGELOG.md).
+- [Contributing](CONTRIBUTING.md): how the components fit together, their
+  interfaces, and how to test each one.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `Init.py`, `InitGui.py`, `wavesim_gui/`, `wavesim_settings.py`, `Resources/` | the FreeCAD workbench |
+| `runner.py`, `console_runner.py`, `exporter.py` | solver-side scripts the workbench and agent launch |
+| `workbench/` | workbench documentation, manual, tests and check scripts |
+| `kernel/` | the solver (`wavesim` package), its tests and documentation |
+| `agent/` | the AI agent: MCP server, skills, tests and documentation |
+| `tests/`, `tools/` | launchers kept for the old test and check commands |

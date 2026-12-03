@@ -19,7 +19,8 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 - The solver (`kernel/`) and the AI agent (`agent/`) are now part of this
   repository, with their histories preserved. When no solver path is set in
-  Settings or `WAVESIM_PATH`, the bundled `kernel/` is used.
+  Settings or `WAVESIM_PATH`, the bundled `kernel/` is used, and Settings
+  accepts an empty *Wavesim repository*.
 - The recommended FreeCAD `Mod` folder name is now `wavesim`; an existing
   `wavesim-workbench` checkout keeps working.
 - The manual, API documentation, API tests and check scripts moved under
