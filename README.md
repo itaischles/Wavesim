@@ -87,8 +87,8 @@ The solver, workbench and agent used to live in three repositories
 (`Wavesim`, `Wavesim-FreeCAD-Workbench` and `Wavesim-AI-Agent`, now archived).
 To upgrade:
 
-1. Replace the old workbench folder in `Mod` with a clone of this repository.
-   The folder may keep its old name `wavesim-workbench`; do not keep both.
+1. Replace the old workbench folder in `Mod` with a clone of this repository;
+   do not keep both.
 2. In **Settings**, clear *Wavesim repository* (or point it at this
    repository's `kernel` folder). A saved path to an old solver checkout takes
    precedence over the bundled solver.
