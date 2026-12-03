@@ -4,8 +4,8 @@ This is the inventory of every Wavesim workbench GUI command (plus the panels
 that are opened by double-clicking objects) and of the GUI-free scripting API
 call(s) that replace each one. It is written for workbench developers and for
 whoever builds the AI agent, which drives FreeCAD through the
-[Agent bridge](#4-agent-bridge). The MCP server lives in the
-[Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) repository.
+[Agent bridge](#4-agent-bridge). The MCP server lives in
+[`agent/`](../../agent/README.md).
 
 Contents
 
@@ -1474,7 +1474,7 @@ those two values for a single job.
 ## 4. Agent bridge
 
 Source: [`wavesim_gui/bridge.py`](../../wavesim_gui/bridge.py). An XML-RPC
-listener lets the MCP server in [Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) drive this FreeCAD
+listener lets the MCP server in [`agent/`](../../agent/README.md) drive this FreeCAD
 session.
 
 **Security.**
@@ -1556,7 +1556,7 @@ and `WAVESIM_BRIDGE_TOKEN` override absent stored values.
 ## 5. Alphabetical list of every registered API function
 
 The list below was generated from `wavesim_agent_mcp/api_catalog.json` in the
-[Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) repository (API version 1, taken at workbench 0.2.0), which is
+[`agent/`](../../agent/README.md) component (API version 1, taken at workbench 0.2.0), which is
 a dump of the bridge's `list_functions`, plus the two magnetostatic functions
 added since (`add_current_loop`, `add_current_port`) and `capture_window`: 82 functions. The first
 argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-module-docstring).

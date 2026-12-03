@@ -140,7 +140,7 @@ pip install numba          # optional — only for the faster backend='numba'
 
 ```bash
 # then, either way, get the code (the solver is the kernel/ folder)
-git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench.git Wavesim
+git clone https://github.com/itaischles/Wavesim.git Wavesim
 cd Wavesim/kernel
 ```
 

@@ -78,7 +78,7 @@ Either way, `numba` is optional (PyPI wheel; works with the current numpy).
 The solver is the `kernel/` folder of the combined Wavesim repository:
 
 ```bat
-git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench.git Wavesim
+git clone https://github.com/itaischles/Wavesim.git Wavesim
 cd Wavesim\kernel
 ```
 

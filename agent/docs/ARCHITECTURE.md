@@ -22,7 +22,7 @@ FreeCAD 1.1 GUI (visible to the user)    (new console window, Job Object:
 
 ## Components
 
-**FreeCAD side ([workbench repo](https://github.com/itaischles/Wavesim-FreeCAD-Workbench), `master`; developed on branch `agent-bridge`)**
+**FreeCAD side (the workbench at the repository root)**
 
 * `wavesim_gui/api*.py` — the GUI-free scripting API: simulation, materials,
   domain/mesh, geometry (Part), sources/ports, monitors, params/bindings,

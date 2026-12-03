@@ -39,7 +39,7 @@ print(api.validate_setup(sim))
 
 ## Agent bridge
 
-The bridge lets the Wavesim AI agent (VS Code + the [Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent) MCP
+The bridge lets the Wavesim AI agent (VS Code + the [agent](../../agent/README.md) MCP
 server) work in this FreeCAD window. You see every object appear as the agent
 builds the model, and you can undo its steps.
 

@@ -1,4 +1,8 @@
-# Wavesim FreeCAD Workbench
+# Wavesim
+
+Wavesim is an electromagnetic simulator in three parts: a Python solver
+(`kernel/`), a FreeCAD workbench (the repository root) and an AI agent (`agent/`). See
+[CONTRIBUTING.md](CONTRIBUTING.md) for how they fit together.
 
 The Wavesim workbench turns FreeCAD solids into electromagnetic simulations.
 Assign materials, configure the mesh, place sources, ports and monitors, and run
@@ -17,7 +21,7 @@ Three solvers use the same geometry, materials and mesh:
 
 Models can be built interactively, through a parametric
 [scripting API](workbench/docs/API_INVENTORY.md), or with the
-[Wavesim AI Agent](https://github.com/itaischles/Wavesim-AI-Agent) through an
+[Wavesim AI Agent](agent/README.md) through an
 optional local [Agent bridge](workbench/docs/AGENT_BRIDGE.md). Saved results can be exported
 to CSV, PNG, GIF and Touchstone files.
 
@@ -27,7 +31,7 @@ to CSV, PNG, GIF and Touchstone files.
    `wavesim-workbench` checkout keeps working). In PowerShell:
 
    ```
-   git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim"
+   git clone https://github.com/itaischles/Wavesim "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim"
    ```
 
    A downloaded ZIP works too; rename the folder after unpacking it. Do not

@@ -162,7 +162,7 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 First public version.
 
-[Unreleased]: https://github.com/itaischles/Wavesim-FreeCAD-Workbench/compare/v0.3...master
-[0.3.0]: https://github.com/itaischles/Wavesim-FreeCAD-Workbench/compare/v0.2...v0.3
-[0.2.0]: https://github.com/itaischles/Wavesim-FreeCAD-Workbench/compare/v0.1...v0.2
-[0.1.0]: https://github.com/itaischles/Wavesim-FreeCAD-Workbench/releases/tag/v0.1
+[Unreleased]: https://github.com/itaischles/Wavesim/compare/v0.3...master
+[0.3.0]: https://github.com/itaischles/Wavesim/compare/v0.2...v0.3
+[0.2.0]: https://github.com/itaischles/Wavesim/compare/v0.1...v0.2
+[0.1.0]: https://github.com/itaischles/Wavesim/releases/tag/v0.1

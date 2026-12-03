@@ -39,7 +39,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
 
 1. **Workbench** (clone it into FreeCAD's Mod folder, or update an existing one):
    ```powershell
-   git clone https://github.com/itaischles/Wavesim-FreeCAD-Workbench "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim"
+   git clone https://github.com/itaischles/Wavesim "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim"
    # existing clone:
    cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim; git checkout master; git pull
    ```
