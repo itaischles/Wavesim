@@ -27,7 +27,7 @@ cells (a genuinely non-diagonal tensor no diagonal solver can represent) are
 approximated. The interface normal is estimated from the gradient of the finely
 sampled permittivity, averaged over the cell.
 
-This is a **verbatim numeric port** of ``wavesim.subpixel.reduce_fine_eps`` from
+This is a **verbatim numeric port** of ``wavesim_solver.subpixel.reduce_fine_eps`` from
 the kernel. It lives here because the FreeCAD-side voxeliser (which owns the
 CAD geometry and therefore the sub-cell sampling) is the only place that can build
 the fine permittivity field; the solver Python cannot import FreeCAD/``Part``.

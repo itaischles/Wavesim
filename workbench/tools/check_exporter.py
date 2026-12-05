@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Gate: ``exporter.py`` turns real runner output into the documented files.
 
-Run under the **Wavesim Python** (numpy + matplotlib + pillow; the ``wavesim``
-repo is found via ``WAVESIM_PATH`` or the workbench settings file, exactly like
+Run under the **Wavesim Python** (numpy + matplotlib + pillow; the ``wavesim_solver``
+repo is found via ``WAVESIM_SOLVER_PATH`` or the workbench settings file, exactly like
 ``tools/check_lumped_port.py``)::
 
     "C:\\Program Files\\Python314\\python.exe" tools\\check_exporter.py [--keep]
@@ -42,12 +42,14 @@ import time
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _WB = os.path.dirname(os.path.dirname(_HERE))
 sys.path.insert(0, _WB)
+_SOLVER = os.path.join(_WB, "solver")
+sys.path.insert(0, _SOLVER)
 
 import numpy as np  # noqa: E402
 
 import runner  # noqa: E402
 
-EXPORTER = os.path.join(_WB, "exporter.py")
+EXPORTER = os.path.join(_SOLVER, "exporter.py")
 
 _failures = []
 
@@ -61,8 +63,13 @@ def check(name, ok, detail=""):
 
 
 def _wavesim_repo():
-    """``WAVESIM_PATH`` first, else the workbench's settings file."""
-    repo = os.environ.get("WAVESIM_PATH")
+    """The solver folder: saved path, else the bundled ``solver/``."""
+    return _saved_solver_path() or runner._bundled_solver_dir() or None
+
+
+def _saved_solver_path():
+    """``WAVESIM_SOLVER_PATH`` first, else the workbench's settings file."""
+    repo = os.environ.get("WAVESIM_SOLVER_PATH")
     if repo and os.path.isdir(repo):
         return repo
     appdata = os.environ.get("APPDATA")
@@ -72,7 +79,7 @@ def _wavesim_repo():
     for path in glob.glob(pattern, recursive=True):
         try:
             with open(path, "r", encoding="utf-8") as fh:
-                repo = json.load(fh).get("wavesim_path")
+                repo = json.load(fh).get("solver_path")
         except Exception:
             continue
         if repo and os.path.isdir(repo):
@@ -103,7 +110,7 @@ def job_fdtd(repo):
     arrays = _vacuum((n, n, n))
     arrays["pec_mask"] = np.zeros((n, n, n), dtype=bool)
     job = {
-        "wavesim_path": repo, "backend": "numba", "steps": 300,
+        "solver_path": repo, "backend": "numba", "steps": 300,
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "boundary": {"d_pml": 6, "faces": ["x0", "x1", "y0", "y1", "z0", "z1"],
                      "pec_faces": []},
@@ -144,7 +151,7 @@ def job_coax(repo):
     pec[8:12, 8:12, :] = True
     arrays["pec_mask"] = pec
     job = {
-        "wavesim_path": repo, "backend": "numba", "steps": 500,
+        "solver_path": repo, "backend": "numba", "steps": 500,
         "grid": {"Nx": nx, "Ny": nx, "Nz": nz, "dx": dx, "dy": dx, "dz": dx},
         "boundary": {"d_pml": 8, "faces": ["z1"],
                      "pec_faces": ["x0", "x1", "y0", "y1"]},
@@ -174,7 +181,7 @@ def job_electrostatic(repo):
     xs = np.linspace(13.0 * dx, 17.0 * dx, 21)
     pts = [[float(x), 15.0 * dx, 15.0 * dx] for x in xs]
     job = {
-        "wavesim_path": repo, "mode": "electrostatic", "steps": 0,
+        "solver_path": repo, "mode": "electrostatic", "steps": 0,
         "pec_names": {"left": 1, "right": 2},
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "electrostatic": {
@@ -208,7 +215,7 @@ def job_magnetostatic(repo):
     # A probe on the dual grid (cell centres) around loop A's x = 16 side.
     y, x0, x1, z0, z1 = 12.5 * dx, 14.5 * dx, 17.5 * dx, 8.5 * dx, 11.5 * dx
     job = {
-        "wavesim_path": repo, "mode": "magnetostatic", "steps": 0,
+        "solver_path": repo, "mode": "magnetostatic", "steps": 0,
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "magnetostatic": {
             "boundary": "flux_wall", "inductance": True, "method": "auto",
@@ -229,7 +236,7 @@ def job_matrix(repo):
     arrays = _vacuum((n, n, n))
     exc = {"type": "gaussian", "fmax": 40.0e9, "amplitude": 1.0}
     job = {
-        "wavesim_path": repo, "backend": "numba", "steps": 500,
+        "solver_path": repo, "backend": "numba", "steps": 500,
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "boundary": {"d_pml": 6, "faces": ["x0", "x1", "y0", "y1", "z0", "z1"],
                      "pec_faces": []},
@@ -599,10 +606,10 @@ def main(argv):
     keep = "--keep" in argv
     repo = _wavesim_repo()
     if not repo:
-        print("cannot locate the wavesim repo (set WAVESIM_PATH)")
+        print("cannot locate the wavesim repo (set WAVESIM_SOLVER_PATH)")
         print("CHECK EXPORTER: FAIL")
         return 1
-    os.environ["WAVESIM_PATH"] = repo
+    os.environ["WAVESIM_SOLVER_PATH"] = repo
     root = os.path.join(os.getcwd(), "_check_exporter_work")
     shutil.rmtree(root, ignore_errors=True)
     os.makedirs(root)

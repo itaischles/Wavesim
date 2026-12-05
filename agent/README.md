@@ -9,7 +9,7 @@ FDTD/electrostatic solver and its FreeCAD workbench. It consists of the custom
 never runs code and never writes arbitrary files.
 
 This is the `agent/` component of the combined Wavesim repository, alongside
-the solver (`kernel/`) and the FreeCAD workbench with the Agent bridge (repository
+the solver (`solver/`) and the FreeCAD workbench with the Agent bridge (repository
 root).
 
 ```
@@ -29,7 +29,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
   `%APPDATA%\FreeCAD\v1-1\Mod\wavesim` (the legacy
   `wavesim-workbench` folder remains supported).
 * A Python (≥ 3.10) with `numpy scipy numba matplotlib pillow` for the solver
-  bundled under `kernel/` (the "Wavesim Python"; the workbench's Settings dialog
+  bundled under `solver/` (the "Wavesim Python"; the workbench's Settings dialog
   calls it *Solver Python interpreter*). Optional: `PySpice` + ngspice for SPICE
   ports, `ffmpeg` on PATH for MP4 animations.
 * Python ≥ 3.10 for this repository's MCP server (a venv;
@@ -48,7 +48,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
    <wavesim python> -m pip install numpy scipy numba matplotlib pillow
    ```
    In FreeCAD: *Wavesim → Settings* → set the solver Python (the solver path
-   defaults to the bundled `kernel/`).
+   defaults to the bundled `solver/`).
 3. **MCP server venv:**
    ```powershell
    cd <workbench>\agent
@@ -65,7 +65,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
    |---|---|
    | `freecad_bin` | FreeCAD's `bin` folder |
    | `workbench_path` | the workbench folder (contains `runner.py`) |
-   | `wavesim_path` | the folder containing `wavesim/`: normally `<workbench>\kernel` |
+   | `solver_path` | the folder containing `wavesim/`: normally `<workbench>\kernel` |
    | `wavesim_python` | the Wavesim Python executable |
    | `projects_root` | folder for agent projects |
    | `rpc_host` / `rpc_port` | always `127.0.0.1` / default `9875` |

@@ -36,8 +36,8 @@ def run_exporter(ctx: AgentContext, run_dir: Path, out_dir: Path, z0: float | No
     if mp4:
         cmd.append("--mp4")
     env = dict(os.environ)
-    if ctx.config().get("wavesim_path"):
-        env["WAVESIM_PATH"] = ctx.config()["wavesim_path"]
+    if ctx.config().get("solver_path"):
+        env["WAVESIM_SOLVER_PATH"] = ctx.config()["solver_path"]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=EXPORT_TIMEOUT_S,

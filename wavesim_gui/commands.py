@@ -246,7 +246,7 @@ def _drop_mode_convergence_props(obj):
 
 
 # Small-cut area threshold handed to the solver with conformal PEC. Matches
-# ``wavesim.grid.FDTDGrid.conformal_area_threshold``; see below for why it is
+# ``wavesim_solver.grid.FDTDGrid.conformal_area_threshold``; see below for why it is
 # not a panel control.
 CONFORMAL_AREA_THRESHOLD = 0.4
 

@@ -3,7 +3,7 @@
 
 A *SPICE port* couples the FDTD field solve to a user-authored ngspice netlist
 through one lumped port, driven in lockstep by the solver's
-:class:`wavesim.sources.SpicePort` (see :mod:`wavesim.spice`). Each FDTD step the
+:class:`wavesim_solver.sources.SpicePort` (see :mod:`wavesim_solver.spice`). Each FDTD step the
 port hands ngspice its Thevenin equivalent (a voltage behind the port's discrete
 self-coupling) and reads the resulting branch current back, so the circuit and
 the fields advance together.

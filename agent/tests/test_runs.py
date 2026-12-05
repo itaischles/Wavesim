@@ -3,7 +3,7 @@
 The integration tests at the bottom open real console windows and run the real
 workbench runner, so they are opt-in: set ``WAVESIM_RUN_INTEGRATION=1``. They
 find the Wavesim Python / runner.py / solver through ``WAVESIM_PYTHON``,
-``WAVESIM_RUNNER``, ``WAVESIM_PATH`` or else the workbench's
+``WAVESIM_RUNNER``, ``WAVESIM_SOLVER_PATH`` or else the workbench's
 ``wavesim_settings.json`` under ``%APPDATA%\\FreeCAD``.
 """
 
@@ -120,7 +120,7 @@ def _settings():
 def _tools():
     s = _settings()
     python = os.environ.get("WAVESIM_PYTHON") or s.get("wavesim_python")
-    wavesim = os.environ.get("WAVESIM_PATH") or s.get("wavesim_path")
+    wavesim = os.environ.get("WAVESIM_SOLVER_PATH") or s.get("solver_path")
     runner = os.environ.get("WAVESIM_RUNNER")
     if not runner:
         found = config.find_workbench_runner()
@@ -139,7 +139,7 @@ integration = pytest.mark.skipif(
 def _job(steps, n, wavesim):
     dx = 1.0e-3
     return {
-        "wavesim_path": wavesim, "backend": "numba", "steps": steps,
+        "solver_path": wavesim, "backend": "numba", "steps": steps,
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "boundary": {"d_pml": 4, "faces": ["x0", "x1", "y0", "y1", "z0", "z1"],
                      "pec_faces": []},
@@ -157,7 +157,7 @@ def _launch(run_dir, steps, n):
     (run_dir / "job.json").write_text(json.dumps(_job(steps, n, tools["wavesim"])),
                                       encoding="utf-8")
     return runs.launch(run_dir, tools["python"], tools["runner"], "wavesim test " + run_dir.name,
-                       env={"WAVESIM_PATH": tools["wavesim"]})
+                       env={"WAVESIM_SOLVER_PATH": tools["wavesim"]})
 
 
 def _wait_running(run_dir, timeout=180):
@@ -261,7 +261,7 @@ def _launch_in_conhost(run_dir, steps, n):
                                       encoding="utf-8")
     cmd = [conhost] + runs.wrapper_command(run_dir, tools["python"], tools["runner"],
                                            "wavesim close test",
-                                           env={"WAVESIM_PATH": tools["wavesim"]})
+                                           env={"WAVESIM_SOLVER_PATH": tools["wavesim"]})
     host = subprocess.Popen(cmd, cwd=str(run_dir))
     deadline = time.monotonic() + 15
     wrappers = []

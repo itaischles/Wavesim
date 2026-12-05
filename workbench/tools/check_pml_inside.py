@@ -18,7 +18,7 @@ invariants at risk, each of which fails silently:
    domain box is the grid. If the node arrays ran past it the drawn box would
    be a lie again, and every world-frame reading built on ``DomainMin`` (the
    snapshot origin, the port face planes) would be off by a shell.
-2. **The shell must be one constant cell width.** ``wavesim.pml._pml_face_widths``
+2. **The shell must be one constant cell width.** ``wavesim_solver.pml._pml_face_widths``
    *raises* on a graded absorber, so a snap landing in the shell is not a
    cosmetic problem -- it is a run that dies at ``init_cpml``. The snapper has
    to drop those lines, and the shell has to be the coarse target even where

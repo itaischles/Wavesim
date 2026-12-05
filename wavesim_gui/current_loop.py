@@ -5,7 +5,7 @@ The magnetostatic counterpart of Set Potential: what drives that solve, the way
 a source or a port drives a time-domain one. A **Set Current** object links a
 closed sketch (or any closed, edge-carrying object -- a Draft wire, a circle)
 and states the current flowing around it. The solver carries it as a filament:
-``wavesim.Magnetostatics.add_loop``, which turns the curve into an exactly
+``wavesim_solver.Magnetostatics.add_loop``, which turns the curve into an exactly
 divergence-free edge current by counting crossings of each edge's dual face.
 
 Two things a user has to know, and the panel says both:

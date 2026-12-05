@@ -6,7 +6,7 @@ PML-depth inside the boundary. Unlike the TEM port (which launches the modal
 field of a PEC cross-section) it needs no geometry on the face at all: it drives
 the cross-section with a transverse E sheet apodized by exp(-r²/w₀²) and, when
 directional, the paired H = (n̂ × E)/η sheet for a one-way (into-the-domain)
-launch. It maps directly onto the solver's :class:`wavesim.sources.GaussianBeam`.
+launch. It maps directly onto the solver's :class:`wavesim_solver.sources.GaussianBeam`.
 
 Workflow
 --------
@@ -23,7 +23,7 @@ Polarization angle
 ``Angle`` (degrees) rotates E within the launch plane, measured from the face's
 first transverse axis â towards its second b̂: ``E ∝ cos(angle)·â + sin(angle)·b̂``.
 The (â, b̂) pair is right-handed with the inward propagation normal (this mirrors
-the solver's ``wavesim.sources._FACE_CFG``), so the SAME physical polarization
+the solver's ``wavesim_solver.sources._FACE_CFG``), so the SAME physical polarization
 takes a DIFFERENT angle on opposite faces — e.g. +z-polarized light is 90° on the
 x0 (low-x) face but 0° on x1. :data:`_FACE_AXES` documents the pair per face.
 
@@ -100,7 +100,7 @@ _FACE_LABELS = {
 }
 
 # The face's ordered transverse pair (â, b̂), matching the solver's
-# ``wavesim.sources._FACE_CFG``: â × b̂ = the inward propagation normal, so
+# ``wavesim_solver.sources._FACE_CFG``: â × b̂ = the inward propagation normal, so
 # (â, b̂, n̂) is right-handed on every face. The polarization ``Angle`` is
 # measured from â towards b̂; shown in the panel help so the convention is clear.
 _FACE_AXES = {

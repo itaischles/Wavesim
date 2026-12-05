@@ -32,7 +32,7 @@ is a request, not a result. Three ways it acquires one:
   fallback applies (``Simulation.UnsetConductorMode``: Grounded at 0 V, which is
   what an enclosure or a shield normally is, or Floating at 0 C).
 
-The solver already works this way. ``wavesim.electrostatics`` pins potentials
+The solver already works this way. ``wavesim_solver.electrostatics`` pins potentials
 **body by body** over the voxelised grid's connected components: a lump with one
 named potential holds it, including any metal fused to it, and a lump with none
 is grounded; ``set_floating`` names the other condition and groups the same way.

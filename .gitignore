@@ -8,7 +8,7 @@ __pycache__/
 # Architecture map: local working doc at the root
 /ARCHITECTURE.md
 
-# Legacy root-level solver checkout (the solver is now bundled under kernel/)
+# Legacy root-level solver checkout (the solver is now bundled under solver/)
 /wavesim/
 
 # Solver run output

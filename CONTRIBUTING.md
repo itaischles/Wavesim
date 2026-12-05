@@ -8,7 +8,7 @@ they meet only through the documented interfaces below.
 
 | Component | Location | Runs in | Owns |
 |---|---|---|---|
-| **Kernel** | `kernel/` (package `wavesim`) | solver Python (numpy, scipy, numba) | numerical algorithms, standalone simulation API, solver tests |
+| **Kernel** | `solver/` (package `wavesim`) | solver Python (numpy, scipy, numba) | numerical algorithms, standalone simulation API, solver tests |
 | **Workbench** | repository root: `Init.py`, `InitGui.py`, `wavesim_gui/`, `wavesim_settings.py`, `runner.py`, `console_runner.py`, `exporter.py`, `Resources/`; plus `workbench/` (docs, manual, tests, check scripts) | FreeCAD's Python; `runner.py`/`exporter.py`/`console_runner.py` run in the solver Python | FreeCAD UI, geometry translation and voxelisation, job orchestration, results import/export, the Agent bridge |
 | **Agent** | `agent/` (package `wavesim_agent_mcp`) | its own venv | MCP tools, agent workflows and skills, client-side orchestration |
 
@@ -34,7 +34,7 @@ agent ──XML-RPC (127.0.0.1, token)──► workbench (FreeCAD) ──job di
   only by launching `runner.py`/`exporter.py`. It never imports FreeCAD, the
   workbench or the kernel.
 
-`kernel/tests/test_boundaries.py` and `agent/tests/test_boundaries.py` enforce
+`solver/tests/test_boundaries.py` and `agent/tests/test_boundaries.py` enforce
 the import rules.
 
 ## Interfaces between components
@@ -52,9 +52,9 @@ the import rules.
   `agent/wavesim_agent_mcp/rpc_client.py`. After changing the scripting API,
   re-dump the agent's API catalog (`agent/scripts/dump_api_catalog.py`) and
   regenerate `agent/docs/TOOLS.md` (`agent/scripts/gen_tools_doc.py`).
-- **Solver location**: the workbench stamps `wavesim_path` into each job
-  (saved setting, else `WAVESIM_PATH`, else the bundled `kernel/`); `runner.py`
-  uses the job's value, else `WAVESIM_PATH`, else the bundled `kernel/`.
+- **Solver location**: the workbench stamps `solver_path` into each job
+  (saved setting, else `WAVESIM_SOLVER_PATH`, else the bundled `solver/`); `runner.py`
+  uses the job's value, else `WAVESIM_SOLVER_PATH`, else the bundled `solver/`.
 
 ## Adding features
 

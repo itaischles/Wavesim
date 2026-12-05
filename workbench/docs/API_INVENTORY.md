@@ -221,7 +221,7 @@ open on a double-click and the GUI-only buttons. "VP" means view provider.
 | `Wavesim_PortMatrix` (Port Matrix (Z / Y)) | modal picker → N runs → Port Matrix results group | `configure_port_matrix`, `export_port_matrix_jobs`, `load_port_matrix_results` | [`portmatrix.py`](../../wavesim_gui/portmatrix.py) |
 | `Wavesim_CrossSectionToggle` (Cross Section On/Off) | state on the Domain (`WavesimXSec*`, `GridPlaneX/Y/Z`) | `cross_section(on=…, plane=…, offset=…, flip=…, style=…)` | [`crosssection.py`](../../wavesim_gui/crosssection.py) |
 | `Wavesim_CrossSectionGrid` (Mesh Grid On/Off) | same state (`WavesimXSecGrid`) | `cross_section(grid=True/False)` | [`crosssection.py`](../../wavesim_gui/crosssection.py) |
-| `Wavesim_Settings` (Settings...) | `wavesim_settings.json` (no document object) | **not exposed**; `export_job(backend=, wavesim_path=)` override two values per job | [`wavesim_settings.py`](../../wavesim_settings.py) |
+| `Wavesim_Settings` (Settings...) | `wavesim_settings.json` (no document object) | **not exposed**; `export_job(backend=, solver_path=)` override two values per job | [`wavesim_settings.py`](../../wavesim_settings.py) |
 | `Wavesim_AgentBridge` (Agent Bridge On/Off), new | XML-RPC listener; nothing in the document | **not exposed** (it is the transport, see [§4](#4-agent-bridge)) | [`bridge.py`](../../wavesim_gui/bridge.py) |
 | Modal-port / SPICE-TEM panel **Compute Mode** button | out-of-process mode solve (`modal_port.run_mode_solve`), modes plotted without touching the document | **not exposed** (`voxel_preview` is a different thing: an image of a voxelized material slice) | [`modal_port.py`](../../wavesim_gui/modal_port.py), [`spice_port.py`](../../wavesim_gui/spice_port.py) |
 | Property editor edits, tree *Delete* on setup objects | any setup object | `get_object_props`, `set_object_props`, `delete_setup_object`, `list_setup`, `validate_setup` | [`api_simulation.py`](../../wavesim_gui/api_simulation.py) |
@@ -1397,7 +1397,7 @@ without touching the document. No API function solves or plots port modes.
 The API **never runs the solver inside FreeCAD**. An external process runs it
 instead:
 
-1. `export_job(doc=None, workdir=None, steps=None, backend=None, wavesim_path=None, progress=None)`
+1. `export_job(doc=None, workdir=None, steps=None, backend=None, solver_path=None, progress=None)`
    * Voxelizes and writes `job.json` + `materials.npz`.
    * **`workdir` is required.** There is no confirmation: only the previous
      job files (`job.JOB_ARTEFACTS`) are removed, and the GUI's own results
@@ -1405,7 +1405,7 @@ instead:
    * `steps` is a positive integer. By default it is derived from `MaxTime`
      and the CFL step.
    * `backend` takes `auto|numba|numpy` and overrides the setting.
-     `wavesim_path` is stamped into the job.
+     `solver_path` is stamped into the job.
    * It refuses a document with no material assigned. The GUI runs the demo
      box in that case.
    * Errors: grid errors raise `ApiError`, and a cancellation raises
@@ -1454,7 +1454,7 @@ variables that override them:
 | Key | Environment override |
 |---|---|
 | `wavesim_python` | `WAVESIM_PYTHON` |
-| `wavesim_path` | `WAVESIM_PATH` |
+| `solver_path` | `WAVESIM_SOLVER_PATH` |
 | `wavesim_results` | `WAVESIM_RESULTS` |
 | `ngspice_dll` | `WAVESIM_NGSPICE_DLL` |
 | `backend` | `WAVESIM_BACKEND` |
@@ -1466,7 +1466,7 @@ variables that override them:
 
 The API cannot change these settings: there is **no API function for
 settings**. As a result, the agent cannot change the interpreter, the results
-folder or its own access. `export_job(backend=…, wavesim_path=…)` overrides
+folder or its own access. `export_job(backend=…, solver_path=…)` overrides
 those two values for a single job.
 
 ---
@@ -1597,7 +1597,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `cross_section` | preview | `doc=null, on=true, grid=null, plane=null, offset=null, flip=null, style=null` | Cut the model open on a grid plane (view only; runs are unaffected). |
 | `delete_object` | geometry | `doc=null, obj="__required__", force=false` | Delete a geometry object. |
 | `delete_setup_object` | setup | `sim=null, obj=null` | Delete a source, port, monitor, material or result object. |
-| `export_job` | run | `doc=null, workdir=null, steps=null, backend=null, wavesim_path=null, progress=null` | Voxelize the document and write ``job.json`` + ``materials.npz``. |
+| `export_job` | run | `doc=null, workdir=null, steps=null, backend=null, solver_path=null, progress=null` | Voxelize the document and write ``job.json`` + ``materials.npz``. |
 | `export_port_matrix_jobs` | port_matrix | `sim=null, ports=null, root_dir=null, steps=null, progress=null` | Voxelise once and write one solver job per port-matrix drive. |
 | `fillet` | geometry | `doc=null, label="__required__", obj="__required__", edges="__required__", radius="__required__"` | Round edges of a solid with a ``Part::Fillet`` feature. |
 | `get_object_props` | setup | `sim=null, obj=null` | All visible properties of a setup object, with dimensions and units. |

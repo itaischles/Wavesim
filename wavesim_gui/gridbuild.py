@@ -67,7 +67,7 @@ The mesh is built per axis, independently:
   user drew, and its outermost cells are the PML. The graded fill covers only
   what is left, and a snap landing in the shell is dropped -- the solver's CPML
   requires the outer ``d_pml`` cells of an absorbing face to be one constant
-  width (``wavesim.pml._pml_face_widths`` raises otherwise), so nothing may
+  width (``wavesim_solver.pml._pml_face_widths`` raises otherwise), so nothing may
   refine there. Geometry may run out through the shell (set that face's
   background spacing to 0), which is how a structure is carried to infinity
   instead of ending at a wall; keeping it invariant along the absorbed axis is

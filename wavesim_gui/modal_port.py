@@ -8,7 +8,7 @@ simulation's "Sources" child group.
 
 The port is the boundary
 ------------------------
-Solver-side this maps onto :class:`wavesim.sources.ModalPort`, an **impedance
+Solver-side this maps onto :class:`wavesim_solver.sources.ModalPort`, an **impedance
 sheet** registered with ``Simulation.add_boundary`` (not ``add_source``): each
 step it writes the ghost tangential H just outside the face to the value a
 matched continuation of the mode would carry,
@@ -60,7 +60,7 @@ A modal port is driven one of two ways, chosen in its task panel
   where the solved φ is 1 V -- not by the solver's raster-order conductor
   numbering. See the conductor-table section below.
 * **SPICE** -- co-simulated in lockstep with an external ngspice netlist. This is
-  still a lumped :class:`wavesim.sources.SpicePort` on an interior plane, so its
+  still a lumped :class:`wavesim_solver.sources.SpicePort` on an interior plane, so its
   spec goes into the job's ``spice_ports`` (``kind: "tem"``, built by
   :func:`wavesim_gui.spice_port.spice_tem_port_spec`) and **its face is still
   forced to PML**.
@@ -187,7 +187,7 @@ _MM_PER_M = 1000.0
 _AXIS_IDX = {"x": 0, "y": 1, "z": 2}
 
 # The two transverse axes of a face, in the solver's mode-slice order (matching
-# ``wavesim.mode_solver._NORMAL_CFG``): the ``bounds`` rect is (a, b) in this
+# ``wavesim_solver.mode_solver._NORMAL_CFG``): the ``bounds`` rect is (a, b) in this
 # order, so ``_bounds_rect_mm`` / ``modal_port_spec`` stay consistent with it.
 _TRANSVERSE = {"x": ("y", "z"), "y": ("x", "z"), "z": ("x", "y")}
 
@@ -424,7 +424,7 @@ def _sync_mode_visibility(obj):
 #     E(t) = Σ_i  a_i · f_i(t) · ê_i
 #
 # with an independent amplitude and waveform per conductor. Solver-side that is
-# not one object but N: :class:`wavesim.sources.ModalPort` sheets sharing a face
+# not one object but N: :class:`wavesim_solver.sources.ModalPort` sheets sharing a face
 # superpose on the ghost H plane by construction (``sources._GhostPlaneGroup``
 # clears it once and sums the contributors), so this port emits **one job
 # ``modal_ports`` entry per table row**, and the plane carries the sum. Each row
@@ -1116,7 +1116,7 @@ def modal_port_spec(obj, origin_m):
     the geometry it must cut ends; the runner then nudges it the one cell inward
     the solver's ghost-H stencil needs (``runner._interior_position``).
 
-    ``face`` is carried through verbatim: :class:`wavesim.sources.ModalPort` takes
+    ``face`` is carried through verbatim: :class:`wavesim_solver.sources.ModalPort` takes
     the face name and derives the ghost-H plane index and sign from it, so nothing
     here has to encode a propagation direction.
     """

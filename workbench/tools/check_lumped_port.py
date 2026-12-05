@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Gate: the ``lumped_ports`` cross-process contract, end to end.
 
-Run under the **solver Python** (it needs numpy + ``wavesim``), not
+Run under the **solver Python** (it needs numpy + ``wavesim_solver``), not
 FreeCAD's::
 
     <solver-python> tools/check_lumped_port.py
@@ -63,7 +63,8 @@ import sys
 import tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(os.path.dirname(_HERE)))  # the workbench (runner.py)
+sys.path.insert(0, os.path.dirname(os.path.dirname(_HERE)))  # the repository root
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(_HERE)), "solver"))  # runner.py
 
 import numpy as np
 
@@ -71,13 +72,18 @@ import runner
 
 
 def _wavesim_repo():
-    """The directory holding the ``wavesim`` package, or ``None``.
+    """The solver folder: saved path, else the bundled ``solver/``."""
+    return _saved_solver_path() or runner._bundled_solver_dir() or None
 
-    ``WAVESIM_PATH`` first (which ``runner._ensure_wavesim_importable`` honours
+
+def _saved_solver_path():
+    """The directory holding the ``wavesim_solver`` package, or ``None``.
+
+    ``WAVESIM_SOLVER_PATH`` first (which ``runner._ensure_solver_importable`` honours
     too), else the workbench's own settings file — the same precedence the GUI
     uses, so this script carries **no machine-specific path**.
     """
-    repo = os.environ.get("WAVESIM_PATH")
+    repo = os.environ.get("WAVESIM_SOLVER_PATH")
     if repo and os.path.isdir(repo):
         return repo
     appdata = os.environ.get("APPDATA")
@@ -89,7 +95,7 @@ def _wavesim_repo():
     for path in glob.glob(pattern, recursive=True):
         try:
             with open(path, "r", encoding="utf-8") as fh:
-                repo = json.load(fh).get("wavesim_path")
+                repo = json.load(fh).get("solver_path")
         except Exception:
             continue
         if repo and os.path.isdir(repo):
@@ -103,7 +109,7 @@ R_PASSIVE = 50.0
 R_DRIVEN = 25.0
 C = 2.0e-13
 TOL = 1.0e-9
-# wavesim.constants.EPS0's own (truncated) value, so the kappa identities below
+# wavesim_solver.constants.EPS0's own (truncated) value, so the kappa identities below
 # are not decided by the ninth digit of a constant.
 EPS0 = 8.8541878e-12
 # The kappa identities are analytic but reach through a quadrature that sub-steps
@@ -163,14 +169,14 @@ def _report(label, residual, extra="", tol=TOL):
 def main():
     repo = _wavesim_repo()
     if repo is None:
-        print("Could not find the Wavesim solver repo. Set WAVESIM_PATH, or "
+        print("Could not find the Wavesim solver repo. Set WAVESIM_SOLVER_PATH, or "
               "point Wavesim -> Settings at it first.")
         return 2
 
     workdir = os.path.join(tempfile.gettempdir(), "wavesim_lumped_gate")
     os.makedirs(workdir, exist_ok=True)
     job = _job()
-    job["wavesim_path"] = repo
+    job["solver_path"] = repo
     with open(os.path.join(workdir, "job.json"), "w", encoding="utf-8") as fh:
         json.dump(job, fh, indent=2)
 
@@ -225,7 +231,7 @@ def main():
                   "(Z_C companion = {:.4g} ohm)".format(z))
 
     # -- voltage-driven resistor ------------------------------------------- #
-    import wavesim as ws
+    import wavesim_solver as ws
 
     t = data["lumped_2v_times"]
     v = data["lumped_2v_values"]

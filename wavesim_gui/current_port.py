@@ -14,7 +14,7 @@ path and picks the two faces either side of it:
   ruled loft between the two faces' outlines, built here and voxelised by
   :func:`wavesim_gui.voxelize._port_channel`. Nobody draws it.
 
-The solver (``wavesim.Magnetostatics.add_port``) wants the terminals as node
+The solver (``wavesim_solver.Magnetostatics.add_port``) wants the terminals as node
 masks. Those are derived by the runner, which has the solver's own conductor
 node mask: the channel's node closure, restricted to conductor nodes, split by
 which face plane each node is nearer. The job carries each face as a point and

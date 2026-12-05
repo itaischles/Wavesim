@@ -2,7 +2,7 @@
 
 ``WAVESIM_AGENT_CONFIG`` overrides the file path (tests, several setups).
 Every value set through :func:`set_config` is validated against the machine
-(paths exist, the Wavesim Python can import wavesim...) so a bad setting is
+(paths exist, the Wavesim Python can import wavesim_solver...) so a bad setting is
 caught when it is entered, not in the middle of a run. The workbench keeps
 its own settings (``wavesim_settings.json``); we only *read* that file to
 report disagreements -- the harness never writes it.
@@ -21,13 +21,13 @@ from typing import Any
 
 from .actionlog import agent_home
 
-KEYS = ("freecad_bin", "workbench_path", "wavesim_path", "wavesim_python", "projects_root",
+KEYS = ("freecad_bin", "workbench_path", "solver_path", "wavesim_python", "projects_root",
         "rpc_host", "rpc_port", "rpc_token", "backend", "ngspice_dll")
 
 DEFAULTS: dict[str, Any] = {
     "freecad_bin": "",
     "workbench_path": "",
-    "wavesim_path": "",
+    "solver_path": "",
     "wavesim_python": "",
     "projects_root": "",
     "rpc_host": "127.0.0.1",
@@ -41,10 +41,10 @@ BACKENDS = ("auto", "numba", "numpy")
 PYTHON_CHECK_TIMEOUT_S = 60
 
 #: harness key -> key in the workbench's wavesim_settings.json
-WORKBENCH_KEYS = {"wavesim_python": "wavesim_python", "wavesim_path": "wavesim_path",
+WORKBENCH_KEYS = {"wavesim_python": "wavesim_python", "solver_path": "solver_path",
                   "ngspice_dll": "ngspice_dll", "backend": "backend",
                   "rpc_port": "bridge_port"}
-_PATH_KEYS = {"freecad_bin", "workbench_path", "wavesim_path", "wavesim_python",
+_PATH_KEYS = {"freecad_bin", "workbench_path", "solver_path", "wavesim_python",
               "projects_root", "ngspice_dll"}
 
 
@@ -63,7 +63,7 @@ def find_workbench_runner(appdata: Path | str | None = None) -> Path | None:
     for version in sorted(root.iterdir(), key=lambda path: path.name, reverse=True):
         mod = version / "Mod"
         for folder in ("wavesim", "wavesim-workbench"):
-            runner = mod / folder / "runner.py"
+            runner = mod / folder / "solver" / "runner.py"
             if runner.is_file():
                 return runner
     return None
@@ -130,18 +130,18 @@ def _norm_path_value(value: Any) -> str:
     return os.path.normpath(os.path.expandvars(os.path.expanduser(str(value).strip().strip('"'))))
 
 
-def check_wavesim_python(python: str, wavesim_path: str | None) -> tuple[bool, str]:
-    """Run *python* and import numpy (and wavesim from *wavesim_path*)."""
+def check_wavesim_python(python: str, solver_path: str | None) -> tuple[bool, str]:
+    """Run *python* and import numpy (and wavesim_solver from *solver_path*)."""
     code = ("import sys\n"
             "p = sys.argv[1] if len(sys.argv) > 1 else ''\n"
             "if p: sys.path.insert(0, p)\n"
             "import numpy\n"
             "v = 'numpy ' + numpy.__version__\n"
             "if p:\n"
-            "    import wavesim\n"
-            "    v += ', wavesim ' + str(getattr(wavesim, '__version__', '?'))\n"
+            "    import wavesim_solver\n"
+            "    v += ', wavesim ' + str(getattr(wavesim_solver, '__version__', '?'))\n"
             "print(sys.version.split()[0] + '; ' + v)\n")
-    args = [python, "-c", code] + ([wavesim_path] if wavesim_path else [])
+    args = [python, "-c", code] + ([solver_path] if solver_path else [])
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     try:
         proc = subprocess.run(args, capture_output=True, text=True,
@@ -211,24 +211,24 @@ def validate_value(key: str, value: Any, cfg: dict | None = None) -> dict:
     if key == "workbench_path":
         if not path.is_dir():
             return _result(False, key, v, "folder {} does not exist".format(v))
-        if not (path / "runner.py").is_file() or not (path / "wavesim_gui").is_dir():
-            return _result(False, key, v, "{} is not the Wavesim workbench (runner.py and "
-                                          "wavesim_gui/ expected)".format(v))
+        if not (path / "solver" / "runner.py").is_file() or not (path / "wavesim_gui").is_dir():
+            return _result(False, key, v, "{} is not the Wavesim repository (solver/runner.py "
+                                          "and wavesim_gui/ expected)".format(v))
         return _result(True, key, v, "ok")
-    if key == "wavesim_path":
+    if key == "solver_path":
         if not path.is_dir():
             return _result(False, key, v, "folder {} does not exist".format(v))
-        if not (path / "wavesim" / "__init__.py").is_file():
-            return _result(False, key, v, "{} does not contain the wavesim package "
-                                          "(wavesim/__init__.py)".format(v))
+        if not (path / "wavesim_solver" / "__init__.py").is_file():
+            return _result(False, key, v, "{} does not contain the wavesim_solver package "
+                                          "(wavesim_solver/__init__.py)".format(v))
         return _result(True, key, v, "ok")
     if key == "wavesim_python":
         if not path.is_file():
             return _result(False, key, v, "Python executable {} does not exist".format(v))
-        wpath = cfg.get("wavesim_path") or ""
+        wpath = cfg.get("solver_path") or ""
         ok, msg = check_wavesim_python(v, wpath or None)
         if ok and not wpath:
-            msg += " (wavesim not checked: set wavesim_path first)"
+            msg += " (wavesim_solver not checked: set solver_path first)"
         return _result(ok, key, v, msg)
     if key == "projects_root":
         try:
@@ -292,7 +292,7 @@ def _raw_workbench_settings(path: Path | str | None = None) -> dict:
 def read_workbench_settings(path: Path | str | None = None) -> dict:
     """Relevant keys of the workbench's ``wavesim_settings.json`` ({} if absent)."""
     data = _raw_workbench_settings(path)
-    keys = ("wavesim_python", "wavesim_path", "wavesim_results", "ngspice_dll", "backend",
+    keys = ("wavesim_python", "solver_path", "wavesim_results", "ngspice_dll", "backend",
             "bridge_port")
     return {k: data[k] for k in keys if k in data}
 

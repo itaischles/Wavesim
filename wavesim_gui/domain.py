@@ -848,18 +848,18 @@ def suggested_cell_size_m(sim, domain=None, cells_per_wavelength=None,
     return default_cell_size_m(sim, domain, cells_per_wavelength)
 
 
-# CFL parameters mirroring the solver's ``wavesim.grid.make_grid``: dt is the
+# CFL parameters mirroring the solver's ``wavesim_solver.grid.make_grid``: dt is the
 # conservative 3D Courant limit, set purely by the cell sizes (independent of the
 # cell counts, and of whether the domain is 2D). Duplicated here because the
 # solver package cannot be imported into FreeCAD's Python.
-_C0 = 299792458.0   # speed of light, m/s (wavesim.constants.C0)
+_C0 = 299792458.0   # speed of light, m/s (wavesim_solver.constants.C0)
 _CFL = 0.99
 
 
 def cfl_dt(domain):
     """Return the solver's CFL time step (seconds) for *domain*'s cell sizes.
 
-    Mirrors ``wavesim.grid._cfl_dt``::
+    Mirrors ``wavesim_solver.grid._cfl_dt``::
 
         dt = CFL / (c * sqrt(1/dx^2 + 1/dy^2 + 1/dz^2)),  CFL = 0.99
 

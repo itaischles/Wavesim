@@ -174,7 +174,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   `set_excitation`.
 - Gaussian bandwidth and duration are reciprocal (Manual §8.2, p. 32);
   `GaussianPulse.for_fmax` sets the −3 dB bandwidth ≈ f_max (src
-  `wavesim/sources.py`). Its spectrum above 10⁻³ of peak extends far past f_max
+  `wavesim_solver/sources.py`). Its spectrum above 10⁻³ of peak extends far past f_max
   (8 GHz pulse → ~30 GHz) (Manual §10.2, p. 45).
 - Point source: illuminate a resonator / probe a response; **not** for driving
   a transmission line (use a modal port) (Manual §8.2, p. 32).
@@ -238,7 +238,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   μ_r); the full-wave run does use μ_r (Manual §7.2, p. 29; §8.3.1, p. 34).
 - **Backends:** the solver supports only `numpy` (reference, much slower) and
   `numba` (multithreaded, ~10–12× faster, bit-identical) (README §Features;
-  src `wavesim/simulation.py` `_load_backend`; Manual Table 11.2, p. 52).
+  src `wavesim_solver/simulation.py` `_load_backend`; Manual Table 11.2, p. 52).
   Conformal PEC or any lossy material restricts the run to CPU (Manual §7.3,
   p. 30; §7.4, p. 30; §11.3, p. 52). Electrostatic and mode solves always run on
   CPU (Manual §11.3, p. 52). **No CUDA**: unsupported in v0.1 and removed from

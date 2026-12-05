@@ -58,7 +58,7 @@ from wavesim_gui import sectionpool
 _MM_PER_M = 1000.0
 
 # The three ``materials.npz`` conductivity keys (S/m), in the order
-# ``wavesim.set_material_arrays`` takes them. Written **all three or none**: the
+# ``wavesim_solver.set_material_arrays`` takes them. Written **all three or none**: the
 # solver refuses a partial set, and a model with no conductivity anywhere emits
 # none at all, which keeps it on the untouched one-coefficient E update.
 SIGMA_KEYS = ("sigma_x", "sigma_y", "sigma_z")
@@ -908,7 +908,7 @@ def _cut_section(body_shape, z_axis, z, deflection, nudge=0.0):
 # own measure -- ``mode_solver`` says so where it refuses to derive its node mask
 # from them ("an edge lying in a grid-aligned surface is fully open by its own
 # measure, the run holds it at zero all the same"), and shorting such an edge is
-# :func:`wavesim.parts.pec_node_mask`'s job, not this sampler's. So the bug here
+# :func:`wavesim_solver.parts.pec_node_mask`'s job, not this sampler's. So the bug here
 # was never the *value*; it was that two mirror-image surfaces got different
 # ones. Resolving to open settles the tie on the side everything already
 # assumes, and leaves a body's covered fractions exactly where they were
@@ -1182,7 +1182,7 @@ def _smooth_dielectric_body(arrays, body_shape, eps_r, mu_r,
 # contour integrate the *cut* geometry, which needs six dimensionless arrays: the
 # fraction of each Yee E edge, and of each Yee H face, that is NOT inside metal.
 #
-# The geometric conventions are the solver's (``wavesim.grid.FDTDGrid``), and
+# The geometric conventions are the solver's (``wavesim_solver.grid.FDTDGrid``), and
 # there is exactly one definition of them across the process boundary:
 #
 #   pec_edge_open_x[i,j,k]  the Ex edge, node (i,j,k) -> (i+1,j,k)
@@ -2629,7 +2629,7 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
     stripped, so switching the mode back has discarded nothing.
 
     The sources -- Set Current loops and Current Ports -- are the ``loops`` and
-    ``ports`` lists; the runner hands them to ``wavesim.Magnetostatics``. The
+    ``ports`` lists; the runner hands them to ``wavesim_solver.Magnetostatics``. The
     Current Monitors' closed paths are read from ``monitors.currents``, where the
     full-wave job already puts them: in this mode each one is evaluated as the
     loop integral of the static H, a check against the current it encloses.

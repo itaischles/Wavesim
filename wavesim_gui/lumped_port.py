@@ -3,8 +3,8 @@
 
 A *Lumped Port* is a two-terminal circuit element sitting on a straight line
 across a gap in the geometry, driven by the solver's
-:class:`wavesim.sources.LineSource` (the companion model in
-:mod:`wavesim.lumped`). Between the terminals it puts one to three branches --
+:class:`wavesim_solver.sources.LineSource` (the companion model in
+:mod:`wavesim_solver.lumped`). Between the terminals it puts one to three branches --
 a resistance, an inductance and a capacitance -- wired in series or in
 parallel, optionally in company with an ideal voltage or current source:
 
@@ -138,7 +138,7 @@ _TERMINAL_PROP_TYPE = "App::PropertyLinkSubGlobal"
 _SOURCES_GROUP = "Sources"
 
 _MM_PER_M = 1000.0
-# F/m. Deliberately ``wavesim.constants.EPS0``'s own (truncated) value rather
+# F/m. Deliberately ``wavesim_solver.constants.EPS0``'s own (truncated) value rather
 # than the CODATA one, so the panel's kappa estimate equals the kappa the run
 # will report rather than differing from it in the ninth digit.
 _EPS0 = 8.8541878e-12
@@ -574,7 +574,7 @@ def _cell_span(nodes, lo, hi):
 def _nearest_yee_index(locs, values):
     """Nearest index in the sorted Yee locations *locs* for each of *values*.
 
-    The workbench-side twin of :func:`wavesim.monitors._yee_index`: snap to the
+    The workbench-side twin of :func:`wavesim_solver.monitors._yee_index`: snap to the
     nearest actual sample position (so a graded grid works), by searching the
     midpoints between them.
     """
@@ -588,7 +588,7 @@ def _nearest_yee_index(locs, values):
 def _node_dual_widths(nodes):
     """Dual-cell width centred on each **node**, mirroring the solver's array.
 
-    ``wavesim.grid.FDTDGrid.node_dual_widths``: the dual cell straddling node
+    ``wavesim_solver.grid.FDTDGrid.node_dual_widths``: the dual cell straddling node
     ``n`` is ``(h[n-1] + h[n])/2``, and node 0 gets the boundary-truncated
     ``h[0]/2``. This is the divisor the E update applies across an edge -- so it,
     and not the primary width, is what sets the Ampere face a lumped element
@@ -628,7 +628,7 @@ def coupling_report(obj, sim=None):
 
     ``kappa``
         ohms; ``sum(dt*w^2/(eps*h*dA_dual))`` over the Yee E-edges the line
-        occupies (:meth:`wavesim.sources.LineSource.self_coupling`). Not a series
+        occupies (:meth:`wavesim_solver.sources.LineSource.self_coupling`). Not a series
         parasitic -- see the module docstring -- but the number the run reports
         and the one ``C_cell`` is derived from.
     ``c_cell``

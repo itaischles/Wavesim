@@ -10,7 +10,7 @@ from wavesim_agent_mcp import config as C
 # set WAVESIM_TEST_PYTHON / WAVESIM_TEST_REPO to run it on another machine.
 REAL_PY = Path(os.environ.get("WAVESIM_TEST_PYTHON", r"C:\Program Files\Python314\python.exe"))
 REAL_WAVESIM = Path(os.environ.get("WAVESIM_TEST_REPO",
-                                   str(Path(__file__).resolve().parents[2] / "kernel")))
+                                   str(Path(__file__).resolve().parents[2] / "solver")))
 
 
 def test_config_path_env(isolated_home):
@@ -19,8 +19,8 @@ def test_config_path_env(isolated_home):
 
 def test_find_workbench_runner_prefers_combined_checkout(tmp_path):
     mod = tmp_path / "FreeCAD" / "v1-1" / "Mod"
-    legacy = mod / "wavesim-workbench" / "runner.py"
-    combined = mod / "wavesim" / "runner.py"
+    legacy = mod / "wavesim-workbench" / "solver" / "runner.py"
+    combined = mod / "wavesim" / "solver" / "runner.py"
     legacy.parent.mkdir(parents=True)
     combined.parent.mkdir(parents=True)
     legacy.write_text("", encoding="utf-8")
@@ -83,17 +83,18 @@ def test_path_validation(tmp_path):
     wb = tmp_path / "wb"
     wb.mkdir()
     assert not C.set_config("workbench_path", str(wb))["ok"]
-    (wb / "runner.py").write_text("")
+    (wb / "solver").mkdir()
+    (wb / "solver" / "runner.py").write_text("")
     (wb / "wavesim_gui").mkdir()
     assert C.set_config("workbench_path", str(wb))["ok"]
 
     ws = tmp_path / "ws"
-    (ws / "wavesim").mkdir(parents=True)
-    assert not C.set_config("wavesim_path", str(ws))["ok"]
-    (ws / "wavesim" / "__init__.py").write_text("")
-    assert C.set_config("wavesim_path", str(ws))["ok"]
+    (ws / "wavesim_solver").mkdir(parents=True)
+    assert not C.set_config("solver_path", str(ws))["ok"]
+    (ws / "wavesim_solver" / "__init__.py").write_text("")
+    assert C.set_config("solver_path", str(ws))["ok"]
 
-    assert not C.set_config("wavesim_path", str(tmp_path / "missing"))["ok"]
+    assert not C.set_config("solver_path", str(tmp_path / "missing"))["ok"]
     assert not C.set_config("wavesim_python", str(tmp_path / "python.exe"))["ok"]
 
     pr = tmp_path / "projects" / "nested"
@@ -112,10 +113,10 @@ def test_projects_root_not_writable(tmp_path):
     assert not C.set_config("projects_root", str(f / "sub"))["ok"]
 
 
-@pytest.mark.skipif(not (REAL_PY.is_file() and (REAL_WAVESIM / "wavesim" / "__init__.py")
+@pytest.mark.skipif(not (REAL_PY.is_file() and (REAL_WAVESIM / "wavesim_solver" / "__init__.py")
                          .is_file()), reason="real Wavesim Python not installed")
 def test_real_wavesim_python():
-    assert C.set_config("wavesim_path", str(REAL_WAVESIM))["ok"]
+    assert C.set_config("solver_path", str(REAL_WAVESIM))["ok"]
     r = C.set_config("wavesim_python", str(REAL_PY))
     assert r["ok"], r
     assert "wavesim" in r["message"] and "numpy" in r["message"]
@@ -124,9 +125,9 @@ def test_real_wavesim_python():
 def test_wavesim_python_import_failure(tmp_path):
     import sys
     ws = tmp_path / "ws"
-    (ws / "wavesim").mkdir(parents=True)
-    (ws / "wavesim" / "__init__.py").write_text("raise ImportError('broken wavesim')\n")
-    assert C.set_config("wavesim_path", str(ws))["ok"]
+    (ws / "wavesim_solver").mkdir(parents=True)
+    (ws / "wavesim_solver" / "__init__.py").write_text("raise ImportError('broken wavesim_solver')\n")
+    assert C.set_config("solver_path", str(ws))["ok"]
     r = C.set_config("wavesim_python", sys.executable)
     assert not r["ok"]
     # numpy is not in the harness venv either; any import failure is reported
@@ -136,15 +137,15 @@ def test_wavesim_python_import_failure(tmp_path):
 def test_read_workbench_settings_and_compare(tmp_path):
     s = tmp_path / "wavesim_settings.json"
     s.write_text(json.dumps({"wavesim_python": "C:/Program Files/Python314/python.exe",
-                             "wavesim_path": "C:/Users/X/Desktop/Wavesim",
+                             "solver_path": "C:/Users/X/Desktop/Wavesim",
                              "ngspice_dll": "", "backend": "numba", "colormap_bands": 12}))
     ws = C.read_workbench_settings(s)
     assert "colormap_bands" not in ws and ws["backend"] == "numba"
     cfg = dict(C.DEFAULTS, wavesim_python=r"c:\program files\python314\python.exe",
-               wavesim_path=r"C:\Users\X\Desktop\Other", backend="auto",
+               solver_path=r"C:\Users\X\Desktop\Other", backend="auto",
                ngspice_dll=r"C:\ng.dll")
     diffs = C.compare_with_workbench(cfg, ws)
-    assert {d["key"] for d in diffs} == {"wavesim_path", "backend"}
+    assert {d["key"] for d in diffs} == {"solver_path", "backend"}
     assert C.read_workbench_settings(tmp_path / "missing.json") == {}
 
 

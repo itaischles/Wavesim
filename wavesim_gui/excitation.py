@@ -37,7 +37,7 @@ Excitation spec dict (the job.json contract)
      "fall_time":  <s>}     # rectangular: linear ramp-down duration
 
 The ``sinusoid`` family is the ramped continuous-wave drive: it mirrors the
-solver's :class:`wavesim.sources.Sinusoid`, multiplying the carrier by a
+solver's :class:`wavesim_solver.sources.Sinusoid`, multiplying the carrier by a
 raised-cosine envelope over the first ``ramp_cycles`` periods so both the value
 and its slope are continuous at turn-on. The older bare ``sine`` (an abrupt
 ``amp*sin(2*pi*f*t + phase)``) is kept for reproducing earlier runs; prefer
@@ -387,7 +387,7 @@ def evaluate(spec, t):
         return amp * np.sin(2.0 * math.pi * freq * t + phase)
 
     if typ == SINUSOID:
-        # Ramped CW, mirroring the solver's wavesim.sources.Sinusoid: a
+        # Ramped CW, mirroring the solver's wavesim_solver.sources.Sinusoid: a
         # raised-cosine envelope (0 -> 1, zero slope at both ends) over the first
         # ``ramp_cycles`` periods, identically zero for t <= 0.
         freq = max(float(spec.get("frequency", 30.0e9)), 1.0e-30)

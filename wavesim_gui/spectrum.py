@@ -8,7 +8,7 @@ This module turns such a pair into a one-sided spectrum, and a port's V/I pair
 into the impedance ``Z(f) = V(f)/I(f)`` it presents -- the frequency-domain half
 of the voltage/current plot windows in :mod:`wavesim_gui.results`.
 
-This is a **numeric port of the subset of ``wavesim.spectrum`` the plots need**
+This is a **numeric port of the subset of ``wavesim_solver.spectrum`` the plots need**
 (``Spectrum``, ``spectrum``, ``usable_band`` and the ``impedance`` ratio). It
 lives here for the same reason :mod:`wavesim_gui.subpixel` does: FreeCAD's
 bundled Python cannot import the solver package, and viewing a finished run must

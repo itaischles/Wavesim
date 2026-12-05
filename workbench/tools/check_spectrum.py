@@ -2,7 +2,7 @@
 """Gate: the workbench's spectrum port must answer exactly as the solver's.
 
 :mod:`wavesim_gui.spectrum` is a numeric port of the subset of
-``wavesim.spectrum`` the result plots need, for the same reason
+``wavesim_solver.spectrum`` the result plots need, for the same reason
 :mod:`wavesim_gui.subpixel` is one: FreeCAD's bundled Python cannot import the
 solver package, and viewing a finished run must not need the conda side. Two
 copies of one transform drift, and the way this one would drift is not visible
@@ -15,7 +15,7 @@ Run under the **solver's** Python, the only one that can import both::
 
     <solver-python> tools\\check_spectrum.py
 
-It puts the bundled ``kernel/`` on ``sys.path`` (``WAVESIM_REPO`` overrides it). Nothing here touches FreeCAD, so it runs with no document and
+It puts the bundled ``solver/`` on ``sys.path`` (``WAVESIM_SOLVER_PATH`` overrides it). Nothing here touches FreeCAD, so it runs with no document and
 no GUI. Exit status is meaningful; read the PASS/FAIL line either way.
 
 What it covers, and why each part earns its place:
@@ -24,7 +24,7 @@ What it covers, and why each part earns its place:
   and on the Z(f) they divide to -- a window is only safe for a ratio if both
   series get the same one, and that has to hold in both modules;
 * ``Spectrum.db`` and the **per-run phase unwrap**, which lives on the class
-  here but in ``wavesim.viz._phase_deg`` there -- an easy pair to let drift,
+  here but in ``wavesim_solver.viz._phase_deg`` there -- an easy pair to let drift,
   and one masked bin unwrapped naively blanks every sample after it;
 * ``usable_band``, which sets both the plotted x-limit and which bins a ratio
   is taken over at all;
@@ -41,23 +41,23 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(_HERE)))
 
-# The directory *containing* the ``wavesim/`` package (default: the bundled
-# kernel). The solver env has its dependencies but not the package installed,
-# so this has to go on sys.path or ``import wavesim`` finds nothing.
-_REPO = os.environ.get("WAVESIM_REPO",
-                       os.path.join(os.path.dirname(os.path.dirname(_HERE)), "kernel"))
+# The directory *containing* the ``wavesim_solver/`` package (default: the
+# bundled solver/). The solver env has its dependencies but not the package installed,
+# so this has to go on sys.path or ``import wavesim_solver`` finds nothing.
+_REPO = os.environ.get("WAVESIM_SOLVER_PATH",
+                       os.path.join(os.path.dirname(os.path.dirname(_HERE)), "solver"))
 sys.path.insert(0, _REPO)
 
 import numpy as np  # noqa: E402
 
 try:
-    # By module, not ``from wavesim import spectrum``: the package re-exports
+    # By module, not ``from wavesim_solver import spectrum``: the package re-exports
     # the *function* of that name, which would shadow the module.
-    ref = importlib.import_module("wavesim.spectrum")
-    ref_viz = importlib.import_module("wavesim.viz")
+    ref = importlib.import_module("wavesim_solver.spectrum")
+    ref_viz = importlib.import_module("wavesim_solver.viz")
 except ImportError as exc:  # pragma: no cover - environment problem
     print("SKIP: cannot import the solver package ({}).".format(exc))
-    print("      Run this under the solver Python, or set WAVESIM_REPO.")
+    print("      Run this under the solver Python, or set WAVESIM_SOLVER_PATH.")
     raise SystemExit(2)
 
 from wavesim_gui import spectrum as wb  # noqa: E402
@@ -178,7 +178,7 @@ def main():
     if _failures:
         print("FAIL: {} check(s) -- {}".format(len(_failures), _failures))
         return 1
-    print("PASS: wavesim_gui.spectrum matches wavesim.spectrum exactly.")
+    print("PASS: wavesim_gui.spectrum matches wavesim_solver.spectrum exactly.")
     return 0
 
 

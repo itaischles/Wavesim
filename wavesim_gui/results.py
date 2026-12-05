@@ -5014,7 +5014,7 @@ if _GUI_AVAILABLE:
     def _draw_mode(figure, data, opts=None):
         """Draw a solved TEM mode into *figure*: φ map + E quiver + PEC outline.
 
-        Mirrors :func:`wavesim.viz.plot_tem_mode` but works from the raw 2D arrays
+        Mirrors :func:`wavesim_solver.viz.plot_tem_mode` but works from the raw 2D arrays
         (FreeCAD's Python cannot import the solver), drawing with its own
         matplotlib. The port's per-unit-length parameters go in an annotation box.
         *figure* is cleared first, so the mode selector can redraw in place.

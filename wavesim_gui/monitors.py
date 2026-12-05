@@ -3,7 +3,7 @@
 
 Seven kinds of monitor are scripted FreeCAD DocumentObjects grouped under the
 simulation's "Monitors" child group, each mapping onto one of the solver's
-monitor dataclasses (:mod:`wavesim.monitors`):
+monitor dataclasses (:mod:`wavesim_solver.monitors`):
 
 * **Probe** (``FieldProbe``) -- records a single field component (or ``|E|`` /
   ``|H|`` magnitude) at one point over time. Drawn as a teal point marker.

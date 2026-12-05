@@ -15,29 +15,29 @@ class WorkbenchPathsTests(unittest.TestCase):
         self.assertEqual(paths.WORKBENCH_DIR, root)
         self.assertEqual(paths.RESOURCES_DIR, os.path.join(root, "Resources"))
         self.assertEqual(paths.ICONS_DIR, os.path.join(root, "Resources", "icons"))
-        self.assertEqual(paths.RUNNER_PATH, os.path.join(root, "runner.py"))
+        self.assertEqual(paths.RUNNER_PATH, os.path.join(root, "solver", "runner.py"))
         self.assertEqual(
             paths.CONSOLE_RUNNER_PATH,
-            os.path.join(root, "console_runner.py"),
+            os.path.join(root, "solver", "console_runner.py"),
         )
         self.assertTrue(os.path.isfile(paths.WORKBENCH_ICON))
-        self.assertEqual(paths.KERNEL_DIR, os.path.join(root, "kernel"))
-        self.assertEqual(paths.bundled_kernel_dir(), paths.KERNEL_DIR)
+        self.assertEqual(paths.SOLVER_DIR, os.path.join(root, "solver"))
+        self.assertEqual(paths.bundled_solver_dir(), paths.SOLVER_DIR)
 
     def test_runner_falls_back_to_bundled_kernel(self):
-        sys.path.insert(0, paths.WORKBENCH_DIR)
+        sys.path.insert(0, paths.SOLVER_DIR)
         try:
             import runner
         finally:
-            sys.path.remove(paths.WORKBENCH_DIR)
+            sys.path.remove(paths.SOLVER_DIR)
         saved = list(sys.path)
         try:
             with mock.patch.dict(os.environ, {}, clear=True):
-                runner._ensure_wavesim_importable({})
-            self.assertEqual(sys.path[0], paths.KERNEL_DIR)
+                runner._ensure_solver_importable({})
+            self.assertEqual(sys.path[0], paths.SOLVER_DIR)
             sys.path[:] = saved
             with tempfile.TemporaryDirectory() as explicit:
-                runner._ensure_wavesim_importable({"wavesim_path": explicit})
+                runner._ensure_solver_importable({"solver_path": explicit})
                 self.assertEqual(sys.path[0], explicit)
         finally:
             sys.path[:] = saved

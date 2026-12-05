@@ -17,7 +17,7 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
   confirm or correct it. Never guess a path — ask.
 - Configuration is written **only** with `set_config(key, value)`. It validates
   before saving; if `ok` is false, show `message` and ask again.
-- `wavesim_path` must be set **before** `wavesim_python` (the interpreter check
+- `solver_path` must be set **before** `wavesim_python` (the interpreter check
   imports `wavesim` from it).
 - **Never change FreeCAD's own settings.** If `check_environment` reports
   "Agent config agrees with workbench settings" as failing, show both values and
@@ -56,7 +56,7 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
      from *Wavesim → Settings → Agent bridge* and set it with
      `set_config("rpc_token", ...)`.
    - Port: only if the user changed it in FreeCAD → `set_config("rpc_port", N)`.
-5. **Wavesim repository** (`wavesim_path`): the folder that contains the
+5. **Wavesim repository** (`solver_path`): the folder that contains the
    `wavesim/` package, normally the workbench's bundled `kernel` folder
    (`<workbench_path>\kernel`). Why: the solver code. → `set_config`.
 6. **Wavesim Python** (`wavesim_python`): the interpreter (conda env or venv

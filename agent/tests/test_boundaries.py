@@ -4,10 +4,10 @@ import ast
 import pathlib
 
 FORBIDDEN = {"FreeCAD", "FreeCADGui", "Part", "PySide", "PySide2", "PySide6",
-             "wavesim", "wavesim_gui", "wavesim_settings", "runner", "exporter"}
+             "wavesim_solver", "wavesim_gui", "wavesim_settings", "runner", "exporter"}
 
 
-def test_agent_does_not_import_freecad_workbench_or_kernel():
+def test_agent_does_not_import_freecad_workbench_or_solver():
     package = pathlib.Path(__file__).resolve().parents[1] / "wavesim_agent_mcp"
     violations = {}
     for path in package.rglob("*.py"):

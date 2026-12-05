@@ -1,7 +1,7 @@
 {
   "freecad_bin": "C:/path/to/FreeCAD 1.1/bin",
   "workbench_path": "C:/path/to/FreeCAD/v1-1/Mod/wavesim",
-  "wavesim_path": "C:/path/to/Wavesim",
+  "solver_path": "C:/path/to/Wavesim",
   "wavesim_python": "C:/path/to/python.exe",
   "projects_root": "C:/path/to/wavesim-projects",
   "rpc_host": "127.0.0.1",

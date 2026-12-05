@@ -61,7 +61,7 @@ TOL = 1.0e-9
 # The kappa identity reaches through a sub-stepped quadrature, so it closes to
 # round-off rather than exactly.
 KAPPA_TOL = 1.0e-6
-# wavesim.constants.EPS0's own (truncated) value -- the one lumped_port uses.
+# wavesim_solver.constants.EPS0's own (truncated) value -- the one lumped_port uses.
 EPS0 = 8.8541878e-12
 _LINES = []
 

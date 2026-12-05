@@ -5,7 +5,7 @@ all in this repository:
 
 - a **FreeCAD workbench** (the repository root) that turns CAD solids into
   simulations and shows the results in FreeCAD;
-- a Python **solver**, the `wavesim` package in [`kernel/`](kernel/README.md),
+- a Python **solver**, the `wavesim` package in [`solver/`](solver/README.md),
   which also works on its own without FreeCAD;
 - an optional **AI agent** ([`agent/`](agent/README.md)) that builds, runs and
   reports simulations in your FreeCAD window from VS Code.
@@ -73,7 +73,7 @@ Models can be built interactively, through a parametric
    ```
 
    A venv with `pip install numpy scipy numba matplotlib pillow` works equally.
-   The solver itself is bundled in `kernel/` and needs no installation.
+   The solver itself is bundled in `solver/` and needs no installation.
 3. Restart FreeCAD and select the **Wavesim** workbench. Under **Settings**, set
    *Solver Python interpreter* to the environment's `python.exe`. Leave
    *Wavesim repository* empty to use the bundled solver.
@@ -92,7 +92,7 @@ To upgrade:
 2. In **Settings**, clear *Wavesim repository* (or point it at this
    repository's `kernel` folder). A saved path to an old solver checkout takes
    precedence over the bundled solver.
-3. For the AI agent, set `workbench_path` to the new folder and `wavesim_path`
+3. For the AI agent, set `workbench_path` to the new folder and `solver_path`
    to its `kernel` folder (see the [agent README](agent/README.md)).
 
 ## The AI agent
@@ -105,9 +105,9 @@ FreeCAD. Open the `agent` folder as the VS Code workspace and follow the
 
 ## Using the solver without FreeCAD
 
-The `wavesim` package in `kernel/` is a standalone Python library with its own
-examples and tests; see the [kernel README](kernel/README.md) and its
-[setup guide](kernel/docs/HOW_TO_SET_UP.md).
+The `wavesim` package in `solver/` is a standalone Python library with its own
+examples and tests; see the [kernel README](solver/README.md) and its
+[setup guide](solver/docs/HOW_TO_SET_UP.md).
 
 ## Documentation
 
@@ -131,6 +131,6 @@ examples and tests; see the [kernel README](kernel/README.md) and its
 | `Init.py`, `InitGui.py`, `wavesim_gui/`, `wavesim_settings.py`, `Resources/` | the FreeCAD workbench |
 | `runner.py`, `console_runner.py`, `exporter.py` | solver-side scripts the workbench and agent launch |
 | `workbench/` | workbench documentation, manual, tests and check scripts |
-| `kernel/` | the solver (`wavesim` package), its tests and documentation |
+| `solver/` | the solver (`wavesim` package), its tests and documentation |
 | `agent/` | the AI agent: MCP server, skills, tests and documentation |
 | `tests/`, `tools/` | launchers kept for the old test and check commands |

@@ -80,10 +80,10 @@ class AgentContext:
         return str(value)
 
     def runner_path(self) -> Path:
-        return Path(self.require("workbench_path")) / "runner.py"
+        return Path(self.require("workbench_path")) / "solver" / "runner.py"
 
     def exporter_path(self) -> Path:
-        return Path(self.require("workbench_path")) / "exporter.py"
+        return Path(self.require("workbench_path")) / "solver" / "exporter.py"
 
     # -- project --------------------------------------------------------- #
 

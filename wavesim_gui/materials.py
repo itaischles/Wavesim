@@ -67,7 +67,7 @@ _VACUUM_COLOR = (0.75, 0.90, 1.00)
 _PEC_COLOR = (0.78, 0.78, 0.82)
 
 # Vacuum permittivity (F/m). Only used for the lossy-dielectric relaxation
-# check; the solver has its own copy in ``wavesim.constants``.
+# check; the solver has its own copy in ``wavesim_solver.constants``.
 _EPS0 = 8.8541878128e-12
 
 # Magnetostatics: whether a material's bodies carry a Current Port's DC return
@@ -78,7 +78,7 @@ MS_CONDUCTOR_AUTO = "Auto"
 MS_CONDUCTOR_YES = "Conductor"
 MS_CONDUCTOR_NO = "Insulator"
 MS_CONDUCTOR_CHOICES = [MS_CONDUCTOR_AUTO, MS_CONDUCTOR_YES, MS_CONDUCTOR_NO]
-# Mirrors ``wavesim.magnetostatics.CONDUCTOR_SIGMA_THRESHOLD`` (S/m); the
+# Mirrors ``wavesim_solver.magnetostatics.CONDUCTOR_SIGMA_THRESHOLD`` (S/m); the
 # workbench cannot import the solver.
 MS_AUTO_SIGMA = 1.0e3
 
@@ -584,7 +584,7 @@ def relaxation_ratio(eps_r, sigma, dt):
     return 0.5 * float(sigma) * float(dt) / (_EPS0 * float(eps_r))
 
 
-# The k above which the solver's Ca goes negative (wavesim.loss).
+# The k above which the solver's Ca goes negative (wavesim_solver.loss).
 _K_LIMIT = 1.0
 
 

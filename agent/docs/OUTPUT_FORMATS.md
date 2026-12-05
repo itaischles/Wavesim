@@ -107,7 +107,7 @@ below correct for that, but raw CSVs do not.
 f_Hz,mag_<unit>_per_Hz,phase_deg,re_<unit>_per_Hz,im_<unit>_per_Hz
 ```
 
-- Computed with `wavesim.spectrum.spectrum`. This is a one-sided rfft multiplied
+- Computed with `wavesim_solver.spectrum.spectrum`. This is a one-sided rfft multiplied
   by `dt`, so values are **densities per hertz** (V/Hz, A/Hz, (V/m)/Hz). They do
   not depend on dt or record length.
 - No window is applied (the GUI default). The mean is not subtracted, and no
@@ -116,11 +116,11 @@ f_Hz,mag_<unit>_per_Hz,phase_deg,re_<unit>_per_Hz,im_<unit>_per_Hz
   H-derived series use `stagger=-0.5·dt`.
 - Rows run from DC up to `1.5 ×` the upper edge of the usable band, or to
   Nyquist if that is lower. The usable band is where the magnitude is at least
-  `1e-3 ×` its own peak (`wavesim.spectrum.usable_band`). Bins above that range
+  `1e-3 ×` its own peak (`wavesim_solver.spectrum.usable_band`). Bins above that range
   are round-off.
 - `phase_deg` is the principal value in (-180, 180].
 - If the record had not decayed, `summary.md` *Warnings* carries the
-  `wavesim.spectrum` warning "Time series has not decayed". Treat sharp
+  `wavesim_solver.spectrum` warning "Time series has not decayed". Treat sharp
   features as smeared in that case.
 
 ### 3.3 Port impedance: `csv/<port label>_impedance.csv`
@@ -129,7 +129,7 @@ f_Hz,mag_<unit>_per_Hz,phase_deg,re_<unit>_per_Hz,im_<unit>_per_Hz
 f_Hz,re_Z_ohm,im_Z_ohm,mag_Z_ohm,phase_deg
 ```
 
-- `Z(f) = V(f)/I(f)` is computed with `wavesim.spectrum.impedance`. Both series
+- `Z(f) = V(f)/I(f)` is computed with `wavesim_solver.spectrum.impedance`. Both series
   are transformed the same way, each with its own stagger.
 - **Only usable-band bins** with `f > 0` are written, where both V and I are at
   least 1e-3 of their peak. There can be gaps: the frequencies are ascending
@@ -263,7 +263,7 @@ Files:
 ## 5. Plots (`plots/*.png`)
 
 PNGs are written with matplotlib's Agg backend at 110 dpi. Wherever a
-`wavesim.viz` helper fits, it is used (`plot_spectrum`, `plot_bode`,
+`wavesim_solver.viz` helper fits, it is used (`plot_spectrum`, `plot_bode`,
 `plot_monitor_time_series`).
 
 | file | content |

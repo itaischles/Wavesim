@@ -171,9 +171,9 @@ def run(name, **kw):
     job_mod.write_job(workdir, spec)
     vox_mod.write_materials(workdir, arrays)
     env = dict(os.environ)
-    env["WAVESIM_PATH"] = wavesim_settings.get_wavesim_path()
+    env["WAVESIM_SOLVER_PATH"] = wavesim_settings.get_solver_path()
     proc = subprocess.run(
-        [wavesim_settings.get_wavesim_python(), os.path.join(WB, "runner.py"),
+        [wavesim_settings.get_wavesim_python(), os.path.join(WB, "solver", "runner.py"),
          workdir], env=env, capture_output=True, text=True)
     path = os.path.join(workdir, "summary.json")
     summary = None

@@ -16,7 +16,7 @@ import importlib, json, sys
 p = sys.argv[1] if len(sys.argv) > 1 else ''
 if p: sys.path.insert(0, p)
 out = {"python": sys.version.split()[0]}
-for name in ("wavesim", "numpy", "scipy", "numba", "matplotlib", "PIL", "PySpice"):
+for name in ("wavesim_solver", "numpy", "scipy", "numba", "matplotlib", "PIL", "PySpice"):
     try:
         mod = importlib.import_module(name)
         out[name] = str(getattr(mod, "__version__", "ok"))
@@ -25,7 +25,7 @@ for name in ("wavesim", "numpy", "scipy", "numba", "matplotlib", "PIL", "PySpice
 print(json.dumps(out))
 """
 
-REQUIRED_MODULES = ("wavesim", "numpy", "scipy", "numba", "matplotlib", "PIL")
+REQUIRED_MODULES = ("wavesim_solver", "numpy", "scipy", "numba", "matplotlib", "PIL")
 
 
 def _item(name, ok, detail, fix="", optional=False):
@@ -52,13 +52,13 @@ def check_environment() -> dict:
                        "set_config('freecad_bin', '<FreeCAD 1.1>\\bin')"))
 
     wb = Path(cfg.get("workbench_path") or "")
-    wb_ok = bool(cfg.get("workbench_path")) and (wb / "runner.py").is_file()
+    wb_ok = bool(cfg.get("workbench_path")) and (wb / "solver" / "runner.py").is_file()
     version = _workbench_version(wb) if wb_ok else None
     has_bridge = wb_ok and (wb / "wavesim_gui" / "bridge.py").is_file() and \
-        (wb / "exporter.py").is_file()
+        (wb / "solver" / "exporter.py").is_file()
     items.append(_item(
         "Workbench found (with Agent bridge)", wb_ok and has_bridge,
-        "{} (version {})".format(wb, version) if wb_ok else "not set or no runner.py",
+        "{} (version {})".format(wb, version) if wb_ok else "not set or no solver/runner.py",
         "set_config('workbench_path', '%APPDATA%\\FreeCAD\\v1-1\\Mod\\wavesim') "
         "(legacy Mod\\wavesim-workbench remains supported; needs bridge.py and exporter.py)"))
 
@@ -91,7 +91,7 @@ def check_environment() -> dict:
     if py and Path(py).is_file():
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         try:
-            proc = subprocess.run([py, "-c", _PROBE, cfg.get("wavesim_path") or ""],
+            proc = subprocess.run([py, "-c", _PROBE, cfg.get("solver_path") or ""],
                                   capture_output=True, text=True, timeout=120,
                                   creationflags=flags)
             import json
@@ -102,8 +102,8 @@ def check_environment() -> dict:
         value = probe.get(mod, "not checked (wavesim_python not set)" if not py else
                           probe.get("error", "?"))
         ok = bool(value) and not str(value).startswith(("MISSING", "not checked", "?"))
-        fix = ("set_config('wavesim_python', ...) and set_config('wavesim_path', ...)"
-               if mod == "wavesim" else
+        fix = ("set_config('wavesim_python', ...) and set_config('solver_path', ...)"
+               if mod == "wavesim_solver" else
                '"{}" -m pip install --user {}'.format(
                    py or "<wavesim python>", "pillow" if mod == "PIL" else mod))
         items.append(_item("Wavesim Python imports {}".format(mod), ok, value, fix))

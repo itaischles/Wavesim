@@ -107,7 +107,7 @@ def _exact_toggle(x, y, x0, y0, x1, y1):
 # caller can settle them symmetrically. The voxeliser resolves them to *open*,
 # which is what everything downstream of the fractions already assumes: an edge
 # lying in a grid-aligned conductor surface is fully open by these fractions' own
-# measure, and shorting it is ``wavesim.parts.pec_node_mask``'s job. Callers that
+# measure, and shorting it is ``wavesim_solver.parts.pec_node_mask``'s job. Callers that
 # must stay bit-compatible with matplotlib simply do not ask.
 # --------------------------------------------------------------------------- #
 
