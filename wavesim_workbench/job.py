@@ -120,12 +120,10 @@ def discard_workdir(workdir):
 def write_job(workdir, job):
     """Serialise the *job* dict to ``<workdir>/job.json`` and return its path.
 
-    The repo path is stamped into the job (from settings) unless the caller
-    already supplied one, so the runner can put ``wavesim_solver`` on ``sys.path``
-    without depending on an environment variable being inherited.
+    Machine settings (ngspice library, backend) are stamped in unless the caller
+    already supplied them.
     """
     job = dict(job)
-    job.setdefault("solver_path", settings.get_solver_path())
     # Path to the ngspice shared library for SPICE co-simulation ports (empty
     # when unset -> the solver falls back to PySpice's own library search).
     job.setdefault("ngspice_dll", settings.get_ngspice_dll())

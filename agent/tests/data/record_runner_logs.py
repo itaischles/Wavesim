@@ -5,7 +5,7 @@ The progress parser is only as good as the logs it was tested against, so these
 are *real* ``runner.py`` outputs rather than hand-written imitations. Run under
 the **Wavesim Python** (it needs numpy to write ``materials.npz``)::
 
-    <solver_python> tests/data/record_runner_logs.py [--runner PATH] [--solver-path DIR]
+    <solver_python> tests/data/record_runner_logs.py [--runner PATH]
 
 Both paths default to the workbench's own ``wavesim_settings.json`` (found under
 ``%APPDATA%\\FreeCAD``), so no machine-specific path lives here. For each case it
@@ -80,11 +80,10 @@ def _es_job_and_materials(n=16):
     return job, materials
 
 
-def _run(case, job, python, runner, solver_path, materials=None, corrupt_npz=False):
+def _run(case, job, python, runner, materials=None, corrupt_npz=False):
     work = os.path.join(HERE, "_work", case)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
-    job["solver_path"] = solver_path
     with open(os.path.join(work, "job.json"), "w", encoding="utf-8") as fh:
         json.dump(job, fh, indent=2)
     if materials is not None:
@@ -96,7 +95,7 @@ def _run(case, job, python, runner, solver_path, materials=None, corrupt_npz=Fal
                           stderr=subprocess.STDOUT, cwd=work)
     # Strip the machine-specific workdir so the committed logs carry no local paths.
     text = proc.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
-    for path in (work, solver_path, os.path.dirname(runner), sys.base_prefix,
+    for path in (work, os.path.dirname(runner), sys.base_prefix,
                  os.path.expanduser("~")):
         text = text.replace(path, "<path>").replace(path.replace("\\", "/"), "<path>")
     with open(os.path.join(HERE, case + ".log"), "w", encoding="utf-8", newline="\n") as fh:
@@ -114,7 +113,6 @@ def main():
     settings = _settings()
     ap = argparse.ArgumentParser()
     ap.add_argument("--runner", default=None)
-    ap.add_argument("--solver-path", default=settings.get("solver_path"))
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--cases", nargs="*", default=["fdtd_ok", "fdtd_fail_corrupt_npz", "es_ok"])
     args = ap.parse_args()
@@ -125,18 +123,15 @@ def main():
         if not hits:
             sys.exit("runner.py not found; pass --runner")
         runner = hits[0]
-    if not args.solver_path:
-        sys.exit("wavesim repo not found; pass --solver-path")
-    solver_path = os.path.normpath(args.solver_path)
 
     if "fdtd_ok" in args.cases:
-        _run("fdtd_ok", fdtd_job(300), args.python, runner, solver_path)
+        _run("fdtd_ok", fdtd_job(300), args.python, runner)
     if "fdtd_fail_corrupt_npz" in args.cases:
-        _run("fdtd_fail_corrupt_npz", fdtd_job(300), args.python, runner, solver_path,
+        _run("fdtd_fail_corrupt_npz", fdtd_job(300), args.python, runner,
              corrupt_npz=True)
     if "es_ok" in args.cases:
         job, materials = _es_job_and_materials()
-        _run("es_ok", job, args.python, runner, solver_path, materials=materials)
+        _run("es_ok", job, args.python, runner, materials=materials)
     shutil.rmtree(os.path.join(HERE, "_work"), ignore_errors=True)
 
 

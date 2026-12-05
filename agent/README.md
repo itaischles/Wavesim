@@ -64,8 +64,7 @@ documentation is in the repository's [docs/agent](../docs/agent/) folder.
    | key | meaning |
    |---|---|
    | `freecad_bin` | FreeCAD's `bin` folder |
-   | `workbench_path` | the Wavesim repository folder in `Mod` (contains `solver\runner.py`) |
-   | `solver_path` | the folder containing `wavesim_solver/`; leave empty for the bundled `<workbench_path>\solver` |
+   | `workbench_path` | the Wavesim repository folder in `Mod` (contains `solver\runner.py` and the bundled solver) |
    | `solver_python` | the Wavesim Python executable |
    | `projects_root` | folder for agent projects |
    | `rpc_host` / `rpc_port` | always `127.0.0.1` / default `9875` |

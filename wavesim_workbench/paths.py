@@ -18,9 +18,3 @@ RUNNER_PATH = os.path.join(SOLVER_DIR, "runner.py")
 CONSOLE_RUNNER_PATH = os.path.join(SOLVER_DIR, "console_runner.py")
 EXPORTER_PATH = os.path.join(SOLVER_DIR, "exporter.py")
 
-
-def bundled_solver_dir():
-    """``SOLVER_DIR`` if it holds the ``wavesim_solver`` package, else ``""``."""
-    if os.path.isfile(os.path.join(SOLVER_DIR, "wavesim_solver", "__init__.py")):
-        return SOLVER_DIR
-    return ""

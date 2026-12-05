@@ -2,7 +2,6 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 from wavesim_workbench import paths
 
@@ -21,9 +20,8 @@ class WorkbenchPathsTests(unittest.TestCase):
         )
         self.assertTrue(os.path.isfile(paths.WORKBENCH_ICON))
         self.assertEqual(paths.SOLVER_DIR, os.path.join(root, "solver"))
-        self.assertEqual(paths.bundled_solver_dir(), paths.SOLVER_DIR)
 
-    def test_runner_falls_back_to_bundled_kernel(self):
+    def test_runner_imports_the_bundled_solver(self):
         sys.path.insert(0, paths.SOLVER_DIR)
         try:
             import runner
@@ -31,13 +29,11 @@ class WorkbenchPathsTests(unittest.TestCase):
             sys.path.remove(paths.SOLVER_DIR)
         saved = list(sys.path)
         try:
-            with mock.patch.dict(os.environ, {}, clear=True):
-                runner._ensure_solver_importable({})
+            sys.path[:] = [p for p in sys.path
+                           if os.path.normcase(p) != os.path.normcase(paths.SOLVER_DIR)]
+            runner._ensure_solver_importable()
             self.assertEqual(sys.path[0], paths.SOLVER_DIR)
-            sys.path[:] = saved
-            with tempfile.TemporaryDirectory() as explicit:
-                runner._ensure_solver_importable({"solver_path": explicit})
-                self.assertEqual(sys.path[0], explicit)
+            self.assertEqual(runner.SOLVER_DIR, paths.SOLVER_DIR)
         finally:
             sys.path[:] = saved
 

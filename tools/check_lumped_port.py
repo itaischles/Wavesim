@@ -71,38 +71,6 @@ import numpy as np
 import runner
 
 
-def _wavesim_repo():
-    """The solver folder: saved path, else the bundled ``solver/``."""
-    return _saved_solver_path() or runner._bundled_solver_dir() or None
-
-
-def _saved_solver_path():
-    """The directory holding the ``wavesim_solver`` package, or ``None``.
-
-    ``WAVESIM_SOLVER_PATH`` first (which ``runner._ensure_solver_importable`` honours
-    too), else the workbench's own settings file — the same precedence the GUI
-    uses, so this script carries **no machine-specific path**.
-    """
-    repo = os.environ.get("WAVESIM_SOLVER_PATH")
-    if repo and os.path.isdir(repo):
-        return repo
-    appdata = os.environ.get("APPDATA")
-    if not appdata:
-        return None
-    import glob
-
-    pattern = os.path.join(appdata, "FreeCAD", "**", "wavesim_settings.json")
-    for path in glob.glob(pattern, recursive=True):
-        try:
-            with open(path, "r", encoding="utf-8") as fh:
-                repo = json.load(fh).get("solver_path")
-        except Exception:
-            continue
-        if repo and os.path.isdir(repo):
-            return repo
-    return None
-
-
 DX = 0.5e-3
 N = 24
 R_PASSIVE = 50.0
@@ -167,16 +135,9 @@ def _report(label, residual, extra="", tol=TOL):
 
 
 def main():
-    repo = _wavesim_repo()
-    if repo is None:
-        print("Could not find the Wavesim solver repo. Set WAVESIM_SOLVER_PATH, or "
-              "point Wavesim -> Settings at it first.")
-        return 2
-
     workdir = os.path.join(tempfile.gettempdir(), "wavesim_lumped_gate")
     os.makedirs(workdir, exist_ok=True)
     job = _job()
-    job["solver_path"] = repo
     with open(os.path.join(workdir, "job.json"), "w", encoding="utf-8") as fh:
         json.dump(job, fh, indent=2)
 

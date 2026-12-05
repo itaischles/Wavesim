@@ -75,8 +75,8 @@ Models can be built interactively, through a parametric
    A venv with `pip install numpy scipy numba matplotlib pillow` works equally.
    The solver itself is bundled in `solver/` and needs no installation.
 3. Restart FreeCAD and select the **Wavesim** workbench. Under **Settings**, set
-   *Solver Python interpreter* to the environment's `python.exe`. Leave
-   *Wavesim repository* empty to use the bundled solver.
+   *Solver Python interpreter* to the environment's `python.exe`. Wavesim
+   always runs the bundled solver in `solver/`.
 4. To check the installation, save a new document, press **New Simulation** and
    then **Run Simulation**. With no materials assigned, Wavesim runs a small
    demo box and reports `run complete` in the Report view.
@@ -90,11 +90,11 @@ and the packages and folders have since been renamed (see the
 
 1. Replace the old workbench folder in `Mod` with a clone of this repository;
    do not keep both.
-2. In **Settings**, clear *Wavesim repository* (or point it at this
-   repository's `solver` folder). A saved path to another solver checkout takes
-   precedence over the bundled solver.
-3. For the AI agent, set `workbench_path` to the new folder and leave
-   `solver_path` empty, or set it to the `solver` folder (see the
+2. In **Settings**, set *Solver Python interpreter* again if it is empty.
+   The *Wavesim repository* setting is gone: the bundled solver is always
+   used.
+3. For the AI agent, set `workbench_path` to the new folder and
+   `solver_python` to the solver Python (see the
    [agent README](agent/README.md)).
 
 Documents saved with Wavesim 0.3 or earlier do not open in this version: their
@@ -125,7 +125,7 @@ component.
   scripting API, the Agent bridge and the results exporter in an appendix. Its
   installation chapter (Chapter 2) predates the combined repository: follow
   [Installation](#installation) above instead. The solver is bundled, the
-  folder name is free, and the *Wavesim repository* setting is optional. It
+  folder name is free, and there is no *Wavesim repository* setting. It
   also uses the package and folder names of version 0.3.
 - [Scripting API](docs/workbench/API_INVENTORY.md) and
   [Agent bridge](docs/workbench/AGENT_BRIDGE.md) references.

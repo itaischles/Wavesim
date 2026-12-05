@@ -21,13 +21,12 @@ from typing import Any
 
 from .actionlog import agent_home
 
-KEYS = ("freecad_bin", "workbench_path", "solver_path", "solver_python", "projects_root",
+KEYS = ("freecad_bin", "workbench_path", "solver_python", "projects_root",
         "rpc_host", "rpc_port", "rpc_token", "backend", "ngspice_dll")
 
 DEFAULTS: dict[str, Any] = {
     "freecad_bin": "",
     "workbench_path": "",
-    "solver_path": "",
     "solver_python": "",
     "projects_root": "",
     "rpc_host": "127.0.0.1",
@@ -41,10 +40,10 @@ BACKENDS = ("auto", "numba", "numpy")
 PYTHON_CHECK_TIMEOUT_S = 60
 
 #: harness key -> key in the workbench's wavesim_settings.json
-WORKBENCH_KEYS = {"solver_python": "solver_python", "solver_path": "solver_path",
+WORKBENCH_KEYS = {"solver_python": "solver_python",
                   "ngspice_dll": "ngspice_dll", "backend": "backend",
                   "rpc_port": "bridge_port"}
-_PATH_KEYS = {"freecad_bin", "workbench_path", "solver_path", "solver_python",
+_PATH_KEYS = {"freecad_bin", "workbench_path", "solver_python",
               "projects_root", "ngspice_dll"}
 
 
@@ -129,8 +128,15 @@ def _norm_path_value(value: Any) -> str:
     return os.path.normpath(os.path.expandvars(os.path.expanduser(str(value).strip().strip('"'))))
 
 
-def check_solver_python(python: str, solver_path: str | None) -> tuple[bool, str]:
-    """Run *python* and import numpy (and wavesim_solver from *solver_path*)."""
+def solver_dir(cfg: dict) -> str:
+    """The bundled ``solver/`` folder of the configured workbench ("" if unset)."""
+    wb = cfg.get("workbench_path") or ""
+    return str(Path(wb) / "solver") if wb else ""
+
+
+def check_solver_python(python: str, solver_dir: str | None) -> tuple[bool, str]:
+    """Run *python* and import numpy (and wavesim_solver from *solver_dir*, the
+    folder that contains it)."""
     code = ("import sys\n"
             "p = sys.argv[1] if len(sys.argv) > 1 else ''\n"
             "if p: sys.path.insert(0, p)\n"
@@ -140,7 +146,7 @@ def check_solver_python(python: str, solver_path: str | None) -> tuple[bool, str
             "    import wavesim_solver\n"
             "    v += ', wavesim ' + str(getattr(wavesim_solver, '__version__', '?'))\n"
             "print(sys.version.split()[0] + '; ' + v)\n")
-    args = [python, "-c", code] + ([solver_path] if solver_path else [])
+    args = [python, "-c", code] + ([solver_dir] if solver_dir else [])
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     try:
         proc = subprocess.run(args, capture_output=True, text=True,
@@ -214,20 +220,13 @@ def validate_value(key: str, value: Any, cfg: dict | None = None) -> dict:
             return _result(False, key, v, "{} is not the Wavesim repository (solver/runner.py "
                                           "and wavesim_workbench/ expected)".format(v))
         return _result(True, key, v, "ok")
-    if key == "solver_path":
-        if not path.is_dir():
-            return _result(False, key, v, "folder {} does not exist".format(v))
-        if not (path / "wavesim_solver" / "__init__.py").is_file():
-            return _result(False, key, v, "{} does not contain the wavesim_solver package "
-                                          "(wavesim_solver/__init__.py)".format(v))
-        return _result(True, key, v, "ok")
     if key == "solver_python":
         if not path.is_file():
             return _result(False, key, v, "Python executable {} does not exist".format(v))
-        wpath = cfg.get("solver_path") or ""
+        wpath = solver_dir(cfg)
         ok, msg = check_solver_python(v, wpath or None)
         if ok and not wpath:
-            msg += " (wavesim_solver not checked: set solver_path first)"
+            msg += " (wavesim_solver not checked: set workbench_path first)"
         return _result(ok, key, v, msg)
     if key == "projects_root":
         try:
@@ -291,7 +290,7 @@ def _raw_workbench_settings(path: Path | str | None = None) -> dict:
 def read_workbench_settings(path: Path | str | None = None) -> dict:
     """Relevant keys of the workbench's ``wavesim_settings.json`` ({} if absent)."""
     data = _raw_workbench_settings(path)
-    keys = ("solver_python", "solver_path", "wavesim_results", "ngspice_dll", "backend",
+    keys = ("solver_python", "wavesim_results", "ngspice_dll", "backend",
             "bridge_port")
     return {k: data[k] for k in keys if k in data}
 

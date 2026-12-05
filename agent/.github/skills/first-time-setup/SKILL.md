@@ -1,6 +1,6 @@
 ---
 name: first-time-setup
-description: 'Guided, step-by-step first-time configuration of the Wavesim agent (FreeCAD path, Wavesim workbench with the Agent bridge, Agent bridge on/off, Wavesim repository, Wavesim Python interpreter, projects root, solver backend, optional ngspice/ffmpeg). Use when the user asks to set up or reconfigure Wavesim, when get_config shows empty or invalid values, or when check_environment reports failing required items.'
+description: 'Guided, step-by-step first-time configuration of the Wavesim agent (FreeCAD path, Wavesim workbench with the Agent bridge, Agent bridge on/off, Wavesim Python interpreter, projects root, solver backend, optional ngspice/ffmpeg). Use when the user asks to set up or reconfigure Wavesim, when get_config shows empty or invalid values, or when check_environment reports failing required items.'
 ---
 
 # First-time setup
@@ -17,8 +17,8 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
   confirm or correct it. Never guess a path — ask.
 - Configuration is written **only** with `set_config(key, value)`. It validates
   before saving; if `ok` is false, show `message` and ask again.
-- `solver_path` must be set **before** `solver_python` (the interpreter check
-  imports `wavesim_solver` from it).
+- `workbench_path` must be set **before** `solver_python` (the interpreter
+  check imports `wavesim_solver` from its bundled `solver` folder).
 - **Never change FreeCAD's own settings.** If `check_environment` reports
   "Agent config agrees with workbench settings" as failing, show both values and
   let the user decide which to keep (change our config with `set_config`, or the
@@ -55,31 +55,28 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
      from *Wavesim → Settings → Agent bridge* and set it with
      `set_config("rpc_token", ...)`.
    - Port: only if the user changed it in FreeCAD → `set_config("rpc_port", N)`.
-5. **Wavesim repository** (`solver_path`): the folder that contains the
-   `wavesim_solver/` package, normally the bundled `solver` folder
-   (`<workbench_path>\solver`). Why: the solver code. → `set_config`.
-6. **Wavesim Python** (`solver_python`): the interpreter (conda env or venv
+5. **Wavesim Python** (`solver_python`): the interpreter (conda env or venv
    `python.exe`) that has `numpy scipy numba matplotlib pillow` and can import
    `wavesim_solver`. Why: runs execute in it, in a visible console window.
    → `set_config`; then `check_environment` and read the
    "Wavesim Python imports ..." items. If a package is missing, tell the user
    which one(s) to install into that environment (they do it; you do not provide
    a command to paste unless they ask how — then name the package only).
-7. **Projects root** (`projects_root`): a writable folder where every project gets
+6. **Projects root** (`projects_root`): a writable folder where every project gets
    its own subfolder. Briefly explain the layout: `SPECS.md`, `PARAMS.md`,
    `model/`, `previews/`, `runs/`, `sweeps/`, `outputs/`, `log/` — all created by
    the tools. → `set_config`.
-8. **Solver backend** (`backend`): `auto` (Proposal: default, picks numba when
+7. **Solver backend** (`backend`): `auto` (Proposal: default, picks numba when
    available), `numba` or `numpy`. CUDA is not offered (removed from Wavesim even
    though FreeCAD's Settings dialog still lists it). → `set_config`.
-9. **Optional extras** (do not block):
+8. **Optional extras** (do not block):
    - SPICE co-simulation ports: PySpice in the Wavesim Python + the ngspice DLL →
      `set_config("ngspice_dll", ...)`. Only if the user needs SPICE ports.
    - MP4 animations: `ffmpeg` on PATH (GIFs work without it).
-10. **Verify.** `check_environment`. For each failing **required** item, show its
+9. **Verify.** `check_environment`. For each failing **required** item, show its
     `detail` and `fix` hint and walk through it (back to the matching step).
     Optional items (SPICE, ffmpeg, CUDA "not applicable") never block.
-11. **Summary.** `get_config` → show a compact table of the final configuration
+10. **Summary.** `get_config` → show a compact table of the final configuration
     (token hidden), and which optional features are available.
 
 ## Exit condition

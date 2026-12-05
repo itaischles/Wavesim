@@ -39,7 +39,7 @@ def _clean_workdir(workdir):
 
 @api_function("run")
 def export_job(doc=None, workdir=None, steps=None, backend=None,
-               solver_path=None, progress=None):
+               progress=None):
     """Voxelize the document and write ``job.json`` + ``materials.npz``.
 
     Non-modal: no dialog, progress goes to *progress(done, total)* (the Agent
@@ -51,7 +51,6 @@ def export_job(doc=None, workdir=None, steps=None, backend=None,
         Simulation's max time and the CFL step (like the GUI Run).
     :param backend: ``'auto'|'numba'|'numpy'`` to stamp into the job
         (default: the workbench setting).
-    :param solver_path: Wavesim repo path to stamp (default: setting).
     :returns: ``{"workdir", "job", "materials", "mode", "steps", "grid":
         {"Nx","Ny","Nz"}, "backend"}``.
     """
@@ -85,8 +84,6 @@ def export_job(doc=None, workdir=None, steps=None, backend=None,
     _clean_workdir(workdir)
     if backend is not None:
         spec["backend"] = backend
-    if solver_path:
-        spec["solver_path"] = solver_path
     job_path = job_mod.write_job(workdir, spec)
     mat_path = None
     if arrays is not None:

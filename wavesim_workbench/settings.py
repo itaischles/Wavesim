@@ -6,15 +6,15 @@ preferences dialog. They are persisted to a small JSON file under the user's
 FreeCAD app-data directory, fully decoupled from FreeCAD's own configuration so
 a FreeCAD reset never wipes them and they never clutter Edit -> Preferences.
 
-The settings answer one question: which external Python interpreter and which
-``wavesim_solver`` package should the workbench use to run the solver? The solver runs
-out-of-process in its own Python environment (conda or venv), so FreeCAD needs
-to know that interpreter; the package defaults to the bundled ``solver/``.
+The main question they answer: which external Python interpreter runs the
+solver? The solver runs out of process in its own Python environment (conda or
+venv), so FreeCAD needs to know that interpreter. The solver package itself is
+always the bundled ``solver/wavesim_solver``.
 
 This module is split in two halves:
 
 * A small, Qt-free storage API (:func:`load`, :func:`save`, :func:`get`,
-  :func:`get_solver_python`, :func:`get_solver_path`) that any FreeCAD-side
+  :func:`get_solver_python`) that any FreeCAD-side
   code can call to read the configured paths.
 * A GUI half (the settings dialog and the ``Wavesim_Settings`` command) that is
   only wired up when ``FreeCADGui`` and a Qt binding are available.
@@ -34,13 +34,11 @@ import FreeCAD
 # workbench's own file rather than a global FreeCAD preference.
 CONFIG_PATH = os.path.join(FreeCAD.getUserAppDataDir(), "wavesim_settings.json")
 
-# The interpreter and repository paths have no built-in default (they are
-# machine-specific): point the workbench at them via Wavesim -> Settings, or the
-# WAVESIM_SOLVER_PYTHON / WAVESIM_SOLVER_PATH environment variables, which override an empty
-# value. The results folder defaults to a subdirectory of FreeCAD's app data.
+# The interpreter path has no built-in default (it is machine-specific): point
+# the workbench at it via Wavesim -> Settings, or the WAVESIM_SOLVER_PYTHON
+# environment variable, which overrides an empty value. The results folder defaults to a subdirectory of FreeCAD's app data.
 DEFAULTS = {
     "solver_python": "",
-    "solver_path": "",
     # Where run output (job working dirs with results.npz/summary.json) lands.
     "wavesim_results": os.path.join(
         FreeCAD.getUserAppDataDir(), "wavesim_results"
@@ -86,7 +84,6 @@ DEFAULTS = {
 # Environment variable that overrides each key when the stored value is absent.
 _ENV_OVERRIDES = {
     "solver_python": "WAVESIM_SOLVER_PYTHON",
-    "solver_path": "WAVESIM_SOLVER_PATH",
     "wavesim_results": "WAVESIM_RESULTS",
     "ngspice_dll": "WAVESIM_NGSPICE_DLL",
     "backend": "WAVESIM_BACKEND",
@@ -163,20 +160,6 @@ def get(key):
 def get_solver_python():
     """Path to the external Python interpreter that runs the solver."""
     return get("solver_python")
-
-
-def get_solver_path():
-    """Path to the folder that contains the ``wavesim_solver`` package.
-
-    A saved value or ``WAVESIM_SOLVER_PATH`` wins; otherwise the bundled ``solver/``.
-    The fallback is not written back, so the settings dialog still shows the
-    stored value.
-    """
-    path = get("solver_path")
-    if path:
-        return path
-    from wavesim_workbench.paths import bundled_solver_dir
-    return bundled_solver_dir()
 
 
 def get_results_path():
@@ -380,7 +363,7 @@ if _GUI_AVAILABLE:
     ]
 
     class SettingsDialog(QtWidgets.QDialog):
-        """Modal dialog to view and edit the workbench solver paths."""
+        """Modal dialog to view and edit the workbench settings."""
 
         def __init__(self, parent=None):
             super(SettingsDialog, self).__init__(parent)
@@ -393,8 +376,6 @@ if _GUI_AVAILABLE:
 
             form = QtWidgets.QFormLayout()
             self._python_edit = QtWidgets.QLineEdit(current["solver_python"])
-            self._path_edit = QtWidgets.QLineEdit(current["solver_path"])
-            self._path_edit.setPlaceholderText("Empty: use the bundled solver")
             self._results_edit = QtWidgets.QLineEdit(current["wavesim_results"])
             self._ngspice_edit = QtWidgets.QLineEdit(current["ngspice_dll"])
 
@@ -438,13 +419,6 @@ if _GUI_AVAILABLE:
                 self._row(
                     self._python_edit,
                     self._browse_python,
-                ),
-            )
-            form.addRow(
-                "Wavesim repository:",
-                self._row(
-                    self._path_edit,
-                    self._browse_path,
                 ),
             )
             form.addRow(
@@ -510,8 +484,8 @@ if _GUI_AVAILABLE:
             layout.addWidget(bridge_box)
 
             hint = QtWidgets.QLabel(
-                "These point the workbench at the solver's Python environment "
-                "and the Wavesim solver source (empty = bundled solver). "
+                "The solver itself is bundled with the workbench (solver/); "
+                "it runs in the Python environment chosen above. "
                 "Stored at:\n{}".format(
                     CONFIG_PATH
                 )
@@ -549,16 +523,6 @@ if _GUI_AVAILABLE:
             )
             if chosen:
                 self._python_edit.setText(chosen)
-
-        def _browse_path(self):
-            start = self._path_edit.text() or os.path.expanduser("~")
-            chosen = QtWidgets.QFileDialog.getExistingDirectory(
-                self,
-                "Select the Wavesim repository",
-                start,
-            )
-            if chosen:
-                self._path_edit.setText(chosen)
 
         def _browse_results(self):
             start = self._results_edit.text() or os.path.expanduser("~")
@@ -598,7 +562,6 @@ if _GUI_AVAILABLE:
         def accept(self):
             """Validate and persist before closing."""
             python_path = self._python_edit.text().strip()
-            repo_path = self._path_edit.text().strip()
             results_path = self._results_edit.text().strip()
             ngspice_dll = self._ngspice_edit.text().strip()
             backend = self._backend_combo.currentData() or "auto"
@@ -613,17 +576,6 @@ if _GUI_AVAILABLE:
                     "The Python interpreter path does not exist:\n{}".format(
                         python_path
                     )
-                )
-            # An empty repository path means the bundled solver/.
-            if repo_path and not os.path.isdir(repo_path):
-                warnings.append(
-                    "The Wavesim repository path does not exist:\n{}".format(
-                        repo_path
-                    )
-                )
-            elif repo_path and not os.path.isdir(os.path.join(repo_path, "wavesim_solver")):
-                warnings.append(
-                    "No 'wavesim_solver' package found under:\n{}".format(repo_path)
                 )
             if not results_path:
                 warnings.append("The results output folder is empty.")
@@ -652,7 +604,6 @@ if _GUI_AVAILABLE:
             if save(
                 {
                     "solver_python": python_path,
-                    "solver_path": repo_path,
                     "wavesim_results": results_path,
                     "ngspice_dll": ngspice_dll,
                     "backend": backend,

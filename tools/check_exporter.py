@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """Gate: ``exporter.py`` turns real runner output into the documented files.
 
-Run under the **Wavesim Python** (numpy + matplotlib + pillow; the ``wavesim_solver``
-repo is found via ``WAVESIM_SOLVER_PATH`` or the workbench settings file, exactly like
-``tools/check_lumped_port.py``)::
+Run under the **Wavesim Python** (numpy + matplotlib + pillow; the bundled
+``solver/wavesim_solver`` is used)::
 
     "C:\\Program Files\\Python314\\python.exe" tools\\check_exporter.py [--keep]
 
@@ -62,31 +61,6 @@ def check(name, ok, detail=""):
     return ok
 
 
-def _wavesim_repo():
-    """The solver folder: saved path, else the bundled ``solver/``."""
-    return _saved_solver_path() or runner._bundled_solver_dir() or None
-
-
-def _saved_solver_path():
-    """``WAVESIM_SOLVER_PATH`` first, else the workbench's settings file."""
-    repo = os.environ.get("WAVESIM_SOLVER_PATH")
-    if repo and os.path.isdir(repo):
-        return repo
-    appdata = os.environ.get("APPDATA")
-    if not appdata:
-        return None
-    pattern = os.path.join(appdata, "FreeCAD", "**", "wavesim_settings.json")
-    for path in glob.glob(pattern, recursive=True):
-        try:
-            with open(path, "r", encoding="utf-8") as fh:
-                repo = json.load(fh).get("solver_path")
-        except Exception:
-            continue
-        if repo and os.path.isdir(repo):
-            return repo
-    return None
-
-
 # --------------------------------------------------------------------------- #
 # Job builders
 # --------------------------------------------------------------------------- #
@@ -104,13 +78,13 @@ def _write(workdir, job, arrays):
     np.savez(os.path.join(workdir, "materials.npz"), **arrays)
 
 
-def job_fdtd(repo):
+def job_fdtd():
     n, dx = 30, 1.0e-3
     c = 15 * dx
     arrays = _vacuum((n, n, n))
     arrays["pec_mask"] = np.zeros((n, n, n), dtype=bool)
     job = {
-        "solver_path": repo, "backend": "numba", "steps": 300,
+        "backend": "numba", "steps": 300,
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "boundary": {"d_pml": 6, "faces": ["x0", "x1", "y0", "y1", "z0", "z1"],
                      "pec_faces": []},
@@ -142,7 +116,7 @@ def job_fdtd(repo):
     return job, arrays
 
 
-def job_coax(repo):
+def job_coax():
     nx, nz, dx = 20, 30, 1.0e-3
     arrays = _vacuum((nx, nx, nz))
     pec = np.zeros((nx, nx, nz), dtype=bool)
@@ -151,7 +125,7 @@ def job_coax(repo):
     pec[8:12, 8:12, :] = True
     arrays["pec_mask"] = pec
     job = {
-        "solver_path": repo, "backend": "numba", "steps": 500,
+        "backend": "numba", "steps": 500,
         "grid": {"Nx": nx, "Ny": nx, "Nz": nz, "dx": dx, "dy": dx, "dz": dx},
         "boundary": {"d_pml": 8, "faces": ["z1"],
                      "pec_faces": ["x0", "x1", "y0", "y1"]},
@@ -167,7 +141,7 @@ def job_coax(repo):
     return job, arrays
 
 
-def job_electrostatic(repo):
+def job_electrostatic():
     n, dx = 30, 1.0e-3
     arrays = _vacuum((n, n, n))
     pec = np.zeros((n, n, n), dtype=bool)
@@ -181,7 +155,7 @@ def job_electrostatic(repo):
     xs = np.linspace(13.0 * dx, 17.0 * dx, 21)
     pts = [[float(x), 15.0 * dx, 15.0 * dx] for x in xs]
     job = {
-        "solver_path": repo, "mode": "electrostatic", "steps": 0,
+        "mode": "electrostatic", "steps": 0,
         "pec_names": {"left": 1, "right": 2},
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "electrostatic": {
@@ -204,7 +178,7 @@ def job_electrostatic(repo):
     return job, arrays
 
 
-def job_magnetostatic(repo):
+def job_magnetostatic():
     n, dx = 24, 1.0e-3
     arrays = _vacuum((n, n, n))
 
@@ -215,7 +189,7 @@ def job_magnetostatic(repo):
     # A probe on the dual grid (cell centres) around loop A's x = 16 side.
     y, x0, x1, z0, z1 = 12.5 * dx, 14.5 * dx, 17.5 * dx, 8.5 * dx, 11.5 * dx
     job = {
-        "solver_path": repo, "mode": "magnetostatic", "steps": 0,
+        "mode": "magnetostatic", "steps": 0,
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "magnetostatic": {
             "boundary": "flux_wall", "inductance": True, "method": "auto",
@@ -231,12 +205,12 @@ def job_magnetostatic(repo):
     return job, arrays
 
 
-def job_matrix(repo):
+def job_matrix():
     n, dx = 24, 0.5e-3
     arrays = _vacuum((n, n, n))
     exc = {"type": "gaussian", "fmax": 40.0e9, "amplitude": 1.0}
     job = {
-        "solver_path": repo, "backend": "numba", "steps": 500,
+        "backend": "numba", "steps": 500,
         "grid": {"Nx": n, "Ny": n, "Nz": n, "dx": dx, "dy": dx, "dz": dx},
         "boundary": {"d_pml": 6, "faces": ["x0", "x1", "y0", "y1", "z0", "z1"],
                      "pec_faces": []},
@@ -327,10 +301,10 @@ def ascending(values):
 # Cases
 # --------------------------------------------------------------------------- #
 
-def case_fdtd(root, repo):
+def case_fdtd(root):
     print("1. FDTD: probes, snapshot, energy, V/I monitors")
     rd = os.path.join(root, "fdtdproj", "runs", "20261102-1040_basic")
-    _write(rd, *job_fdtd(repo))
+    _write(rd, *job_fdtd())
     runner.run_job(rd)
     with open(os.path.join(rd, "PARAMS.snapshot.md"), "w",
               encoding="utf-8") as fh:
@@ -394,10 +368,10 @@ def case_fdtd(root, repo):
               any("ffmpeg" in n for n in m2.get("notes", [])))
 
 
-def case_coax(root, repo):
+def case_coax(root):
     print("2. modal port (coax): Z(f), S11 Touchstone")
     rd = os.path.join(root, "coax", "runs", "20261102-1041_coax")
-    _write(rd, *job_coax(repo))
+    _write(rd, *job_coax())
     summary = runner.run_job(rd)
     z_ref = (summary.get("ports") or [{}])[0].get("reference_impedance")
     out = os.path.join(root, "out_coax")
@@ -436,10 +410,10 @@ def case_coax(root, repo):
           header(os.path.join(out, "csv", "modal_p1.csv")) == "t_s,V_V,I_A")
 
 
-def case_electrostatic(root, repo):
+def case_electrostatic(root):
     print("3. electrostatic: capacitance, slices, field line")
     rd = os.path.join(root, "caps", "runs", "20261102-1042_es")
-    _write(rd, *job_electrostatic(repo))
+    _write(rd, *job_electrostatic())
     runner.run_job(rd)
     out = os.path.join(root, "out_es")
     code, last, _ = run_exporter(rd, out)
@@ -476,10 +450,10 @@ def case_electrostatic(root, repo):
           not glob.glob(os.path.join(out, "animations", "*.gif")))
 
 
-def case_magnetostatic(root, repo):
+def case_magnetostatic(root):
     print("5. magnetostatic: loops, inductance matrix, B slice, probe")
     rd = os.path.join(root, "coils", "runs", "20261127-1700_ms")
-    _write(rd, *job_magnetostatic(repo))
+    _write(rd, *job_magnetostatic())
     runner.run_job(rd)
     out = os.path.join(root, "out_ms")
     code, last, _ = run_exporter(rd, out)
@@ -523,9 +497,9 @@ def case_magnetostatic(root, repo):
           not glob.glob(os.path.join(out, "animations", "*.gif")))
 
 
-def case_matrix(root, repo):
+def case_matrix(root):
     print("4. port matrix: two lumped ports, two drives")
-    base, arrays = job_matrix(repo)
+    base, arrays = job_matrix()
     md = os.path.join(root, "twoport", "runs", "20261102-1043_matrix")
     os.makedirs(md, exist_ok=True)
     np.savez(os.path.join(md, "materials.npz"), **arrays)
@@ -604,12 +578,6 @@ def case_bad_input(root):
 
 def main(argv):
     keep = "--keep" in argv
-    repo = _wavesim_repo()
-    if not repo:
-        print("cannot locate the wavesim repo (set WAVESIM_SOLVER_PATH)")
-        print("CHECK EXPORTER: FAIL")
-        return 1
-    os.environ["WAVESIM_SOLVER_PATH"] = repo
     root = os.path.join(os.getcwd(), "_check_exporter_work")
     shutil.rmtree(root, ignore_errors=True)
     os.makedirs(root)
@@ -618,7 +586,7 @@ def main(argv):
         for case in (case_fdtd, case_coax, case_electrostatic, case_matrix,
                      case_magnetostatic):
             try:
-                case(root, repo)
+                case(root)
             except Exception as exc:
                 import traceback
 

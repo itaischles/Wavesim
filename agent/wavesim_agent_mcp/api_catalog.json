@@ -1,5 +1,5 @@
 {
- "api_version": 1,
+ "api_version": 2,
  "workbench_version": "0.2.0.dev0",
  "functions": [
   {
@@ -1002,15 +1002,11 @@
      "default": null
     },
     {
-     "name": "solver_path",
-     "default": null
-    },
-    {
      "name": "progress",
      "default": null
     }
    ],
-   "doc": "Voxelize the document and write ``job.json`` + ``materials.npz``.\n\nNon-modal: no dialog, progress goes to *progress(done, total)* (the Agent\nbridge reports it). Previous job artefacts in *workdir* are removed first;\nother files are left alone. The GUI's own results folder is not touched.\n\n:param workdir: explicit output folder (created if needed). Required.\n:param steps: FDTD time steps; default derives them from the\n    Simulation's max time and the CFL step (like the GUI Run).\n:param backend: ``'auto'|'numba'|'numpy'`` to stamp into the job\n    (default: the workbench setting).\n:param solver_path: Wavesim repo path to stamp (default: setting).\n:returns: ``{\"workdir\", \"job\", \"materials\", \"mode\", \"steps\", \"grid\":\n    {\"Nx\",\"Ny\",\"Nz\"}, \"backend\"}``."
+   "doc": "Voxelize the document and write ``job.json`` + ``materials.npz``.\n\nNon-modal: no dialog, progress goes to *progress(done, total)* (the Agent\nbridge reports it). Previous job artefacts in *workdir* are removed first;\nother files are left alone. The GUI's own results folder is not touched.\n\n:param workdir: explicit output folder (created if needed). Required.\n:param steps: FDTD time steps; default derives them from the\n    Simulation's max time and the CFL step (like the GUI Run).\n:param backend: ``'auto'|'numba'|'numpy'`` to stamp into the job\n    (default: the workbench setting).\n:returns: ``{\"workdir\", \"job\", \"materials\", \"mode\", \"steps\", \"grid\":\n    {\"Nx\",\"Ny\",\"Nz\"}, \"backend\"}``."
   },
   {
    "name": "export_port_matrix_jobs",

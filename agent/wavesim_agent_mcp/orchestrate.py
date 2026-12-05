@@ -42,17 +42,16 @@ def _read_json(path: Path) -> dict:
 
 def _env(ctx: AgentContext) -> dict:
     cfg = ctx.config()
-    env = {"WAVESIM_SOLVER_PATH": cfg.get("solver_path") or ""}
+    env = {}
     if cfg.get("ngspice_dll"):
         env["NGSPICE_LIBRARY_PATH"] = cfg["ngspice_dll"]
-    return {k: v for k, v in env.items() if v}
+    return env
 
 
 def _export(ctx: AgentContext, run_dir: Path, steps: int | None) -> dict:
     cfg = ctx.config()
     return ctx.call("export_job", _timeout=EXPORT_TIMEOUT_S, workdir=str(run_dir),
-                    steps=steps, backend=cfg.get("backend") or None,
-                    solver_path=cfg.get("solver_path") or None)
+                    steps=steps, backend=cfg.get("backend") or None)
 
 
 def _launch(ctx: AgentContext, run_dir: Path, title: str) -> int:
@@ -248,7 +247,7 @@ def run_port_matrix(ctx: AgentContext, run_name: str, ports: list | None,
                 drive_dirs = sorted((p for p in root.iterdir()
                                      if p.is_dir() and p.name.startswith("drive_")),
                                     key=lambda p: int(p.name.split("_")[1]))
-                if cfg.get("backend") or cfg.get("solver_path"):
+                if cfg.get("backend"):
                     for d in drive_dirs:
                         _stamp_job(d / "job.json", cfg)
                 runs.update_state(root, state="running", export=info,
@@ -300,8 +299,6 @@ def _stamp_job(job_path: Path, cfg: dict):
         return
     if cfg.get("backend"):
         data["backend"] = cfg["backend"]
-    if cfg.get("solver_path"):
-        data["solver_path"] = cfg["solver_path"]
     _write_json(job_path, data)
 
 

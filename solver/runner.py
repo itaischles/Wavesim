@@ -23,7 +23,6 @@ interpreter (and re-paying the numba JIT warmup) on every run.
 job.json schema
 ---------------
     {
-      "solver_path": "<repo dir>",          # optional; else WAVESIM_SOLVER_PATH env
       "backend": "auto",                      # 'auto'|'cuda'|'numba'|'numpy'
                                               # 'auto' -> 'cuda' when a CUDA GPU
                                               # is present, else 'numba' (see
@@ -498,25 +497,18 @@ def _load_job(workdir):
         return json.load(handle)
 
 
-def _bundled_solver_dir():
-    """This script's folder (``solver/``) if it holds the ``wavesim_solver`` package."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    if os.path.isfile(os.path.join(here, "wavesim_solver", "__init__.py")):
-        return here
-    return ""
+#: This script's folder, ``solver/``, which holds the ``wavesim_solver`` package.
+SOLVER_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
-def _ensure_solver_importable(job):
-    """Put the Wavesim repo on ``sys.path`` so ``import wavesim_solver`` resolves.
+def _ensure_solver_importable():
+    """Put ``solver/`` on ``sys.path`` so ``import wavesim_solver`` resolves.
 
-    Precedence: an explicit ``solver_path`` in the job, else the ``WAVESIM_SOLVER_PATH``
-    environment variable, else the bundled ``solver/`` beside this file. Each
-    must point at the folder *containing* the ``wavesim_solver`` package.
+    Running this file as a script does that already; this covers importing it
+    as a module (the checks and tests do).
     """
-    repo = (job.get("solver_path") or os.environ.get("WAVESIM_SOLVER_PATH")
-            or _bundled_solver_dir())
-    if repo and os.path.isdir(repo) and repo not in sys.path:
-        sys.path.insert(0, repo)
+    if SOLVER_DIR not in sys.path:
+        sys.path.insert(0, SOLVER_DIR)
 
 
 def _emit_progress(done, total):
@@ -2329,7 +2321,7 @@ def run_job(workdir):
     import numpy as np
 
     job = _load_job(workdir)
-    _ensure_solver_importable(job)
+    _ensure_solver_importable()
 
     # Resolve the update-kernel backend before allocating the grid: the CUDA GPU
     # path wants float32 field/material arrays for good throughput on consumer

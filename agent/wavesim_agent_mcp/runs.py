@@ -339,7 +339,7 @@ def launch(run_dir: str | os.PathLike, solver_python: str | os.PathLike,
     *run_dir* must already hold ``job.json`` (and ``materials.npz`` if any). Files
     of a previous attempt in the same folder (``exit.json``, ``run.log``,
     ``summary.json``) are removed so they cannot be mistaken for this run's.
-    *env* adds environment variables for the runner (e.g. ``WAVESIM_SOLVER_PATH``).
+    *env* adds environment variables for the runner (e.g. ``NGSPICE_LIBRARY_PATH``).
     Updates ``run_state.json`` to state ``starting`` with pid, its creation time
     and ``started_at``. Raises ``RuntimeError`` if a run is already active there.
     """

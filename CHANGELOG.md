@@ -18,9 +18,8 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 ### Changed
 
 - The solver (`solver/`) and the AI agent (`agent/`) are now part of this
-  repository, with their histories preserved. When no solver path is set in
-  Settings or `WAVESIM_SOLVER_PATH`, the bundled `solver/` is used, and Settings
-  accepts an empty *Wavesim repository*.
+  repository, with their histories preserved. Wavesim always runs the bundled
+  solver in `solver/`.
 - The recommended FreeCAD `Mod` folder name is now `wavesim`.
 - Packages and folders are renamed so each component has one clear home:
   - the workbench package `wavesim_gui` is now `wavesim_workbench`, and
@@ -31,16 +30,20 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
   - all documentation, including the manual, is in `docs/`, with one folder
     per component;
   - the workbench tests are in `tests/` and the check scripts in `tools/`.
-- The solver-folder setting is now `solver_path` (environment variable
-  `WAVESIM_SOLVER_PATH`) in the workbench settings, `job.json`, the scripting
-  API's `export_job` and the agent configuration. It was `wavesim_path`
-  (`WAVESIM_PATH`; `WAVESIM_REPO` in `check_spectrum.py`).
+- The scripting API version is now 2: `export_job` no longer takes
+  `wavesim_path`. An agent from 0.3 refuses to connect.
 - The solver interpreter setting is now `solver_python` (environment variable
   `WAVESIM_SOLVER_PYTHON`) in the workbench settings and the agent
   configuration. It was `wavesim_python` (`WAVESIM_PYTHON`).
 
 ### Removed
 
+- The solver-folder setting is gone: the *Wavesim repository* field in
+  Settings, `wavesim_path` in the workbench settings, `job.json` and the agent
+  configuration, and the `WAVESIM_PATH` environment variable (`WAVESIM_REPO`
+  in `check_spectrum.py`).
+- `Init.py` no longer tries to import the solver into FreeCAD's Python; it
+  only ever did so to log the solver version.
 - The agent no longer looks for the old `Mod\wavesim-workbench` folder.
 
 ## [0.3.0]

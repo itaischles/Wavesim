@@ -15,7 +15,7 @@ Run under the **solver's** Python, the only one that can import both::
 
     <solver-python> tools\\check_spectrum.py
 
-It puts the bundled ``solver/`` on ``sys.path`` (``WAVESIM_SOLVER_PATH`` overrides it). Nothing here touches FreeCAD, so it runs with no document and
+It puts the bundled ``solver/`` on ``sys.path``. Nothing here touches FreeCAD, so it runs with no document and
 no GUI. Exit status is meaningful; read the PASS/FAIL line either way.
 
 What it covers, and why each part earns its place:
@@ -41,11 +41,10 @@ import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))
 
-# The directory *containing* the ``wavesim_solver/`` package (default: the
-# bundled solver/). The solver env has its dependencies but not the package installed,
-# so this has to go on sys.path or ``import wavesim_solver`` finds nothing.
-_REPO = os.environ.get("WAVESIM_SOLVER_PATH",
-                       os.path.join(os.path.dirname(_HERE), "solver"))
+# The bundled solver/ folder, which *contains* the ``wavesim_solver/`` package.
+# The solver env has its dependencies but not the package installed, so this
+# has to go on sys.path or ``import wavesim_solver`` finds nothing.
+_REPO = os.path.join(os.path.dirname(_HERE), "solver")
 sys.path.insert(0, _REPO)
 
 import numpy as np  # noqa: E402
@@ -57,7 +56,7 @@ try:
     ref_viz = importlib.import_module("wavesim_solver.viz")
 except ImportError as exc:  # pragma: no cover - environment problem
     print("SKIP: cannot import the solver package ({}).".format(exc))
-    print("      Run this under the solver Python, or set WAVESIM_SOLVER_PATH.")
+    print("      Run this under the solver Python.")
     raise SystemExit(2)
 
 from wavesim_workbench import spectrum as wb  # noqa: E402

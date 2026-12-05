@@ -65,5 +65,3 @@ agent does meanwhile.
 * **Bridge queue:** calls run one at a time in FreeCAD; a call waiting longer than
   the bridge timeout (900 s, e.g. behind a long voxelization) is dropped, never
   executed late, and reported as `[Timeout]`.
-* Running headless (`freecadcmd`) prints a harmless `Init.py ... WAVESIM_SOLVER_PATH is
-  not defined` warning.

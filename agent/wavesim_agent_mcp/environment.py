@@ -91,7 +91,7 @@ def check_environment() -> dict:
     if py and Path(py).is_file():
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         try:
-            proc = subprocess.run([py, "-c", _PROBE, cfg.get("solver_path") or ""],
+            proc = subprocess.run([py, "-c", _PROBE, config.solver_dir(cfg)],
                                   capture_output=True, text=True, timeout=120,
                                   creationflags=flags)
             import json
@@ -102,7 +102,7 @@ def check_environment() -> dict:
         value = probe.get(mod, "not checked (solver_python not set)" if not py else
                           probe.get("error", "?"))
         ok = bool(value) and not str(value).startswith(("MISSING", "not checked", "?"))
-        fix = ("set_config('solver_python', ...) and set_config('solver_path', ...)"
+        fix = ("set_config('workbench_path', ...) and set_config('solver_python', ...)"
                if mod == "wavesim_solver" else
                '"{}" -m pip install --user {}'.format(
                    py or "<wavesim python>", "pillow" if mod == "PIL" else mod))

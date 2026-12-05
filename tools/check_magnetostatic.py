@@ -230,7 +230,6 @@ def run_job(spec, arrays):
     job_mod.write_job(workdir, spec)
     vox_mod.write_materials(workdir, arrays)
     env = dict(os.environ)
-    env["WAVESIM_SOLVER_PATH"] = settings.get_solver_path()
     proc = subprocess.run(
         [settings.get_solver_python(), os.path.join(WB, "solver", "runner.py"),
          workdir], env=env, capture_output=True, text=True)

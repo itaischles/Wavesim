@@ -40,8 +40,7 @@ agent ──XML-RPC (127.0.0.1, token)──► workbench (FreeCAD) ──job di
 - The solver depends on nothing else here. `wavesim_solver` must not import
   FreeCAD, Qt, `wavesim_workbench` or the agent.
 - The workbench uses the solver only out of process, through `runner.py`.
-  `wavesim_workbench` never imports `wavesim_solver`; `Init.py` only tries the
-  import to log the solver version.
+  `wavesim_workbench` never imports `wavesim_solver`.
 - The agent talks to FreeCAD only through the Agent bridge, and to the solver
   only by launching `runner.py`/`exporter.py`. It never imports FreeCAD, the
   workbench or the solver.
@@ -65,10 +64,9 @@ the import rules.
   changing the scripting API, re-dump the agent's API catalog
   (`agent/scripts/dump_api_catalog.py`) and regenerate `docs/agent/TOOLS.md`
   (`agent/scripts/gen_tools_doc.py`).
-- **Solver location**: the workbench stamps `solver_path` into each job
-  (saved setting, else `WAVESIM_SOLVER_PATH`, else the bundled `solver/`);
-  `runner.py` uses the job's value, else `WAVESIM_SOLVER_PATH`, else its own
-  folder.
+- **Solver location**: always the bundled `solver/`. `runner.py` and
+  `exporter.py` import `wavesim_solver` from their own folder; there is no
+  setting, environment variable or job key that points elsewhere.
 
 ## Adding features
 

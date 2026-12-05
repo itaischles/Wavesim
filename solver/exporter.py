@@ -35,7 +35,6 @@ matrix) against a real reference ``Z0`` (``--z0``, default 50 Ω):
 
 import argparse
 import datetime
-import glob
 import json
 import math
 import os
@@ -125,33 +124,11 @@ def _stagger_of(comp):
     return STAGGER_H if str(comp).strip("|")[:1].upper() == "H" else STAGGER_E
 
 
-def _wavesim_repo_candidates(job):
-    """Where ``wavesim_solver`` may live: job, env, workbench settings, bundled solver."""
-    out = []
-    for repo in ((job or {}).get("solver_path"),
-                 os.environ.get("WAVESIM_SOLVER_PATH")):
-        if repo:
-            out.append(repo)
-    appdata = os.environ.get("APPDATA")
-    if appdata:
-        pattern = os.path.join(appdata, "FreeCAD", "**",
-                               "wavesim_settings.json")
-        for path in glob.glob(pattern, recursive=True):
-            data = _read_json(path) or {}
-            if data.get("solver_path"):
-                out.append(data["solver_path"])
+def _ensure_solver_importable():
+    """Put this script's folder (``solver/``) on ``sys.path`` for ``wavesim_solver``."""
     here = os.path.dirname(os.path.abspath(__file__))
-    if os.path.isfile(os.path.join(here, "wavesim_solver", "__init__.py")):
-        out.append(here)
-    return out
-
-
-def _ensure_solver_importable(job):
-    """Same precedence as ``runner._ensure_solver_importable`` (+ settings)."""
-    for repo in _wavesim_repo_candidates(job):
-        if os.path.isdir(repo) and repo not in sys.path:
-            sys.path.insert(0, repo)
-            break
+    if here not in sys.path:
+        sys.path.insert(0, here)
 
 
 class _Series(object):
@@ -298,7 +275,7 @@ class Exporter(object):
         return data, summary, job
 
     def import_solver(self, job):
-        _ensure_solver_importable(job)
+        _ensure_solver_importable()
         import importlib
 
         try:
@@ -308,8 +285,7 @@ class Exporter(object):
         except Exception as exc:
             self.errors.append({"item": "import wavesim_solver.spectrum",
                                 "error": "{}: {} (spectra, impedances and "
-                                         "S-parameters skipped; set "
-                                         "WAVESIM_SOLVER_PATH)".format(
+                                         "S-parameters skipped)".format(
                                              type(exc).__name__, exc)})
             return
         try:

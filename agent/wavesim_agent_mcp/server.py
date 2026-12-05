@@ -117,7 +117,7 @@ def check_environment() -> dict:
 def get_config() -> dict:
     """Show the agent configuration (%APPDATA%/wavesim-agent/config.json).
 
-    Keys: freecad_bin, workbench_path, solver_path, solver_python, projects_root,
+    Keys: freecad_bin, workbench_path, solver_python, projects_root,
     rpc_host (always 127.0.0.1), rpc_port (default 9875), rpc_token (hidden;
     empty = use the token FreeCAD stored in Wavesim -> Settings), backend
     (auto|numba|numpy), ngspice_dll (optional)."""
@@ -136,7 +136,8 @@ def set_config(key: Annotated[str, Field(description="Config key, see get_config
     """Set one configuration value, validated before it is saved.
 
     Paths must exist; solver_python must import numpy and wavesim_solver (from
-    solver_path -- set that first); projects_root must be writable; rpc_host must
+    workbench_path's solver folder -- set that first); projects_root must be
+    writable; rpc_host must
     be 127.0.0.1; rpc_port 1024..65535; backend auto|numba|numpy. Returns
     {ok, key, value, message}; nothing is saved when ok is false."""
     res = config.set_config(key, value)
