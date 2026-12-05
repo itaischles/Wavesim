@@ -1,6 +1,6 @@
 """Case-sensitive unit whitelist and dimension algebra.
 
-The table mirrors ``wavesim_gui/api_common.py`` (``UNITS`` / ``STORAGE_UNIT``)
+The table mirrors ``wavesim_workbench/api_common.py`` (``UNITS`` / ``STORAGE_UNIT``)
 in the workbench exactly, so a value the harness writes is read back the same
 way by FreeCAD. Units are case-sensitive on purpose: ``MHz`` is megahertz and
 ``mHz`` millihertz.

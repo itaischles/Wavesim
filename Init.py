@@ -17,12 +17,12 @@ import FreeCAD
 
 
 # Folder containing the ``wavesim_solver`` package: saved setting > WAVESIM_SOLVER_PATH >
-# bundled solver/ (see wavesim_settings.get_solver_path). The settings module
+# bundled solver/ (see wavesim_workbench.settings.get_solver_path). The settings module
 # is Qt-free and console-safe, so importing it before InitGui is fine.
 _DEFAULT_WAVESIM_SOLVER_PATH = ""
 try:
-    import wavesim_settings
-    WAVESIM_SOLVER_PATH = wavesim_settings.get_solver_path()
+    from wavesim_workbench import settings as _wavesim_settings
+    WAVESIM_SOLVER_PATH = _wavesim_settings.get_solver_path()
 except Exception:
     WAVESIM_SOLVER_PATH = os.environ.get("WAVESIM_SOLVER_PATH", _DEFAULT_WAVESIM_SOLVER_PATH)
 

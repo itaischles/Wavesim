@@ -4,7 +4,7 @@ import ast
 import pathlib
 
 FORBIDDEN = {"FreeCAD", "FreeCADGui", "Part", "PySide", "PySide2", "PySide6",
-             "wavesim_solver", "wavesim_gui", "wavesim_settings", "runner", "exporter"}
+             "wavesim_solver", "wavesim_workbench", "runner", "exporter"}
 
 
 def test_agent_does_not_import_freecad_workbench_or_solver():

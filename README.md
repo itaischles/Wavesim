@@ -128,7 +128,7 @@ examples and tests; see the [kernel README](solver/README.md) and its
 
 | Path | Contents |
 |---|---|
-| `Init.py`, `InitGui.py`, `wavesim_gui/`, `wavesim_settings.py`, `Resources/` | the FreeCAD workbench |
+| `Init.py`, `InitGui.py`, `wavesim_workbench/`, `wavesim_workbench/settings.py`, `Resources/` | the FreeCAD workbench |
 | `runner.py`, `console_runner.py`, `exporter.py` | solver-side scripts the workbench and agent launch |
 | `workbench/` | workbench documentation, manual, tests and check scripts |
 | `solver/` | the solver (`wavesim` package), its tests and documentation |

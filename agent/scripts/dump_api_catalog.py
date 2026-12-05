@@ -24,9 +24,9 @@ try:
 except ImportError:
     pass
 
-import wavesim_gui
-from wavesim_gui import api  # noqa: F401  (registers every api_* module)
-from wavesim_gui.api_common import API_VERSION, registered_functions
+import wavesim_workbench
+from wavesim_workbench import api  # noqa: F401  (registers every api_* module)
+from wavesim_workbench.api_common import API_VERSION, registered_functions
 
 _MISSING = "__required__"
 
@@ -63,7 +63,7 @@ def main():
         funcs.append({"name": name, "category": category, "params": params,
                       "doc": inspect.getdoc(func) or ""})
     catalog = {"api_version": API_VERSION,
-               "workbench_version": getattr(wavesim_gui, "__version__", "?"),
+               "workbench_version": getattr(wavesim_workbench, "__version__", "?"),
                "functions": funcs}
     with open(target, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(catalog, handle, indent=1, ensure_ascii=False)

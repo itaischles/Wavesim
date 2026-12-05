@@ -640,7 +640,7 @@ Example: ``polar_array(label="Spokes", obj="Spoke", count=6)``
 Round edges of a solid with a ``Part::Fillet`` feature.
 
 Use to model rounded corners. Edges are chosen ONLY with a selector
-(see :func:`wavesim_gui.api_common.select_subshapes`), never raw indices:
+(see :func:`wavesim_workbench.api_common.select_subshapes`), never raw indices:
 ``{"type": "all"}``, ``{"parallel_to": "z"}``, ``{"at_z": 1.6}``,
 ``{"near_point": [x, y, z]}``, combined keys = AND. The base is hidden.
 

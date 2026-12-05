@@ -35,7 +35,7 @@ def _item(name, ok, detail, fix="", optional=False):
 
 def _workbench_version(path: Path) -> str | None:
     try:
-        text = (path / "wavesim_gui" / "__init__.py").read_text(encoding="utf-8")
+        text = (path / "wavesim_workbench" / "__init__.py").read_text(encoding="utf-8")
     except OSError:
         return None
     m = re.search(r"__version__\s*=\s*['\"]([^'\"]+)", text)
@@ -54,13 +54,13 @@ def check_environment() -> dict:
     wb = Path(cfg.get("workbench_path") or "")
     wb_ok = bool(cfg.get("workbench_path")) and (wb / "solver" / "runner.py").is_file()
     version = _workbench_version(wb) if wb_ok else None
-    has_bridge = wb_ok and (wb / "wavesim_gui" / "bridge.py").is_file() and \
+    has_bridge = wb_ok and (wb / "wavesim_workbench" / "bridge.py").is_file() and \
         (wb / "solver" / "exporter.py").is_file()
     items.append(_item(
         "Workbench found (with Agent bridge)", wb_ok and has_bridge,
         "{} (version {})".format(wb, version) if wb_ok else "not set or no solver/runner.py",
         "set_config('workbench_path', '%APPDATA%\\FreeCAD\\v1-1\\Mod\\wavesim') "
-        "(legacy Mod\\wavesim-workbench remains supported; needs bridge.py and exporter.py)"))
+        "(needs wavesim_workbench/bridge.py and solver/exporter.py)"))
 
     token = config.effective_token(cfg)
     port = config.effective_port(cfg)

@@ -9,7 +9,7 @@ repo on ``sys.path``), never in FreeCAD::
 
 *run_dir* is either an ordinary run folder (``results.npz`` + ``summary.json`` +
 ``job.json``, as written by ``runner.py``) or a **port-matrix** folder holding
-one ``drive_<k>`` subfolder per driven port (``wavesim_gui/portmatrix.py``).
+one ``drive_<k>`` subfolder per driven port (``wavesim_workbench/portmatrix.py``).
 Everything lands in *out_dir* under fixed sub-folders (``csv/``, ``plots/``,
 ``animations/``, ``sparams/``) plus ``summary.md`` and ``manifest.json``; the
 formats are documented for agents in ``agent/docs/OUTPUT_FORMATS.md``.
@@ -17,7 +17,7 @@ formats are documented for agents in ``agent/docs/OUTPUT_FORMATS.md``.
 Why this lives beside ``runner.py`` rather than in the FreeCAD GUI: an export is
 a pure function of the files a run left behind, so it must not need the document
 (or Qt) that produced them -- the agent harness calls it on run folders long
-after FreeCAD has moved on. ``wavesim_gui/results.py`` is the reference for
+after FreeCAD has moved on. ``wavesim_workbench/results.py`` is the reference for
 *what* is worth showing and how it is labelled; the maths is the solver's own
 (:mod:`wavesim_solver.spectrum`), reused rather than re-derived so an exported Z(f)
 cannot disagree with the one the GUI draws.
@@ -62,7 +62,7 @@ BAND_FLOOR = 1.0e-3
 #: Nyquist, whichever is lower): an rfft axis to Nyquist is mostly round-off.
 SPECTRUM_SPAN = 1.5
 #: Matrix bins whose excitation conditioning exceeds this are not reported
-#: (``wavesim_gui.portmatrix.COND_LIMIT``).
+#: (``wavesim_workbench.portmatrix.COND_LIMIT``).
 COND_LIMIT = 1.0e10
 MAX_GIF_FRAMES = 120
 GIF_FPS = 12
@@ -1250,7 +1250,7 @@ class Exporter(object):
         return ports
 
     def _assemble(self, runs, ports):
-        """``wavesim_gui.portmatrix.assemble``'s maths, on wavesim_solver.spectrum."""
+        """``wavesim_workbench.portmatrix.assemble``'s maths, on wavesim_solver.spectrum."""
         n = len(ports)
         if n < 2:
             raise InputError("a port matrix needs at least two drives")

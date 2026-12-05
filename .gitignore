@@ -18,10 +18,10 @@ wavesim_results/
 Resources/Gemini_Generated_Image_.png
 Resources/excitation.png
 
-# Reports written by workbench/tools/check_*.py, and the machine-local
+# Reports written by tools/check_*.py, and the machine-local
 # byte-identity baseline check_static_modes.py records
-workbench/tools/*.txt
-workbench/tools/static_modes_baseline.json
+tools/*.txt
+tools/static_modes_baseline.json
 
 # User manual: sources, figures and notes stay local. Only the built PDF and the
 # example documents are tracked.

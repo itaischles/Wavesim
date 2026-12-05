@@ -9,7 +9,7 @@ the solver environment does or does not have::
                                        [--title TEXT] [--percent]
 
 The FreeCAD side starts it with ``CREATE_NEW_CONSOLE`` and returns at once, so
-FreeCAD stays usable while the solver runs (``wavesim_gui.run.start_console_run``).
+FreeCAD stays usable while the solver runs (``wavesim_workbench.run.start_console_run``).
 This script is what the user watches:
 
 * The runner's ``STATUS`` lines are printed as time-stamped lines, and its

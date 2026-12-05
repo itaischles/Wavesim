@@ -11,7 +11,7 @@ FreeCAD calls the first time the user activates the workbench.
 import FreeCAD
 import FreeCADGui as Gui
 
-from wavesim_gui.paths import WORKBENCH_ICON
+from wavesim_workbench.paths import WORKBENCH_ICON
 
 # Workbench icon, from the 24x24 SVG set in Resources/icons.
 WB_ICON = WORKBENCH_ICON
@@ -61,7 +61,7 @@ class WavesimWorkbench(Gui.Workbench):
         # is reported rather than aborting Initialize and leaving the workbench
         # commandless.
         try:
-            from wavesim_gui import commands  # noqa: F401  (registers commands)
+            from wavesim_workbench import commands  # noqa: F401  (registers commands)
 
             # Model setup: the container, what the geometry is made of, and
             # where the mesh needs to be finer than the automatic sizing.
@@ -109,7 +109,7 @@ class WavesimWorkbench(Gui.Workbench):
             # matrix is the same run repeated once per port with the drive
             # moved, so it belongs beside Run rather than among the monitors --
             # and importing the module is what registers it.
-            from wavesim_gui import portmatrix  # noqa: F401
+            from wavesim_workbench import portmatrix  # noqa: F401
 
             # Refresh Results sits with them: it is live only while a Run
             # goes, and shows that run's results so far.
@@ -136,12 +136,12 @@ class WavesimWorkbench(Gui.Workbench):
         # lives in its own menu entry rather than FreeCAD's global preferences.
         # Import failures are reported rather than silently aborting Initialize.
         try:
-            import wavesim_settings  # noqa: F401  (registers Gui.addCommand)
+            from wavesim_workbench import settings  # noqa: F401  (registers Gui.addCommand)
             settings_ids = ["Wavesim_Settings"]
             # The Agent bridge toggle (opt-in AI agent access) sits beside
             # Settings, where its port and token are configured.
             try:
-                from wavesim_gui import bridge  # noqa: F401  (registers it)
+                from wavesim_workbench import bridge  # noqa: F401  (registers it)
                 settings_ids.insert(0, "Wavesim_AgentBridge")
             except Exception as exc:
                 FreeCAD.Console.PrintError(
@@ -179,7 +179,7 @@ class WavesimWorkbench(Gui.Workbench):
         installed once at startup.
         """
         try:
-            from wavesim_gui import crosssection
+            from wavesim_workbench import crosssection
 
             crosssection.install_toolbar_controls()
         except Exception as exc:
@@ -208,7 +208,7 @@ try:
 
     _QtCore.QTimer.singleShot(
         2500,
-        lambda: __import__("wavesim_gui.bridge",
+        lambda: __import__("wavesim_workbench.bridge",
                            fromlist=["autostart"]).autostart())
 except Exception as _exc:
     FreeCAD.Console.PrintError(

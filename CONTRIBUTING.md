@@ -9,12 +9,12 @@ they meet only through the documented interfaces below.
 | Component | Location | Runs in | Owns |
 |---|---|---|---|
 | **Kernel** | `solver/` (package `wavesim`) | solver Python (numpy, scipy, numba) | numerical algorithms, standalone simulation API, solver tests |
-| **Workbench** | repository root: `Init.py`, `InitGui.py`, `wavesim_gui/`, `wavesim_settings.py`, `runner.py`, `console_runner.py`, `exporter.py`, `Resources/`; plus `workbench/` (docs, manual, tests, check scripts) | FreeCAD's Python; `runner.py`/`exporter.py`/`console_runner.py` run in the solver Python | FreeCAD UI, geometry translation and voxelisation, job orchestration, results import/export, the Agent bridge |
+| **Workbench** | repository root: `Init.py`, `InitGui.py`, `wavesim_workbench/`, `wavesim_workbench/settings.py`, `runner.py`, `console_runner.py`, `exporter.py`, `Resources/`; plus `workbench/` (docs, manual, tests, check scripts) | FreeCAD's Python; `runner.py`/`exporter.py`/`console_runner.py` run in the solver Python | FreeCAD UI, geometry translation and voxelisation, job orchestration, results import/export, the Agent bridge |
 | **Agent** | `agent/` (package `wavesim_agent_mcp`) | its own venv | MCP tools, agent workflows and skills, client-side orchestration |
 
-The FreeCAD startup files, `wavesim_gui`, `Resources/` and the three solver-side
+The FreeCAD startup files, `wavesim_workbench`, `Resources/` and the three solver-side
 scripts stay at the repository root: FreeCAD discovers the workbench there,
-saved documents reference `wavesim_gui` module names, and the agent locates
+saved documents reference `wavesim_workbench` module names, and the agent locates
 `runner.py`/`exporter.py` relative to `workbench_path`. Do not move or rename
 them without a compatibility plan.
 
@@ -26,9 +26,9 @@ agent ──XML-RPC (127.0.0.1, token)──► workbench (FreeCAD) ──job di
 ```
 
 - The kernel depends on nothing else here. It must not import FreeCAD, Qt,
-  `wavesim_gui`, `wavesim_settings` or the agent.
+  `wavesim_workbench`, `wavesim_settings` or the agent.
 - The workbench uses the kernel only out of process, through `runner.py`.
-  `wavesim_gui` never imports `wavesim`; `Init.py` only tries the import to log
+  `wavesim_workbench` never imports `wavesim`; `Init.py` only tries the import to log
   the solver version.
 - The agent talks to FreeCAD only through the Agent bridge, and to the solver
   only by launching `runner.py`/`exporter.py`. It never imports FreeCAD, the
@@ -45,9 +45,9 @@ the import rules.
 - **Exporter CLI**: `<solver-python> exporter.py <run_dir> <out_dir>`; output
   formats are in `agent/docs/OUTPUT_FORMATS.md`.
 - **Agent bridge**: XML-RPC on 127.0.0.1 with a token, whitelisted
-  `wavesim_gui.api_*` functions only (`workbench/docs/AGENT_BRIDGE.md`,
+  `wavesim_workbench.api_*` functions only (`workbench/docs/AGENT_BRIDGE.md`,
   `workbench/docs/API_INVENTORY.md`). `PROTOCOL_VERSION`
-  (`wavesim_gui/bridge.py`) and `API_VERSION` (`wavesim_gui/api_common.py`)
+  (`wavesim_workbench/bridge.py`) and `API_VERSION` (`wavesim_workbench/api_common.py`)
   must match `EXPECTED_PROTOCOL` / `EXPECTED_API_VERSION` in
   `agent/wavesim_agent_mcp/rpc_client.py`. After changing the scripting API,
   re-dump the agent's API catalog (`agent/scripts/dump_api_catalog.py`) and
@@ -66,7 +66,7 @@ the import rules.
   components; keep job and result formats backward compatible, or bump the
   relevant version and handle old data.
 - Do not duplicate logic across components. Where a FreeCAD-side copy is
-  unavoidable (for example `wavesim_gui/subpixel.py`, `wavesim_gui/spectrum.py`),
+  unavoidable (for example `wavesim_workbench/subpixel.py`, `wavesim_workbench/spectrum.py`),
   keep both in step and add a check that compares them.
 
 The agent's MCP registrations, custom agent and skills live in `agent/` and

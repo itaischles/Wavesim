@@ -4,7 +4,7 @@ import ast
 import pathlib
 
 FORBIDDEN = {"FreeCAD", "FreeCADGui", "Part", "PartDesign", "Mesh", "PySide",
-             "PySide2", "PySide6", "wavesim_gui", "wavesim_settings",
+             "PySide2", "PySide6", "wavesim_workbench",
              "wavesim_agent_mcp", "runner", "exporter"}
 
 

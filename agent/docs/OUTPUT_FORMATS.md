@@ -222,7 +222,7 @@ subfolder holds `results.npz`, `summary.json` and `job.json`.
    `drive: "none"` are ignored). Zero or several live ports in a drive is an
    error.
 
-**Assembly** uses the same algorithm as `wavesim_gui/portmatrix.assemble`.
+**Assembly** uses the same algorithm as `wavesim_workbench/portmatrix.assemble`.
 Per frequency bin, `Z = V·I⁻¹`, where column k of the N×N matrices `V` and `I`
 is drive k. A bin is reported only when:
 - it is in band for every drive's driven port, and

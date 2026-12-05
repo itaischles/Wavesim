@@ -17,18 +17,12 @@ def test_config_path_env(isolated_home):
     assert C.config_path() == isolated_home / "config.json"
 
 
-def test_find_workbench_runner_prefers_combined_checkout(tmp_path):
-    mod = tmp_path / "FreeCAD" / "v1-1" / "Mod"
-    legacy = mod / "wavesim-workbench" / "solver" / "runner.py"
-    combined = mod / "wavesim" / "solver" / "runner.py"
-    legacy.parent.mkdir(parents=True)
-    combined.parent.mkdir(parents=True)
-    legacy.write_text("", encoding="utf-8")
-    combined.write_text("", encoding="utf-8")
-
-    assert C.find_workbench_runner(tmp_path) == combined
-    combined.unlink()
-    assert C.find_workbench_runner(tmp_path) == legacy
+def test_find_workbench_runner(tmp_path):
+    runner = tmp_path / "FreeCAD" / "v1-1" / "Mod" / "wavesim" / "solver" / "runner.py"
+    runner.parent.mkdir(parents=True)
+    assert C.find_workbench_runner(tmp_path) is None
+    runner.write_text("", encoding="utf-8")
+    assert C.find_workbench_runner(tmp_path) == runner
 
 
 def test_defaults_and_token(isolated_home, tmp_path, monkeypatch):
@@ -85,7 +79,7 @@ def test_path_validation(tmp_path):
     assert not C.set_config("workbench_path", str(wb))["ok"]
     (wb / "solver").mkdir()
     (wb / "solver" / "runner.py").write_text("")
-    (wb / "wavesim_gui").mkdir()
+    (wb / "wavesim_workbench").mkdir()
     assert C.set_config("workbench_path", str(wb))["ok"]
 
     ws = tmp_path / "ws"

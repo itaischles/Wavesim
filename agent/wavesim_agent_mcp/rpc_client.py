@@ -1,4 +1,4 @@
-"""XML-RPC client for the FreeCAD Agent bridge (``wavesim_gui/bridge.py``).
+"""XML-RPC client for the FreeCAD Agent bridge (``wavesim_workbench/bridge.py``).
 
 Every request carries the token; results come back as a JSON envelope
 ``{"ok": true, "result": ...}`` / ``{"ok": false, "error": ...}`` which this

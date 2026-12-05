@@ -56,16 +56,15 @@ def config_path() -> Path:
 
 
 def find_workbench_runner(appdata: Path | str | None = None) -> Path | None:
-    """Find the combined checkout, retaining the legacy folder as fallback."""
+    """Find ``Mod/wavesim/solver/runner.py`` in the newest FreeCAD user folder."""
     root = Path(appdata or os.environ.get("APPDATA", "")) / "FreeCAD"
     if not root.is_dir():
         return None
     for version in sorted(root.iterdir(), key=lambda path: path.name, reverse=True):
         mod = version / "Mod"
-        for folder in ("wavesim", "wavesim-workbench"):
-            runner = mod / folder / "solver" / "runner.py"
-            if runner.is_file():
-                return runner
+        runner = mod / "wavesim" / "solver" / "runner.py"
+        if runner.is_file():
+            return runner
     return None
 
 
@@ -211,9 +210,9 @@ def validate_value(key: str, value: Any, cfg: dict | None = None) -> dict:
     if key == "workbench_path":
         if not path.is_dir():
             return _result(False, key, v, "folder {} does not exist".format(v))
-        if not (path / "solver" / "runner.py").is_file() or not (path / "wavesim_gui").is_dir():
+        if not (path / "solver" / "runner.py").is_file() or not (path / "wavesim_workbench").is_dir():
             return _result(False, key, v, "{} is not the Wavesim repository (solver/runner.py "
-                                          "and wavesim_gui/ expected)".format(v))
+                                          "and wavesim_workbench/ expected)".format(v))
         return _result(True, key, v, "ok")
     if key == "solver_path":
         if not path.is_dir():

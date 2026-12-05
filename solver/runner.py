@@ -547,7 +547,7 @@ def _emit_status(message):
 # run folder; its content is the request's sequence number. The answer goes to
 # partial/<seq>/ -- a fresh folder per answer, because on Windows a file FreeCAD
 # still has open cannot be replaced -- with summary.json written last, as the
-# sign the folder is complete. The FreeCAD side (wavesim_gui/run.py) owns the
+# sign the folder is complete. The FreeCAD side (wavesim_workbench/run.py) owns the
 # other half of this contract.
 PARTIAL_REQUEST = "partial.request"
 PARTIAL_DIR = "partial"
@@ -697,7 +697,7 @@ def _build_waveform(ws, s):
     """Build the solver temporal waveform ``f(t)`` for a point-source spec *s*.
 
     Reads the ``excitation`` sub-dict (the job.json contract shared with the
-    workbench's :mod:`wavesim_gui.excitation`). The maths is duplicated here on
+    workbench's :mod:`wavesim_workbench.excitation`). The maths is duplicated here on
     purpose rather than importing workbench code, so the solver side stays free
     to grow its own native waveform classes. Any callable ``f(t) -> float`` is a
     valid waveform (see ``wavesim_solver.sources``). Falls back to the legacy flat
@@ -1498,7 +1498,7 @@ def _line_samples(np, grid, sol, field, points):
 
 # An electrostatic run reports progress in thousandths of the whole job: there
 # are no time steps to count, only the fraction of each solve the solver says it
-# has covered. Must match ``ES_PROGRESS_STEPS`` in ``wavesim_gui/commands.py``.
+# has covered. Must match ``ES_PROGRESS_STEPS`` in ``wavesim_workbench/commands.py``.
 ES_PROGRESS_STEPS = 1000
 
 

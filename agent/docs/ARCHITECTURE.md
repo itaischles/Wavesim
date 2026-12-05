@@ -15,8 +15,8 @@ wavesim_agent_mcp  (this repo, Python 3.12 venv)
       ▼                                  console_wrapper.py ──► runner.py <run dir>
 FreeCAD 1.1 GUI (visible to the user)    (new console window, Job Object:
   Wavesim workbench (master)              closing the window kills the solver;
-  wavesim_gui/bridge.py  Agent bridge      output teed to run.log)
-  wavesim_gui/api*.py    scripting API   exporter.py <run dir> <out dir>
+  wavesim_workbench/bridge.py  Agent bridge      output teed to run.log)
+  wavesim_workbench/api*.py    scripting API   exporter.py <run dir> <out dir>
                                          (CSV/PNG/GIF/Touchstone, summary.md)
 ```
 
@@ -24,12 +24,12 @@ FreeCAD 1.1 GUI (visible to the user)    (new console window, Job Object:
 
 **FreeCAD side (the workbench at the repository root)**
 
-* `wavesim_gui/api*.py` — the GUI-free scripting API: simulation, materials,
+* `wavesim_workbench/api*.py` — the GUI-free scripting API: simulation, materials,
   domain/mesh, geometry (Part), sources/ports, monitors, params/bindings,
   fingerprint, previews, job export, results loading, document operations. GUI
   commands call the same creation helpers ("one creation path"). Documented in
   the workbench's `workbench/docs/API_INVENTORY.md`.
-* `wavesim_gui/bridge.py` — opt-in XML-RPC listener (toolbar *Agent Bridge
+* `wavesim_workbench/bridge.py` — opt-in XML-RPC listener (toolbar *Agent Bridge
   On/Off*, auto-start setting). Binds 127.0.0.1 only, token required, dispatches
   **only** functions registered with `@api_function` (no eval/exec, no attribute
   access). Calls run one at a time on the Qt main thread via a queue + `QTimer`;
@@ -74,7 +74,7 @@ FreeCAD 1.1 GUI (visible to the user)    (new console window, Job Object:
 
 ## Versions
 
-* `bridge_info` reports the workbench version (`wavesim_gui.__version__`), the
+* `bridge_info` reports the workbench version (`wavesim_workbench.__version__`), the
   bridge protocol and the scripting `API_VERSION`; the server refuses a mismatch
   (`rpc_client.EXPECTED_API_VERSION`).
 * `api_catalog.json` records the API version it was dumped from (checked by the

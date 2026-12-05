@@ -9,7 +9,7 @@ manual covers both in Appendix C.
 Open *View → Panels → Python console* and:
 
 ```python
-from wavesim_gui import api
+from wavesim_workbench import api
 doc = App.newDocument("coax")
 sim = api.new_simulation(doc)                       # Simulation, Domain, Vacuum + PEC
 api.create_cylinder(doc, label="Inner", radius=3, height=60)
