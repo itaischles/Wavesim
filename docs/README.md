@@ -30,9 +30,7 @@ component's `README.md` stays in its own folder as its front page.
 
 ## User manual (`manual/`)
 
-- [Wavesim manual](manual/README.md): one Markdown file per chapter, covering
-  the numerical methods, worked examples and, in an appendix, the scripting
-  API, Agent bridge and exporter.
+- [Wavesim manual](manual/README.md)
 - [Example documents](manual/examples/) for the manual's worked examples
 
 ## Repository-wide

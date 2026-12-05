@@ -81,25 +81,6 @@ Models can be built interactively, through a parametric
    then **Run Simulation**. With no materials assigned, Wavesim runs a small
    demo box and reports `run complete` in the Report view.
 
-### Upgrading
-
-The solver, workbench and agent used to live in three repositories
-(`Wavesim`, `Wavesim-FreeCAD-Workbench` and `Wavesim-AI-Agent`, now archived),
-and the packages and folders have since been renamed (see the
-[changelog](CHANGELOG.md)). To upgrade:
-
-1. Replace the old workbench folder in `Mod` with a clone of this repository;
-   do not keep both.
-2. In **Settings**, set *Solver Python interpreter* again if it is empty.
-   The *Wavesim repository* setting is gone: the bundled solver is always
-   used.
-3. For the AI agent, set `workbench_path` to the new folder and
-   `solver_python` to the solver Python (see the
-   [agent README](agent/README.md)).
-
-Documents saved with Wavesim 0.3 or earlier do not open in this version: their
-Wavesim objects refer to the old `wavesim_gui` package.
-
 ## The AI agent
 
 The agent runs in VS Code (GitHub Copilot agent mode) or Claude Code and works
