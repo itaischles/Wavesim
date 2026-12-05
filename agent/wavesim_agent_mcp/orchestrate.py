@@ -572,6 +572,33 @@ def _scalars(summary: dict, prefix: str = "") -> dict:
             out[prefix + key] = value
         elif isinstance(value, dict) and len(value) < 50:
             out.update(_scalars(value, prefix + key + "."))
+            out.update(_matrix_scalars(value, prefix + key + "."))
+    return out
+
+
+def _matrix_scalars(block: dict, prefix: str) -> dict:
+    """Flatten the square matrices of a ``{"names": [...], <matrix>: [[...]]}``
+    block (capacitance, inductance) into ``<prefix><matrix>[<a>,<b>]`` columns.
+
+    A Set Current filament's own diagonal entry depends on the mesh, so the
+    names in ``filaments`` keep only their mutual entries."""
+    names = block.get("names")
+    if not isinstance(names, list) or not 0 < len(names) <= 10:
+        return {}
+    n = len(names)
+    filaments = set(block.get("filaments") or [])
+    out = {}
+    for key, rows in block.items():
+        if not (isinstance(rows, list) and len(rows) == n
+                and all(isinstance(r, list) and len(r) == n for r in rows)):
+            continue
+        for i, a in enumerate(names):
+            for j, b in enumerate(names):
+                value = rows[i][j]
+                if i == j and a in filaments:
+                    continue
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    out["{}{}[{},{}]".format(prefix, key, a, b)] = value
     return out
 
 

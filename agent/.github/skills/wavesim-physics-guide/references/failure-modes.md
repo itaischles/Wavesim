@@ -38,6 +38,13 @@ fixes to the user; do not apply silently.
 | 30 | First run pauses at "Loading solver" | Numba JIT compile, once per session | Wait | — | Manual §2.4, p. 4; §8.6, p. 38 |
 | 31 | Solver import error | Missing numpy/scipy/numba or wrong repo path | Fix environment | `check_environment`, `set_config` | Manual §2.4, p. 4; SETUP §6 |
 | 32 | Snapshot shows one colour | A few hot cells dominate the scale | Lower Clip / log scale in the viewer (GUI) | `load_results` | Manual Table 10.1, p. 49 |
+| 33 | MS run refused: Current Port has no return path | A terminal touches no conductor, the two terminals' conductors never meet, or a resistor at or below 1000 S/m is left on `auto` | Close the circuit; `carries_current="conductor"` on the resistor's material | `set_material(carries_current=)`, geometry tools | Manual v0.3 §10.4, p. 43; §10.5, p. 43 |
+| 34 | MS ring or resistor carries no current | A static field induces none: no Current Port in that loop, or the body sits beside the circuit | Cut a gap in the loop and put a Current Port across it | `add_current_port` | Manual v0.3 §10.5, p. 44 |
+| 35 | MS voltage-driven port refused | All-PEC circuit: R = 0 | Add the resistive body, or drive by current | `add_current_port(current=)` | Manual v0.3 §10.5, p. 43–44 |
+| 36 | MS self-inductance grows with mesh refinement | A Set Current filament has no thickness | Quote only its mutual inductances; use a Current Port for a real conductor | `add_current_port` | Manual v0.3 §10.1, p. 41; §10.3, p. 42 |
+| 37 | MS inductance depends strongly on the box | Flux walls lower L, symmetry walls raise it; no open boundary | Bracket with both boundaries, grow the spacing until they agree | `set_domain(ms_boundaries=, spacing=)` | Manual v0.3 §10.6, p. 44; Table 4.3, p. 16 |
+| 38 | MS Current Port warned or left out of the run | The gap holds no whole cell | Refine across the gap, or widen it | `refine_body`, `set_mesh` | Manual v0.3 §10.4, p. 43 |
+| 39 | MS current monitor a few % off the source current | Curve off the grid (e.g. a circle) | Expected; a curve through cell centres is exact | `add_current_monitor(path=)` | Manual v0.3 §10.7, p. 45 |
 
 **Not covered by the sources:** numerical instability (blow-up) diagnosis other
 than the lossy k > 1 rule; late-time PML instability; quantitative energy-decay

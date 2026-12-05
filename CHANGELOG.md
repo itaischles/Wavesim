@@ -15,6 +15,14 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ## [Unreleased]
 
+### Added
+
+- The AI agent supports magnetostatic simulations: `create_project` accepts
+  the magnetostatic mode, the agent has tools for Set Current loops, Current
+  Ports and task-panel or result-window images, and its skills cover the
+  magnetostatic setup, physics and results. Sweeps add capacitance and
+  inductance matrix entries to `results.csv`.
+
 ### Changed
 
 - The solver (`solver/`) and the AI agent (`agent/`) are now part of this

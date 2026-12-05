@@ -19,6 +19,9 @@ description: 'Start an approved Wavesim solver run (single run or N-port port ma
      new geometry: catches setup errors in seconds/minutes).
    Do **not** pass `duration` unless the user wants to change the max time
    permanently — prefer `set_param("T_MAX", ...)` so it stays in PARAMS.
+   Electrostatic and magnetostatic runs have no time axis: skip the length
+   question and pass neither `steps` nor `duration`; `percent` covers the
+   solves, and `last_status` says how many there are.
    **Approval gate:** if no "go" was given for exactly this run (same setup,
    same length), call `validate_setup` now, show errors/warnings and the cost
    for the chosen length (cells, memory, dt, steps — for a `steps` override,

@@ -1,6 +1,6 @@
 ---
 name: wavesim-physics-guide
-description: 'Physics rules of thumb for Wavesim FDTD and electrostatic simulations (FreeCAD Wavesim workbench + MCP tools), each cited to the Wavesim manual v0.1 or the Wavesim docs/source. Covers cells per wavelength, graded mesh, refine_body, CFL time step, PML depth and clearance, background spacing, PEC vs PML faces, symmetry, Gaussian / sinusoid / Gaussian+sine waveforms vs bandwidth, max_time and energy decay, conformal PEC, subpixel smoothing, lossy sigma limit, numba/numpy backend (no CUDA), modal/TEM vs lumped vs SPICE ports, port matrix Z/Y and S-parameters (Z0), probes, snapshots, energy/dissipation/voltage/current monitors, electrostatic capacitance (ground/symmetry, potentials, floating). Use when proposing or justifying mesh/cell size, PML, domain padding, boundaries, waveform, run length, ports, S-parameters, monitors, materials, electrostatic setup, or diagnosing failed/unphysical runs.'
+description: 'Physics rules of thumb for Wavesim FDTD, electrostatic and magnetostatic simulations (FreeCAD Wavesim workbench + MCP tools), each cited to the Wavesim manual (v0.1; v0.3 for magnetostatics) or the Wavesim docs/source. Covers cells per wavelength, graded mesh, refine_body, CFL time step, PML depth and clearance, background spacing, PEC vs PML faces, symmetry, Gaussian / sinusoid / Gaussian+sine waveforms vs bandwidth, max_time and energy decay, conformal PEC, subpixel smoothing, lossy sigma limit, numba/numpy backend (no CUDA), modal/TEM vs lumped vs SPICE ports, port matrix Z/Y and S-parameters (Z0), probes, snapshots, energy/dissipation/voltage/current monitors, electrostatic capacitance (ground/symmetry, potentials, floating), magnetostatic inductance and resistance (flux wall/symmetry, Set Current loops, Current Ports, carries_current). Use when proposing or justifying mesh/cell size, PML, domain padding, boundaries, waveform, run length, ports, S-parameters, monitors, materials, electrostatic or magnetostatic setup, or diagnosing failed/unphysical runs.'
 user-invocable: true
 ---
 
@@ -12,6 +12,7 @@ the `wavesim` MCP tools. Every rule is taken from one of these sources only:
 | Key | Source |
 |---|---|
 | **Manual** | [Wavesim Workbench manual v0.1](https://github.com/itaischles/Wavesim/blob/47724cdf888c86cdf781ad079980c7008a12b153/manual/wavesim-manual-v0.1.pdf). `p.` = the page number printed in the manual footer (PDF page = printed page + 3). |
+| **Manual v0.3** | `../docs/manual/wavesim-manual-v0.3.pdf`, cited for magnetostatics only. `p.` = the printed page number. |
 | **README** | `../solver/README.md` (solver README in the Wavesim repository) |
 | **SETUP** | `../docs/solver/HOW_TO_SET_UP.md` |
 | **src** | Wavesim solver source, read-only, cited by file (used only where the docs are silent) |
@@ -41,7 +42,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 |---|---|---|---|
 | Cells per wavelength (FDTD) | 20 (tool min 4) | `set_mesh(cells_per_wavelength=)` | Manual §6.4, p. 24–25; TOOLS set_mesh |
 | Cell size formula | Δ = c / (f_max · N_λ · √(ε_r μ_r)) | `set_run_settings(max_frequency=)` re-derives | Manual §6.4, p. 24 |
-| Cells per feature (electrostatic) | 10 | `set_mesh(cells_per_feature=)` | Manual §6.4, p. 25; §9.4, p. 42 |
+| Cells per feature (electrostatic, magnetostatic) | 10 | `set_mesh(cells_per_feature=)` | Manual §6.4, p. 25; §9.4, p. 42; Manual v0.3 §10.6, p. 44 |
 | Max grading ratio | 1.5 (tool 1.0–3.0) | `set_mesh(max_grading=)` | Manual §6.5 Table 6.2, p. 26 |
 | Min cell size | 0 = no limit | `set_mesh(min_cell_size=)` | Manual §6.5, p. 26 |
 | Curvature refinement | 1.0 = off | `set_mesh(curvature_refinement=)` | Manual §6.5, p. 26 |
@@ -52,6 +53,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 | Background spacing | 0 mm on every face | `set_domain(spacing=)` | Manual §6.1, p. 23 |
 | FDTD face default | PML (alt. PEC) | `set_domain(boundaries=)` | Manual Table 6.1, p. 24 |
 | ES face default | Ground (alt. Symmetry) | `set_domain(es_boundaries=)` | Manual Table 6.1, p. 24 |
+| MS face default | Flux wall (alt. Symmetry) | `set_domain(ms_boundaries=)` | Manual v0.3 Table 10.1, p. 42; §10.6, p. 44 |
 | Max simulation time | 2 ns | `set_run_settings(max_time=)` | Manual §3.1, p. 5 |
 | Max frequency (Simulation) | 1 GHz | `set_run_settings(max_frequency=)` | Manual §3.1, p. 5 |
 | Source/port waveform default | Gaussian pulse, f_max **30 GHz** (tool default) | `excitation={"type":"gaussian","fmax":...}` | TOOLS add_source |
@@ -155,6 +157,10 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   **Symmetry** (∂φ/∂n = 0; halves mirror-symmetric models, closes shielded
   structures) (Manual §9.1, p. 40; §9.4, p. 42). Tool:
   `set_domain(es_boundaries=)`.
+- Magnetostatic: **Flux wall** (a perfect conductor no flux crosses; joins
+  whatever touches it into one conductor) or **Symmetry** (a magnetic mirror;
+  halves mirror-symmetric models). No open boundary — see §13 (Manual v0.3
+  §10.6, p. 44). Tool: `set_domain(ms_boundaries=)`.
 
 ## 5. Waveform choice vs bandwidth
 
@@ -241,7 +247,8 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   src `wavesim_solver/simulation.py` `_load_backend`; Manual Table 11.2, p. 52).
   Conformal PEC or any lossy material restricts the run to CPU (Manual §7.3,
   p. 30; §7.4, p. 30; §11.3, p. 52). Electrostatic and mode solves always run on
-  CPU (Manual §11.3, p. 52). **No CUDA**: unsupported in v0.1 and removed from
+  CPU (Manual §11.3, p. 52), and so do magnetostatic runs (Manual v0.3
+  Table 10.1, p. 42). **No CUDA**: unsupported in v0.1 and removed from
   Wavesim; the agent config accepts only `auto|numba|numpy` (Manual §11.3,
   p. 52; TOOLS set_config). Tool: `set_config(key="backend", value="numba")`.
 - Numba sweet spot ~4–6 threads (memory-bound stencil) (README §Quickstart) —
@@ -304,6 +311,9 @@ More: [references/ports.md](./references/ports.md#port-matrix-z--y-and-s-paramet
   output size in mind (Manual §8.5, p. 37).
 - Electrostatic runs ignore probes; energy/voltage/current monitors record
   nothing (Manual §9.2, p. 41).
+- Magnetostatic runs ignore probes and record no energy or voltage monitor;
+  snapshots give one B, H, A or J slice, and a current monitor gives ∮H·dl,
+  the current its curve encloses (Manual v0.3 §10.2, p. 42; §10.7, p. 45).
 - Re-point a path monitor with `set_monitor_path` (TOOLS).
 
 ## 12. Electrostatic mode
@@ -331,7 +341,67 @@ More: [references/ports.md](./references/ports.md#port-matrix-z--y-and-s-paramet
 - Sanity check: W = ½ Σ Qᵢ Vᵢ (Manual §9.1, p. 40; §4.2.3, p. 16).
 - Sources, ports and probes are ignored in ES mode (Manual §9.2, p. 41).
 
-## 13. Common failure modes and fixes
+## 13. Magnetostatic mode
+
+Citations in this section are to **Manual v0.3**.
+
+- Solves ∇×(ν∇×A) = J for the DC field of the currents set up; reports each
+  source's current, flux linkage and (ports) DC resistance, the field energy
+  computed two ways (½∫B·H and ½∫A·J, which must agree), and on request the
+  inductance matrix with coupling coefficients k = M/√(LᵢLⱼ) (§10.1, p. 41;
+  §10.7, p. 44–45). Tool: `set_solver_mode(mode="magnetostatic",
+  extract_inductance=)`.
+- **Two conductors, two inductances.** PEC expels the field: its current is on
+  the surface and the inductance is the external, high-frequency one, with no
+  resistance. A conductive body carries DC through its whole section: the
+  inductance includes the internal part (round wire: μ₀/8π ≈ 50 nH/m) and the
+  body has a resistance. Not two estimates of one number — ask which the user
+  wants (§10.1, p. 41). The export labels a port `dc` or `hf`.
+- **Sources.** Set Current (`add_current_loop`) is a zero-thickness filament:
+  its self-inductance grows as the mesh is refined and is never a result; its
+  mutual inductances are. Use it for the field of a known current and for
+  coupling between circuits. A Current Port (`add_current_port`) drives the
+  model's own conductor across a gap: use it for a real conductor's inductance
+  and resistance (§10.1, p. 41; §10.3, p. 42; §10.4, p. 42–43).
+- **Current Port gap.** Two flat, facing, non-coplanar faces; the gap holds no
+  metal. A gap thinner than one cell is rounded to one cell layer; one that
+  holds no whole cell drops the port; both are warned before the run. The
+  current returns through PEC, current-carrying bodies or the flux walls (one
+  conductor together) (§10.4, p. 42–43).
+- **Carries current.** `auto` (default: only above 1000 S/m), `conductor` (any
+  σ > 0 — how a resistor is made) or `insulator`. In series with a port, σ sets
+  the resistance and how the current spreads, not how much flows (§10.5,
+  p. 43). Tool: `create_material` / `set_material(carries_current=)`.
+- **Voltage drive** sets I = V/R from the circuit's own DC resistance, so it
+  needs a conductive body; an all-PEC circuit is refused (§10.5, p. 43–44).
+- **A static field induces no current**: a closed loop without a Current Port,
+  or a body beside the circuit, carries nothing (§10.5, p. 44).
+- **Box and boundaries.** There is no open boundary: a flux wall lowers every
+  inductance, a symmetry wall raises it, and the free-space value lies between.
+  Proposal: run with each and grow the background spacing until they agree to
+  the accuracy needed. The 30 mm ring needed ≈ 1.5× its size of clearance for
+  1 % (6 mm: 30.3 vs 60.9 nH; 48 mm: 42.2 vs 42.7 nH) (§10.6, p. 44; §4.3.4,
+  Table 4.3, p. 15–16). Tool: `set_domain(ms_boundaries=, spacing=)`.
+- **Mesh** as in electrostatics: thinnest bounding-box dimension of any body ÷
+  cells per feature (10). A graded mesh with a low resolution plus
+  `refine_body` on the conductors keeps a large box affordable (§10.6, p. 44;
+  §4.3.4, p. 16). On the high side of each axis the solve ends one grid line
+  short, so the wall sits one background cell inside the box; it matters only
+  when that cell is a sizeable part of the spacing (§10.6, p. 44).
+- **Cost.** Three unknowns per node, so heavier than an electrostatic solve on
+  the same mesh; iterations grow with the cells across the field region. With
+  one source extraction is free; with N sources it takes N solves (§10.2,
+  p. 42). Always CPU (Table 10.1, p. 42).
+- **Ignored**: point sources, modal and lumped ports, probes; energy and
+  voltage monitors record nothing (§10.2, p. 42).
+- **Checks.** A current monitor reads the current its curve encloses: exact on
+  a curve through cell centres, a few % off for a circle (ring example:
+  −1.006 A for 1 A) (§10.7, p. 45; §4.3.3, p. 15). A port's R should match
+  ρL/A for a simple resistor (ring example: 10.000 Ω) (§4.3, p. 14–15). J
+  shows the imposed current only, not the surface current on PEC; only the
+  curl of A is physical (§10.1, p. 41; §10.7, p. 45).
+
+## 14. Common failure modes and fixes
 
 Top items; the full table (symptom → cause → fix → tool → citation) is in
 [references/failure-modes.md](./references/failure-modes.md).

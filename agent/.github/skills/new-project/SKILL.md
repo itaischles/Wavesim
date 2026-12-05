@@ -1,6 +1,6 @@
 ---
 name: new-project
-description: 'Short guided Q&A to start a new Wavesim simulation project: name and slug, goal, solver mode (FDTD vs electrostatic), frequency band or time scale, physical size, reference geometry (STEP), what the user wants to know; then create_project, open_project, initial SPECS.md and PARAMS.md. Use when the user wants to start a new simulation, model or project.'
+description: 'Short guided Q&A to start a new Wavesim simulation project: name and slug, goal, solver mode (FDTD, electrostatic or magnetostatic), frequency band, voltages or currents, physical size, reference geometry (STEP), what the user wants to know; then create_project, open_project, initial SPECS.md and PARAMS.md. Use when the user wants to start a new simulation, model or project.'
 ---
 
 # New project
@@ -21,7 +21,11 @@ new one). For an existing project use `resume-project`.
         impedance, S-parameters, radiation/coupling.
       - **Electrostatic**: static potentials on conductors → capacitance matrix,
         charges, potential/field slices. No sources, ports or time.
-   4. Frequency band of interest (FDTD) or voltage levels (electrostatic).
+      - **Magnetostatic**: DC currents around closed curves or through the
+        model's conductors → inductance matrix and coupling, DC resistance,
+        flux linkage, B/H/A/J slices. No time, no frequency.
+   4. Frequency band of interest (FDTD), voltage levels (electrostatic) or
+      currents and the circuits they flow in (magnetostatic).
    5. Rough physical size (largest dimension, smallest feature).
    6. Reference geometry: a STEP file (it must be copied by the user into
       `<project>/imports/` after creation) or an example to start from.

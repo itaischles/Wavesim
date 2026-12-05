@@ -1,6 +1,6 @@
 ---
 name: export-results
-description: 'Export and present the results of a finished Wavesim run or port matrix: export_results (CSV, PNG plots, GIF animations, Touchstone sNp, capacitance), load_results into FreeCAD, list_outputs, show key plots in chat with read_output, summarize numbers against the Required Outputs in SPECS, point to summary.md and outputs/INDEX.md, offer next steps. Use when a run has finished, or the user asks for results, plots, S-parameters, impedance, capacitance or files.'
+description: 'Export and present the results of a finished Wavesim run or port matrix: export_results (CSV, PNG plots, GIF animations, Touchstone sNp, capacitance, inductance), load_results into FreeCAD, list_outputs, show key plots in chat with read_output, summarize numbers against the Required Outputs in SPECS, point to summary.md and outputs/INDEX.md, offer next steps. Use when a run has finished, or the user asks for results, plots, S-parameters, impedance, capacitance, inductance, resistance or files.'
 ---
 
 # Export and present results
@@ -28,11 +28,14 @@ A run (or port matrix) is `finished`, or the user asks for its results.
    decayed → spectra smeared → longer run").
 6. **Show key plots** (images are returned by `read_output`): pick the ones that
    answer the Required Outputs — e.g. port impedance Bode, `*_s_db.png`, probe
-   spectrum, snapshot peak PNG / GIF, `capacitance_mutual.png`, mode plots.
+   spectrum, snapshot peak PNG / GIF, `capacitance_mutual.png`,
+   `inductance_matrix.png`, static slice PNGs, mode plots.
    Typically 2–5 images; offer the rest.
 7. **Numbers**: read the relevant CSVs (`read_output`, use `offset` for long
    files) — e.g. `sparams/*.sNp` or S CSV, `csv/*_impedance.csv`,
-   `capacitance_matrix_F.csv`, `charges_C.csv`. Quote values at the frequencies /
+   `capacitance_matrix_F.csv`, `charges_C.csv`, `sources.csv`,
+   `inductance_matrix_H.csv`, `coupling.csv`, `current_monitors_A.csv`. Quote
+   values at the frequencies /
    conditions SPECS asks for; note that missing frequencies mean "no data"
    (outside the excited band), not zero.
 8. **Summarize against SPECS `## Required Outputs`** (`read_specs`): one line per
@@ -56,6 +59,12 @@ A run (or port matrix) is `finished`, or the user asks for its results.
 - Snapshot GIFs animate one component (named in `manifest.json`); the dashed
   rectangle marks the PML boundary.
 - H-derived time series are sampled at (n−½)·dt (spectra correct for this).
+- Magnetostatic: never quote a Set Current loop's self-inductance (summary.md
+  warns which entries); say whether a port's inductance is `dc` (current
+  through a conductive body, includes the internal part) or `hf` (PEC only);
+  the value depends on the box boundaries (flux wall low, symmetry high) —
+  give the bracket if both were run. Check each current monitor against the
+  source currents it encloses (a few % off for a circle is expected).
 
 ## Exit condition
 Required Outputs answered (or gaps reported), user chose the next step.

@@ -3,7 +3,7 @@
 An AI agent for VS Code (GitHub Copilot agent mode, or Claude Code) that drives an
 electromagnetic simulation workflow — specification ↔ CAD → setup → run →
 results — in the user's **live FreeCAD window** with the Wavesim
-FDTD/electrostatic solver and its FreeCAD workbench. It consists of the custom
+FDTD/electrostatic/magnetostatic solver and its FreeCAD workbench. It consists of the custom
 **Wavesim** agent and its skills ([.github/](.github/)) and the MCP tool server
 `wavesim_agent_mcp`. The agent works only through a curated set of MCP tools: it
 never runs code and never writes arbitrary files.

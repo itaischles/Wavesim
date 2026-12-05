@@ -33,7 +33,7 @@ The agent always starts by checking the configuration and environment. Then:
 | Phase | What happens | You decide |
 |---|---|---|
 | First-time setup | One item per step: FreeCAD, workbench, bridge, Wavesim repo, Wavesim Python, projects folder, backend, optional ngspice/ffmpeg. | Paths and preferences |
-| New project | Short Q&A: name, goal, FDTD or electrostatic, band, size, reference geometry, what you want to know. | Answers |
+| New project | Short Q&A: name, goal, FDTD, electrostatic or magnetostatic, band, size, reference geometry, what you want to know. | Answers |
 | Specification & model (iterative) | Open-ended discussion while the model is built **live in FreeCAD** step by step: each decision goes into SPECS.md/PARAMS.md, then the part is drawn (all dimensions bound to PARAMS), checked and shown as a screenshot, and you react. Physics defaults are marked **Proposal** with a cited rationale. Ends with *"I think the specification and the model are complete…"* | Each build step; **approve spec + model** |
 | Setup | Materials, boundaries, mesh, sources/ports, monitors; `validate_setup` with cells, memory, runtime; voxel/cross-section previews. | **"Go"** to run |
 | Run | The solver opens in a **separate console window** — closing it stops the run. Ask "status?" any time for percent/ETA. | Cancel or wait |

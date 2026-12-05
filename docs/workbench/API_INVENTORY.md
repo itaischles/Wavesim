@@ -380,7 +380,7 @@ How the box is sized:
 | `Dx`, `Dy`, `Dz` (Grid) | Length | 1 mm | cell size; with the non-uniform grid: the coarse (background) target |
 | `Nx`, `Ny`, `Nz` (Grid) | Integer, read-only | derived | cell counts |
 | `CellsPerWavelength` (Grid) | Integer | 20 | full-wave resolution rule |
-| `CellsPerFeature` (Grid) | Integer | 10 | electrostatic: cells across the thinnest assigned feature |
+| `CellsPerFeature` (Grid) | Integer | 10 | electrostatic and magnetostatic: cells across the thinnest assigned feature |
 | `UseNonuniformGrid` (Grid) | Bool | True | graded snapped grid (`gridbuild`) |
 | `MaxGradingRatio` (Grid) | Float | 1.5 | neighbour cell-size ratio |
 | `MinCellSize` (Grid) | Length | 0 mm (= no limit) | snapper floor; also clips body refinement |
@@ -405,7 +405,7 @@ How the box is sized:
 
 * cell size `Dx/Dy/Dz` (1e-6…1e6 mm, *cubic* tick box; disabled while the
   non-uniform grid is on);
-* cells per wavelength (1…1000), or cells per feature in electrostatic mode
+* cells per wavelength (1…1000), or cells per feature in the static modes
   (1…1000);
 * a *Default from max frequency* / *Default from geometry* button;
 * *non-uniform* tick box;

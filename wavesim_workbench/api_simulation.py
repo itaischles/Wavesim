@@ -337,15 +337,16 @@ def set_mesh(sim=None, cell_size=None, cells_per_wavelength=None,
     """Set the grid: cell size, resolution rules and non-uniform grading.
 
     In full wave the default cell size is ``c / (fmax * cells_per_wavelength
-    * n)``; in electrostatics it is the thinnest assigned feature divided by
-    ``cells_per_feature``. Like the Domain panel, changing a resolution rule
+    * n)``; in either static mode it is the thinnest assigned feature
+    divided by ``cells_per_feature``. Like the Domain panel, changing a resolution rule
     (or the grid type) without giving ``cell_size`` re-derives it.
 
     :param cell_size: ``"auto"`` (derive), one length for cubic cells, or
         ``[dx, dy, dz]`` (default unit mm; param expressions allowed). With a
         non-uniform grid it is the coarse (background) target.
     :param cells_per_wavelength: integer 1..1000 (full wave), default 20.
-    :param cells_per_feature: integer 1..1000 (electrostatic), default 10.
+    :param cells_per_feature: integer 1..1000 (electrostatic and
+        magnetostatic), default 10.
     :param nonuniform: graded non-uniform (snapped) grid on/off.
     :param max_grading: largest neighbour cell-size ratio, 1.0..5.0
         (solver guidance 1.5-2).

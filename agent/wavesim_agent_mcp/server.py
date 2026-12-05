@@ -168,7 +168,8 @@ def create_project(name: Annotated[str, Field(description=(
         "Project name; it is slugified to lowercase [a-z0-9_-] (e.g. 'Coax 50 ohm' -> "
         "'coax_50_ohm')."))],
                    solver_mode: Annotated[str, Field(description=(
-                       "'fdtd' (full-wave time domain, default) or 'electrostatic'."))
+                       "'fdtd' (full-wave time domain, default), 'electrostatic' or "
+                       "'magnetostatic'."))
                    ] = "fdtd") -> dict:
     """Create a new project and open it in FreeCAD.
 
@@ -183,8 +184,9 @@ def create_project(name: Annotated[str, Field(description=(
     project = Project(ctx.projects_root() / slug)
     if project.exists():
         raise ToolError("Project {!r} already exists; use open_project.".format(slug))
-    if solver_mode not in ("fdtd", "electrostatic"):
-        raise ToolError("solver_mode must be 'fdtd' or 'electrostatic'.")
+    if solver_mode not in ("fdtd", "electrostatic", "magnetostatic"):
+        raise ToolError("solver_mode must be 'fdtd', 'electrostatic' or "
+                        "'magnetostatic'.")
     project.ensure_layout()
     project.specs_path.write_text(specs.template(slug), encoding="utf-8")
     project.params_path.write_text(params.template(slug), encoding="utf-8")
@@ -492,7 +494,7 @@ _PROXIES = {
     "create_material": ("create_material", True), "assign_material": ("assign_material", True),
     "unassign_material": ("unassign_material", True), "set_material": ("set_material", True),
     "list_materials": ("list_materials", False),
-    # excitation / electrostatics / port matrix
+    # excitation / electrostatics / magnetostatics / port matrix
     "add_source": ("add_source", True), "add_gaussian_beam": ("add_gaussian_beam", True),
     "add_lumped_port": ("add_lumped_port", True), "add_modal_port": ("add_modal_port", True),
     "add_spice_line_port": ("add_spice_line_port", True),
@@ -648,9 +650,11 @@ def validate_setup(throughput: Annotated[Optional[float], Field(description=(
 
     Errors (run refused): no geometry assigned, invalid shapes, grid above PARAMS
     MAX_NUM_CELLS, sources/monitors outside the domain, no excitation (FDTD), no
-    conductor (electrostatic), non-positive max time/frequency. Warnings: solids
+    conductor (electrostatic), no current source or a broken Current Port
+    (magnetostatic), non-positive max time/frequency. Warnings: solids
     without material, overlapping bodies, objects in the PML, lossy-material time
-    step, PML shell geometry, ... Estimates: cells, memory, dt, steps, runtime."""
+    step, PML shell geometry, a Current Port's return path, ... Estimates: cells,
+    memory, dt, steps, runtime."""
     resolved = ctx.resolved_params()
     max_cells = None
     if "MAX_NUM_CELLS" in resolved and not resolved["MAX_NUM_CELLS"].is_string:
@@ -896,7 +900,8 @@ def export_results(run_id: Annotated[str, Field(description="Finished run (or ma
                        "Also write MP4 animations (needs ffmpeg)."))] = False) -> dict:
     """Export a finished run to outputs/<run>/: CSV (time series with t_s first, spectra
     with f_Hz), PNG plots, GIF animations of snapshots, Touchstone .sNp for ports,
-    electrostatic capacitance/charges, summary.md and manifest.json (see
+    electrostatic capacitance/charges, magnetostatic sources, inductance and
+    coupling matrices and current-monitor readings, summary.md and manifest.json (see
     docs/agent/OUTPUT_FORMATS.md). Updates outputs/INDEX.md."""
     project = ctx.require_project()
     ctx.auto_archive()

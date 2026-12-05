@@ -65,8 +65,12 @@ solve, user-defined arbitrary waveforms from a file, current sheet sources.
 (`add_current_loop`: an existing curve, a polygon path or a circle), DC current
 across a gap in a conductor driven by current or voltage (`add_current_port`),
 `carries_current` on `create_material` / `set_material`, snapshots of B, H, A
-and J, current monitors (`add_current_monitor`). `create_project` cannot start
-in this mode: create the project, then switch with `set_solver_mode`.
+and J, current monitors (`add_current_monitor`) that read the enclosed
+current. Results: each source's current, flux linkage and DC resistance, the
+field energy, the inductance matrix and coupling coefficients.
+**No tool:** AC (frequency-dependent) resistance or inductance, eddy currents,
+permanent magnets, nonlinear (B-H curve) materials, forces and torques. A Set
+Current loop's own self-inductance is not a result (it depends on the mesh).
 
 ## Monitors
 Point probe (`Ex…Hz`, `|E|`, `|H|`), field snapshot plane (E, H, Poynting S;
@@ -88,7 +92,8 @@ padding per face, PML/PEC per face, PML cells, background (`set_domain`).
 Single run (`start_run`, optional `steps`/`duration`), port matrix, one-parameter
 sweep with explicit values (`run_sweep`), cancel, archive. Exports: CSV time
 series and spectra, port impedance, Touchstone `.sNp`, S/Z CSV, capacitance and
-charges, PNG plots, GIF (MP4 with ffmpeg), `summary.md`, `manifest.json`,
+charges, inductance and coupling matrices with source currents, resistances and
+flux linkages, PNG plots, GIF (MP4 with ffmpeg), `summary.md`, `manifest.json`,
 sweep `summary.md` + `results.csv`.
 **No tool:** multi-parameter / nested sweeps, optimisation loops, custom
 post-processing (fitting, de-embedding, custom plots), restarting a run from a

@@ -1,6 +1,6 @@
 ---
 name: wavesim
-description: 'Start the Wavesim agent in Claude Code: a simulation assistant that takes the user from requirements to finished electromagnetic (FDTD or electrostatic) simulation results by driving FreeCAD, the Wavesim workbench and the Wavesim solver exclusively through the wavesim MCP tools. Use for: setting up Wavesim, new or resumed simulation projects, SPECS/PARAMS, building geometry in FreeCAD, materials/ports/sources/monitors, running and monitoring solver runs, exporting results, parametric sweeps.'
+description: 'Start the Wavesim agent in Claude Code: a simulation assistant that takes the user from requirements to finished electromagnetic (FDTD, electrostatic or magnetostatic) simulation results by driving FreeCAD, the Wavesim workbench and the Wavesim solver exclusively through the wavesim MCP tools. Use for: setting up Wavesim, new or resumed simulation projects, SPECS/PARAMS, building geometry in FreeCAD, materials/ports/sources/monitors, running and monitoring solver runs, exporting results, parametric sweeps.'
 argument-hint: "Describe what you want to simulate, or say 'resume <project>'"
 ---
 

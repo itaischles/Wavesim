@@ -171,6 +171,30 @@ f_Hz,re_Z_ohm,im_Z_ohm,mag_Z_ohm,phase_deg
     result of the solve) or `grounded` (0 V).
 - `csv/snapshot_<name>_slice.csv` holds the static slice values, one row per
   sample: `<a>_m,<b>_m,<comp>_<unit>...`.
+
+### 3.6 Magnetostatic results
+
+- `csv/sources.csv`:
+  `source,kind,drive,current_A,voltage_V,resistance_ohm,flux_linkage_Wb,inductance_kind`.
+  - `kind` is `loop` (Set Current filament) or `port` (Current Port).
+  - `voltage_V` is set for a voltage-driven port only.
+  - `resistance_ohm` is the port circuit's DC resistance; it is empty for a
+    circuit closed by PEC alone.
+  - `inductance_kind` is `dc` when the port's current returns through a
+    conductive body (the inductance includes the internal part) and `hf` when
+    it returns through PEC only (external, high-frequency inductance).
+- `csv/inductance_matrix_H.csv`: `source,<name1>,<name2>,...`, in henries.
+  The diagonal is the self-inductance; off-diagonal entries are mutual
+  inductances (flux linked by the row source per ampere in the column source).
+  Written when the inductance matrix was extracted.
+  - A Set Current loop's diagonal entry depends on the mesh and is not a
+    result. `summary.md` names those sources under *Warnings*.
+- `csv/coupling.csv`: the coupling coefficients k = M / sqrt(Li Lj), with two
+  or more sources.
+- `csv/current_monitors_A.csv`: `monitor,loop_integral_of_H_A`, the current
+  each current monitor's curve encloses.
+- `csv/snapshot_<name>_slice.csv`: the B, H, A or J slice, as for
+  electrostatic slices.
   - `a`/`b` are the in-plane axes: `x,y` for a z-normal slice, `x,z` for
     y-normal, `y,z` for x-normal.
   - Coordinates are sample centres. Components are `phi_V`, or
@@ -275,8 +299,9 @@ PNGs are written with matplotlib's Agg backend at 110 dpi. Wherever a
 | `zmatrix.png` | Re and Im of every Z-matrix entry (port matrix). |
 | `mode_<port>_<mi>.png` | TEM mode potential φ (normalised, 1 V on the driven conductor). Black outlines are the conductors. The title gives Z0. |
 | `snapshot_<name>_peak.png` | Strongest recorded frame of an FDTD snapshot, with the same colour scale as its GIF. |
-| `snapshot_<name>.png` | Static slice (electrostatic or single-frame). φ uses viridis. A vector field (E/D) shows the magnitude (inferno) with unit in-plane direction arrows, hidden where the field is below 2% of its maximum. |
+| `snapshot_<name>.png` | Static slice (electrostatic, magnetostatic or single-frame). φ uses viridis. A vector field (E/D, B/H/A/J) shows the magnitude (inferno) with unit in-plane direction arrows, hidden where the field is below 2% of its maximum. |
 | `capacitance_mutual.png` | Heat map of the mutual capacitance matrix in pF. |
+| `inductance_matrix.png` | Heat map of the inductance matrix in nH. |
 
 On snapshot images, a **dashed rectangle** marks the edge of the absorber-free
 interior. Everything outside it is PML. The domain box includes the PML.
@@ -300,7 +325,8 @@ one frame.
 - **MP4:** with `--mp4`, `snapshot_<name>.mp4` is also written when `ffmpeg`
   is on PATH. Otherwise it is skipped with a note "--mp4 requested but ffmpeg
   is not on PATH; MP4 skipped". The export does not fail.
-- Electrostatic slices and single-frame snapshots get no GIF (see Plots).
+- Electrostatic and magnetostatic slices and single-frame snapshots get no GIF
+  (see Plots).
 
 ## 7. `summary.md`
 
@@ -310,8 +336,8 @@ The sections appear in this order:
 2. `## Run metadata`: a bullet list of `- **key**: value`. The keys, when
    known:
    - **Run identity:** `run_folder`, `run_id` (from `run_state.json`),
-     `project_slug`, `kind` (`fdtd` | `electrostatic` | `mode_only` |
-     `port_matrix`), `run_date` (`run_state.finished_at` → `exit.json` →
+     `project_slug`, `kind` (`fdtd` | `electrostatic` | `magnetostatic` |
+     `mode_only` | `port_matrix`), `run_date` (`run_state.finished_at` → `exit.json` →
      `run_state.created_at` → the summary.json mtime), `params_snapshot`.
    - **Solver:** `solver_mode`, `Nx`, `Ny`, `Nz`, `dx_m`, `dy_m`, `dz_m`
      (minimum spacing when `graded_grid` is true), `dt_s`, `steps`,
@@ -323,12 +349,15 @@ The sections appear in this order:
      `conformal_area_threshold[_requested]`).
    - **Port matrix:** `drives`, `matrix_ports`.
    - **Electrostatic:** `es_energy_J`, `es_method`, `es_boundary`.
+   - **Magnetostatic:** `ms_energy_J`, `ms_method`, `ms_boundary`,
+     `ms_solves`, `ms_iterations`.
    - **Always:** `exported_at`, `z0_ohm`.
 3. `## Parameters (from PARAMS.snapshot.md)`: the first 80 lines of the run's
    parameter snapshot in a code block, when present.
 4. `## Warnings`: spectrum warnings (an undecayed record), a raised conformal
    clamp threshold, a modal sheet divergence above 1e-8, a skipped or fused
-   capacitance, and up to 20 `run.log` lines that contain "warn". `- none` if
+   capacitance, a skipped inductance matrix or one with Set Current loops,
+   and up to 20 `run.log` lines that contain "warn". `- none` if
    there are none.
 5. `## Errors`: `- **<item>**: <Type>: <message>` for every item that failed.
    `- none` if there are none.
@@ -342,7 +371,7 @@ The sections appear in this order:
   "version": 1,
   "run_dir": "<absolute run folder>",
   "project_slug": "coax",
-  "kind": "fdtd | electrostatic | mode_only | port_matrix",
+  "kind": "fdtd | electrostatic | magnetostatic | mode_only | port_matrix",
   "exported_at": "2026-11-02T11:01:40+02:00",
   "z0_ohm": 50.0,
   "metadata": { "...same keys as summary.md Run metadata...": null },
@@ -360,8 +389,9 @@ The sections appear in this order:
 | `timeseries` | `csv/<label>.csv` time series |
 | `spectrum` | `csv/*_spectrum.csv` |
 | `impedance` | `csv/*_impedance.csv` |
-| `table` | `ports.csv`, `modes.csv`, `charges_C.csv` |
+| `table` | `ports.csv`, `modes.csv`, `charges_C.csv`, `sources.csv`, `current_monitors_A.csv` |
 | `capacitance` | `capacitance_matrix_F.csv` |
+| `inductance` | `inductance_matrix_H.csv`, `coupling.csv` |
 | `slice` | `csv/snapshot_*_slice.csv` |
 | `field_line` | `csv/line_*.csv` |
 | `touchstone` | `sparams/*.sNp` |

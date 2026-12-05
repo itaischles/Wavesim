@@ -74,6 +74,17 @@ specify conductor potentials or floating charges (`## Sources & Waveforms` →
 "Conductor potentials"), electrostatic boundaries (`ground`/`symmetry`), whether
 to extract the capacitance matrix, and field-along-curve monitors.
 
+Magnetostatic mode: Sources & Waveforms / Ports are "not applicable"; instead
+specify the DC currents (`## Sources & Waveforms` → "Currents"): each Set
+Current loop (curve, current, direction) and each Current Port (the two faces
+of its gap, current or voltage drive), the circuit each current returns
+through, which materials carry current (`carries_current`), PEC vs conductive
+conductors (high-frequency vs DC inductance: ask which the user wants),
+magnetostatic boundaries (`flux wall`/`symmetry`), whether to extract the
+inductance matrix, and current monitors. There is no open boundary: agree on
+bracketing the result between flux-wall and symmetry runs
+(`wavesim-physics-guide` §13).
+
 ## Procedure
 1. `read_specs`, `read_params`, `list_objects` (they may have changed since).
 2. Pick the next open checklist area (natural order: goal → geometry, part by

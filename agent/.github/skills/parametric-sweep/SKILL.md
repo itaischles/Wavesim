@@ -54,7 +54,11 @@ already validate (`setup-simulation` done); ideally one single run has finished
    `results.csv` (paths from `get_sweep_progress`); tabulate the compared
    outputs vs parameter value with units; show the most relevant per-point plots
    (`list_outputs(<point run_id>)` → `read_output`), e.g. the S11 or impedance
-   plot of each point. State the trend in one or two sentences.
+   plot of each point. Static runs put their matrices in `results.csv` as
+   columns such as `electrostatic.capacitance.mutual[A,B]` and
+   `magnetostatic.inductance.matrix[A,B]`, next to
+   `magnetostatic.sources.<name>.resistance` and `.flux_linkage`. State the
+   trend in one or two sentences.
 9. `read_params` to confirm the base values are back. If the sweep was
    interrupted (MCP server restart), compare PARAMS with the sweep's
    `PARAMS.base.md` (`read_output`) and restore with `write_params` if needed.

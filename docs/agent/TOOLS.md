@@ -156,7 +156,7 @@ project already exists (use open_project).
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `name` | string | yes |  | Project name; it is slugified to lowercase [a-z0-9_-] (e.g. 'Coax 50 ohm' -> 'coax_50_ohm'). |
-| `solver_mode` | string | no | "fdtd" | 'fdtd' (full-wave time domain, default) or 'electrostatic'. |
+| `solver_mode` | string | no | "fdtd" | 'fdtd' (full-wave time domain, default), 'electrostatic' or 'magnetostatic'. |
 
 Example call: `create_project({"name": "Patch antenna 2G4", "solver_mode": "fdtd"})`
 
@@ -897,15 +897,16 @@ The PML sits *inside* the box (its outer ``pml_cells`` cells).
 Set the grid: cell size, resolution rules and non-uniform grading.
 
 In full wave the default cell size is ``c / (fmax * cells_per_wavelength
-* n)``; in electrostatics it is the thinnest assigned feature divided by
-``cells_per_feature``. Like the Domain panel, changing a resolution rule
+* n)``; in either static mode it is the thinnest assigned feature
+divided by ``cells_per_feature``. Like the Domain panel, changing a resolution rule
 (or the grid type) without giving ``cell_size`` re-derives it.
 
 :param cell_size: ``"auto"`` (derive), one length for cubic cells, or
     ``[dx, dy, dz]`` (default unit mm; param expressions allowed). With a
     non-uniform grid it is the coarse (background) target.
 :param cells_per_wavelength: integer 1..1000 (full wave), default 20.
-:param cells_per_feature: integer 1..1000 (electrostatic), default 10.
+:param cells_per_feature: integer 1..1000 (electrostatic and
+    magnetostatic), default 10.
 :param nonuniform: graded non-uniform (snapped) grid on/off.
 :param max_grading: largest neighbour cell-size ratio, 1.0..5.0
     (solver guidance 1.5-2).
@@ -920,7 +921,7 @@ In full wave the default cell size is ``c / (fmax * cells_per_wavelength
 |---|---|---|---|---|
 | `cell_size` | any (JSON) | no | null | ``"auto"`` (derive), one length for cubic cells, or ``[dx, dy, dz]`` (default unit mm; param expressions allowed). With a non-uniform grid it is the coarse (background) target. |
 | `cells_per_wavelength` | any (JSON) | no | null | integer 1..1000 (full wave), default 20. |
-| `cells_per_feature` | any (JSON) | no | null | integer 1..1000 (electrostatic), default 10. |
+| `cells_per_feature` | any (JSON) | no | null | integer 1..1000 (electrostatic and magnetostatic), default 10. |
 | `nonuniform` | any (JSON) | no | null | graded non-uniform (snapped) grid on/off. |
 | `max_grading` | any (JSON) | no | null | largest neighbour cell-size ratio, 1.0..5.0 (solver guidance 1.5-2). |
 | `min_cell_size` | any (JSON) | no | null | smallest cell the snapper may create (mm, 0 = no limit). |
@@ -1775,9 +1776,11 @@ Check the setup before a run (nothing is voxelized or written).
 
 Errors (run refused): no geometry assigned, invalid shapes, grid above PARAMS
 MAX_NUM_CELLS, sources/monitors outside the domain, no excitation (FDTD), no
-conductor (electrostatic), non-positive max time/frequency. Warnings: solids
+conductor (electrostatic), no current source or a broken Current Port
+(magnetostatic), non-positive max time/frequency. Warnings: solids
 without material, overlapping bodies, objects in the PML, lossy-material time
-step, PML shell geometry, ... Estimates: cells, memory, dt, steps, runtime.
+step, PML shell geometry, a Current Port's return path, ... Estimates: cells,
+memory, dt, steps, runtime.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -2000,7 +2003,8 @@ Example call: `get_sweep_progress({"sweep_id": "sweeps/20261102-1100_inner_d"})`
 
 Export a finished run to outputs/<run>/: CSV (time series with t_s first, spectra
 with f_Hz), PNG plots, GIF animations of snapshots, Touchstone .sNp for ports,
-electrostatic capacitance/charges, summary.md and manifest.json (see
+electrostatic capacitance/charges, magnetostatic sources, inductance and
+coupling matrices and current-monitor readings, summary.md and manifest.json (see
 docs/agent/OUTPUT_FORMATS.md). Updates outputs/INDEX.md.
 
 | Argument | Type | Required | Default | Description |
