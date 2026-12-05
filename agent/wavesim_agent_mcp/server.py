@@ -498,6 +498,8 @@ _PROXIES = {
     "add_spice_line_port": ("add_spice_line_port", True),
     "add_spice_tem_port": ("add_spice_tem_port", True),
     "set_excitation": ("set_excitation", True), "set_potential": ("set_potential", True),
+    "add_current_loop": ("add_current_loop", True),
+    "add_current_port": ("add_current_port", True),
     "configure_port_matrix": ("configure_port_matrix", False),
     # monitors
     "add_probe": ("add_probe", True), "add_snapshot": ("add_snapshot", True),
@@ -695,6 +697,34 @@ def screenshot(view: Annotated[str, Field(description=(
     project = ctx.require_project()
     path = project.next_preview_path(view)
     info = ctx.call("screenshot", view=view, path=str(path), width=width, height=height)
+    return _image_result(info, path)
+
+
+@tool()
+def capture_window(object: Annotated[str, Field(description=(
+        "A setup object (port, monitor, material...) or a result leaf, by label or "
+        "name."))],
+                   options: Annotated[Optional[dict], Field(description=(
+                       "Settings applied first, as a user would click them: "
+                       "{\"combo\": [\"Bz\"], \"check\": {\"Vectors\": false}, "
+                       "\"xlim\": [x0, x1], \"ylim\": [y0, y1]}. combo picks, in each "
+                       "drop-down that offers it, the item with that text; check sets a "
+                       "checkbox by its label; xlim/ylim (plot units) zoom a result "
+                       "plot."))] = None,
+                   width: Annotated[Optional[int], Field(description=(
+                       "Resize a result window first (pixels)."))] = None,
+                   height: Annotated[Optional[int], Field(description=(
+                       "Resize a result window first (pixels)."))] = None):
+    """Capture an object's task panel, or a result's window, and show it in chat.
+
+    For what screenshot cannot reach: a setup object's panel (what a double-click
+    opens) is captured and closed without applying anything; a result leaf's window
+    is opened, set up, captured and closed. Saved as previews/<NN>_<object>.png in
+    the project; returns the path and the image."""
+    project = ctx.require_project()
+    path = project.next_preview_path(object)
+    info = ctx.call("capture_window", obj=object, path=str(path), options=options,
+                    width=width, height=height)
     return _image_result(info, path)
 
 

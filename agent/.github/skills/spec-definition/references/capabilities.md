@@ -1,7 +1,7 @@
 # What the Wavesim tools can and cannot build
 
 Feasibility reference for the specification phase. Source: `../docs/agent/TOOLS.md`
-(87 tools) and `../docs/agent/MISSING_TOOLS.md`. "No tool" means the agent has no
+(90 tools) and `../docs/agent/MISSING_TOOLS.md`. "No tool" means the agent has no
 tool for it — not necessarily that Wavesim cannot do it. Report anything in the
 "No tool" lists with the *Missing tool* template.
 
@@ -58,6 +58,15 @@ solve, user-defined arbitrary waveforms from a file, current sheet sources.
 `set_potential` (PEC bodies: potential / floating charge), `es_boundaries`
 (`ground` / `symmetry`) in `set_domain`, snapshots `phi`/`E`/`D`,
 `add_field_line_monitor`.
+
+## Magnetostatic
+`set_solver_mode('magnetostatic', extract_inductance=...)`, `ms_boundaries`
+(`flux wall` / `symmetry`) in `set_domain`, DC current around a closed curve
+(`add_current_loop`: an existing curve, a polygon path or a circle), DC current
+across a gap in a conductor driven by current or voltage (`add_current_port`),
+`carries_current` on `create_material` / `set_material`, snapshots of B, H, A
+and J, current monitors (`add_current_monitor`). `create_project` cannot start
+in this mode: create the project, then switch with `set_solver_mode`.
 
 ## Monitors
 Point probe (`Ex…Hz`, `|E|`, `|H|`), field snapshot plane (E, H, Poynting S;
