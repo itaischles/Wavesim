@@ -25,6 +25,9 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ### Changed
 
+- The user manual is now a set of Markdown chapters in `docs/manual/`, with
+  its figures in `docs/manual/images/`, so it reads on GitHub and is kept up
+  to date with the code. It has no version number of its own.
 - The solver (`solver/`) and the AI agent (`agent/`) are now part of this
   repository, with their histories preserved. Wavesim always runs the bundled
   solver in `solver/`.

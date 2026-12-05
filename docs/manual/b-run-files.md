@@ -1,0 +1,79 @@
+[Contents](README.md) · Previous: [Appendix A: Advanced features](a-advanced-features.md) · Next: [Appendix C: Scripting and the Agent bridge](c-scripting-and-agent-bridge.md)
+
+# Appendix B: Files a run writes
+
+A run folder ([Section 12.2](12-workbench-and-solver.md#122-what-is-written-to-disk)) holds two JSON files, readable in any text editor,
+and two NumPy archives. All four are in SI units — metres, seconds, volts,
+amperes, joules — and every coordinate is measured in metres from the minimum
+corner of the domain, not from FreeCAD's origin. They open in the solver's
+Python:
+
+```python
+import json
+import numpy as np
+run = r"<results folder>\<document name>\run"
+summary = json.load(open(run + r"\summary.json"))
+data = np.load(run + r"\results.npz")
+print(data.files)                  # every array in the archive
+t = data["probe_0_times"]          # seconds
+v = data["probe_0_values"]
+```
+
+**`job.json`** is the job as the workbench wrote it: the `grid`, the
+`boundary`, one list per kind of source and port, the `monitors` and the step
+count, with an `electrostatic` block for an electrostatic run and a
+`magnetostatic` block, holding the Set Current `loops` and the Current `ports`,
+for a magnetostatic one. `origin_m` gives the world position of the domain's
+minimum corner, in metres, so that a solver coordinate plus `origin_m` is a
+FreeCAD coordinate; the solver does not read it. `backend` is the
+entry worth editing by hand ([Section 12.4](12-workbench-and-solver.md#124-re-running-a-stored-job)).
+
+**`materials.npz`** holds one $N_x \times N_y \times N_z$ array per quantity
+and field component: `eps_x`, `eps_y`, `eps_z`, `mu_x`, `mu_y`, `mu_z` and
+`pec_mask`. A conformal run adds six open-fraction arrays (`pec_edge_open_*`,
+`pec_face_open_*`), a lossy run `sigma_x/y/z`, and an electrostatic or
+magnetostatic run `pec_id`, one label per conductor. A magnetostatic run also
+adds `ms_conductor`, true in the cells whose material carries current. The
+archive is compressed and opens with `np.load` like the others.
+
+**`results.npz`** holds every recorded series as a pair of arrays, `…_times`
+and `…_values`. The index $k$ counts objects of one kind in the order of
+`job.json`; their names are in `summary.json` under `probes`, `voltages`,
+`currents`, `ports`, `lumped_ports`, `spice_ports`, `snapshots` and
+`field_lines`.
+
+<a id="table-b-1"></a>
+*Table B.1: The arrays in `results.npz`.*
+
+| Recorded by | Arrays |
+|---|---|
+| Energy, dissipation | `energy_*` (whole domain), `energy_interior_*`; `dissipation_*`, `dissipation_interior_*` |
+| Probe, path monitor | `probe_k_*`; `voltage_k_*`, `current_k_*` |
+| Modal, lumped, SPICE port | `port_kv_*` and `port_ki_*`; `lumped_kv_*`, `lumped_ki_*`; `spice_kv_*`, `spice_ki_*` |
+| Modal port mode | `mode_k_m_phi`, `mode_k_m_E_Ex`, … with node coordinates `mode_k_m_ca`, `mode_k_m_cb` |
+| Snapshot | `snapshot_k_times`; `snapshot_k_<comp>_data` per recorded component (no magnitude); `snapshot_k_edges0/1`, one entry longer than a frame, for `pcolormesh` |
+| Field Along Curve | `line_k_<comp>` per recorded component; `line_k_s`, the distance along the path; `line_k_points`, `line_k_tangents` and `line_k_vertex_s` |
+| Electrostatic run | the slices, stored as one-frame snapshots; `capacitance_maxwell` |
+| Magnetostatic run | the slices, stored as one-frame snapshots; `inductance_matrix` |
+
+**`summary.json`** opens with `ok`. A failed run holds only `ok: false` and the
+`error`. A completed run adds `dt`, `steps`, `sim_time_s`, `wall_time_s`, `Nx`,
+`Ny`, `Nz`, `conformal_pec`, the cell counts and one entry per monitor; a
+full-wave run also records `backend`, `pml_faces`, `pec_faces`, `lossy` and one
+entry per port. Each `ports` entry carries the port's `reference_impedance`, and
+each `modes` entry the mode's parameters. An electrostatic run carries an
+`electrostatic` block with the `potentials`, `charges` and `energy`, and a
+`capacitance` block holding the conductor `names` and the `maxwell` and
+`mutual` matrices. A magnetostatic run carries a `magnetostatic` block: per
+source in `sources`, its `current`, `voltage`, `resistance` and
+`flux_linkage`; the `energy`; the Current Monitors' loop integrals in
+`currents`; and an `inductance` block with the source `names`, the `matrix` in
+henries and the `filaments`, the Set Current loops whose diagonal entry depends
+on the mesh.
+
+While a console run is going, the run folder also holds an `exit.json` and,
+after <kbd>Refresh Results</kbd>, a `partial` folder. Both are deleted when the
+finished run's results have been loaded; after a cancelled or failed run, the
+last `partial` folder stays, for the tree that still shows it.
+
+[Contents](README.md) · Previous: [Appendix A: Advanced features](a-advanced-features.md) · Next: [Appendix C: Scripting and the Agent bridge](c-scripting-and-agent-bridge.md)

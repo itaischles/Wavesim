@@ -30,9 +30,7 @@ component's `README.md` stays in its own folder as its front page.
 
 ## User manual (`manual/`)
 
-- [Wavesim manual v0.3](manual/wavesim-manual-v0.3.pdf): numerical methods,
-  worked examples and, in an appendix, the scripting API, Agent bridge and
-  exporter. It uses the package and folder names of version 0.3.
+- [Wavesim manual](manual/README.md)
 - [Example documents](manual/examples/) for the manual's worked examples
 
 ## Repository-wide

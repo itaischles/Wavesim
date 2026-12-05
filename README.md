@@ -81,25 +81,6 @@ Models can be built interactively, through a parametric
    then **Run Simulation**. With no materials assigned, Wavesim runs a small
    demo box and reports `run complete` in the Report view.
 
-### Upgrading
-
-The solver, workbench and agent used to live in three repositories
-(`Wavesim`, `Wavesim-FreeCAD-Workbench` and `Wavesim-AI-Agent`, now archived),
-and the packages and folders have since been renamed (see the
-[changelog](CHANGELOG.md)). To upgrade:
-
-1. Replace the old workbench folder in `Mod` with a clone of this repository;
-   do not keep both.
-2. In **Settings**, set *Solver Python interpreter* again if it is empty.
-   The *Wavesim repository* setting is gone: the bundled solver is always
-   used.
-3. For the AI agent, set `workbench_path` to the new folder and
-   `solver_python` to the solver Python (see the
-   [agent README](agent/README.md)).
-
-Documents saved with Wavesim 0.3 or earlier do not open in this version: their
-Wavesim objects refer to the old `wavesim_gui` package.
-
 ## The AI agent
 
 The agent runs in VS Code (GitHub Copilot agent mode) or Claude Code and works
@@ -119,14 +100,10 @@ its own examples and tests; see the [solver README](solver/README.md) and its
 All documentation lives in [`docs/`](docs/README.md), one folder per
 component.
 
-- The [user manual](docs/manual/wavesim-manual-v0.3.pdf) explains the
+- The [user manual](docs/manual/README.md) explains the
   numerical methods and gives worked examples
   ([example documents](docs/manual/examples/)). It also covers the
-  scripting API, the Agent bridge and the results exporter in an appendix. Its
-  installation chapter (Chapter 2) predates the combined repository: follow
-  [Installation](#installation) above instead. The solver is bundled, the
-  folder name is free, and there is no *Wavesim repository* setting. It
-  also uses the package and folder names of version 0.3.
+  scripting API, the Agent bridge and the results exporter in an appendix.
 - [Scripting API](docs/workbench/API_INVENTORY.md) and
   [Agent bridge](docs/workbench/AGENT_BRIDGE.md) references.
 - [Solver setup](docs/solver/HOW_TO_SET_UP.md) and
