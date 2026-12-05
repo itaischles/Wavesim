@@ -3,7 +3,7 @@
 
 Imported by the MCP server (harness venv). A run is started as::
 
-    <wavesim_python> console_wrapper.py --runner runner.py --workdir <run_dir> ...
+    <solver_python> console_wrapper.py --runner runner.py --workdir <run_dir> ...
 
 in a **new console** (the user sees the solver output live). The wrapper puts
 ``runner.py`` into a kill-on-close Job Object, tees its output into ``run.log``
@@ -321,17 +321,17 @@ def run_alive(run_dir: str | os.PathLike, state: dict | None = None) -> bool:
 # Launch / cancel / wait
 # --------------------------------------------------------------------------- #
 
-def wrapper_command(run_dir, wavesim_python, runner_path, title: str,
+def wrapper_command(run_dir, solver_python, runner_path, title: str,
                     env: dict[str, str] | None = None) -> list[str]:
     """The console-wrapper command line :func:`launch` runs (also used by tests)."""
-    cmd = [str(wavesim_python), str(WRAPPER_PATH), "--runner", str(Path(runner_path).resolve()),
+    cmd = [str(solver_python), str(WRAPPER_PATH), "--runner", str(Path(runner_path).resolve()),
            "--workdir", str(Path(run_dir).resolve()), "--title", title]
     for key, value in (env or {}).items():
         cmd += ["--env", "{}={}".format(key, value)]
     return cmd
 
 
-def launch(run_dir: str | os.PathLike, wavesim_python: str | os.PathLike,
+def launch(run_dir: str | os.PathLike, solver_python: str | os.PathLike,
            runner_path: str | os.PathLike, title: str,
            env: dict[str, str] | None = None) -> int:
     """Start ``runner.py`` on *run_dir* in a new console window; returns the wrapper pid.
@@ -358,7 +358,7 @@ def launch(run_dir: str | os.PathLike, wavesim_python: str | os.PathLike,
         except FileNotFoundError:
             pass
 
-    cmd = wrapper_command(run_dir, wavesim_python, runner_path, title, env)
+    cmd = wrapper_command(run_dir, solver_python, runner_path, title, env)
 
     # Break away from the server's own job (if its host put it in one) so a
     # restart of the MCP server does not take a running solve with it. Not every

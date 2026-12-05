@@ -29,7 +29,7 @@ def run_exporter(ctx: AgentContext, run_dir: Path, out_dir: Path, z0: float | No
     """Run exporter.py on *run_dir* into *out_dir*; returns the manifest summary."""
     project = ctx.require_project()
     out_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [ctx.require("wavesim_python"), str(ctx.exporter_path()), str(run_dir),
+    cmd = [ctx.require("solver_python"), str(ctx.exporter_path()), str(run_dir),
            str(out_dir), "--project-slug", project.slug]
     if z0 is not None:
         cmd += ["--z0", str(float(z0))]

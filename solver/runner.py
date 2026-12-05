@@ -6,7 +6,7 @@ external conda Python interpreter (the one that can ``import wavesim_solver``), 
 by FreeCAD's bundled Python. FreeCAD serialises a job into a working directory
 and spawns::
 
-    <wavesim_python> runner.py <workdir>
+    <solver_python> runner.py <workdir>
 
 The runner reads ``job.json`` (and an optional ``materials.npz`` of voxelised
 material arrays), runs the FDTD solver, and writes

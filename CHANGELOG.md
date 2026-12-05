@@ -35,6 +35,9 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
   `WAVESIM_SOLVER_PATH`) in the workbench settings, `job.json`, the scripting
   API's `export_job` and the agent configuration. It was `wavesim_path`
   (`WAVESIM_PATH`; `WAVESIM_REPO` in `check_spectrum.py`).
+- The solver interpreter setting is now `solver_python` (environment variable
+  `WAVESIM_SOLVER_PYTHON`) in the workbench settings and the agent
+  configuration. It was `wavesim_python` (`WAVESIM_PYTHON`).
 
 ### Removed
 

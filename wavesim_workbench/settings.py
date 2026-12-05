@@ -14,7 +14,7 @@ to know that interpreter; the package defaults to the bundled ``solver/``.
 This module is split in two halves:
 
 * A small, Qt-free storage API (:func:`load`, :func:`save`, :func:`get`,
-  :func:`get_wavesim_python`, :func:`get_solver_path`) that any FreeCAD-side
+  :func:`get_solver_python`, :func:`get_solver_path`) that any FreeCAD-side
   code can call to read the configured paths.
 * A GUI half (the settings dialog and the ``Wavesim_Settings`` command) that is
   only wired up when ``FreeCADGui`` and a Qt binding are available.
@@ -36,10 +36,10 @@ CONFIG_PATH = os.path.join(FreeCAD.getUserAppDataDir(), "wavesim_settings.json")
 
 # The interpreter and repository paths have no built-in default (they are
 # machine-specific): point the workbench at them via Wavesim -> Settings, or the
-# WAVESIM_PYTHON / WAVESIM_SOLVER_PATH environment variables, which override an empty
+# WAVESIM_SOLVER_PYTHON / WAVESIM_SOLVER_PATH environment variables, which override an empty
 # value. The results folder defaults to a subdirectory of FreeCAD's app data.
 DEFAULTS = {
-    "wavesim_python": "",
+    "solver_python": "",
     "solver_path": "",
     # Where run output (job working dirs with results.npz/summary.json) lands.
     "wavesim_results": os.path.join(
@@ -85,7 +85,7 @@ DEFAULTS = {
 
 # Environment variable that overrides each key when the stored value is absent.
 _ENV_OVERRIDES = {
-    "wavesim_python": "WAVESIM_PYTHON",
+    "solver_python": "WAVESIM_SOLVER_PYTHON",
     "solver_path": "WAVESIM_SOLVER_PATH",
     "wavesim_results": "WAVESIM_RESULTS",
     "ngspice_dll": "WAVESIM_NGSPICE_DLL",
@@ -160,9 +160,9 @@ def get(key):
     return load()[key]
 
 
-def get_wavesim_python():
+def get_solver_python():
     """Path to the external Python interpreter that runs the solver."""
-    return get("wavesim_python")
+    return get("solver_python")
 
 
 def get_solver_path():
@@ -392,7 +392,7 @@ if _GUI_AVAILABLE:
             layout = QtWidgets.QVBoxLayout(self)
 
             form = QtWidgets.QFormLayout()
-            self._python_edit = QtWidgets.QLineEdit(current["wavesim_python"])
+            self._python_edit = QtWidgets.QLineEdit(current["solver_python"])
             self._path_edit = QtWidgets.QLineEdit(current["solver_path"])
             self._path_edit.setPlaceholderText("Empty: use the bundled solver")
             self._results_edit = QtWidgets.QLineEdit(current["wavesim_results"])
@@ -651,7 +651,7 @@ if _GUI_AVAILABLE:
 
             if save(
                 {
-                    "wavesim_python": python_path,
+                    "solver_python": python_path,
                     "solver_path": repo_path,
                     "wavesim_results": results_path,
                     "ngspice_dll": ngspice_dll,

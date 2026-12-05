@@ -53,7 +53,7 @@ class RunTests(DocTestCase):
         self.assertEqual(info["backend"], "numpy")
         self.assertGreater(info["grid"]["Nx"], 0)
         self.assertTrue(any("absorber" in w for w in info["warnings"]))
-        python = settings.get_wavesim_python()
+        python = settings.get_solver_python()
         if not python or not os.path.isfile(python):
             self.skipTest("Wavesim Python not configured")
         runner = api.runner_path()["runner"]

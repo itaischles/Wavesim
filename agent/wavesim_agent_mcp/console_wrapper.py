@@ -5,7 +5,7 @@ This file is a **standalone script**: the harness launches it with the *Wavesim*
 Python (the interpreter that can import numpy/wavesim), not the harness venv, so
 it must stay stdlib-only and must not import ``wavesim_agent_mcp``::
 
-    <wavesim_python> console_wrapper.py --runner <runner.py> --workdir <run_dir>
+    <solver_python> console_wrapper.py --runner <runner.py> --workdir <run_dir>
                                         [--title TEXT] [--env KEY=VAL ...]
 
 Why a wrapper rather than starting ``runner.py`` directly in a new console:

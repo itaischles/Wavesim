@@ -5,7 +5,7 @@ A **standalone script**, executed by the *solver* Python (the conda
 interpreter), never by FreeCAD's. Stdlib-only, so it cannot break on whatever
 the solver environment does or does not have::
 
-    <wavesim_python> console_runner.py --runner <runner.py> --workdir <run dir>
+    <solver_python> console_runner.py --runner <runner.py> --workdir <run dir>
                                        [--title TEXT] [--percent]
 
 The FreeCAD side starts it with ``CREATE_NEW_CONSOLE`` and returns at once, so

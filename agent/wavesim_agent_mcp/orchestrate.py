@@ -56,7 +56,7 @@ def _export(ctx: AgentContext, run_dir: Path, steps: int | None) -> dict:
 
 
 def _launch(ctx: AgentContext, run_dir: Path, title: str) -> int:
-    return runs.launch(run_dir, ctx.require("wavesim_python"), ctx.runner_path(),
+    return runs.launch(run_dir, ctx.require("solver_python"), ctx.runner_path(),
                        title, env=_env(ctx))
 
 

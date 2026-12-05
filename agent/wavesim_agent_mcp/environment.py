@@ -86,7 +86,7 @@ def check_environment() -> dict:
                        EXPECTED_API_VERSION))
             items.append(_item("Agent bridge token/version", False, str(exc), fix))
 
-    py = cfg.get("wavesim_python") or ""
+    py = cfg.get("solver_python") or ""
     probe = {}
     if py and Path(py).is_file():
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -99,10 +99,10 @@ def check_environment() -> dict:
         except Exception as exc:  # noqa: BLE001
             probe = {"error": str(exc)}
     for mod in REQUIRED_MODULES:
-        value = probe.get(mod, "not checked (wavesim_python not set)" if not py else
+        value = probe.get(mod, "not checked (solver_python not set)" if not py else
                           probe.get("error", "?"))
         ok = bool(value) and not str(value).startswith(("MISSING", "not checked", "?"))
-        fix = ("set_config('wavesim_python', ...) and set_config('solver_path', ...)"
+        fix = ("set_config('solver_python', ...) and set_config('solver_path', ...)"
                if mod == "wavesim_solver" else
                '"{}" -m pip install --user {}'.format(
                    py or "<wavesim python>", "pillow" if mod == "PIL" else mod))

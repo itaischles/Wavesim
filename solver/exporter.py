@@ -4,7 +4,7 @@
 Runs in the **Wavesim Python** (numpy/scipy/matplotlib/pillow + the ``wavesim_solver``
 repo on ``sys.path``), never in FreeCAD::
 
-    <wavesim_python> exporter.py <run_dir> <out_dir> [--z0 50]
+    <solver_python> exporter.py <run_dir> <out_dir> [--z0 50]
                                  [--project-slug NAME] [--mp4]
 
 *run_dir* is either an ordinary run folder (``results.npz`` + ``summary.json`` +

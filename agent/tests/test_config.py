@@ -89,7 +89,7 @@ def test_path_validation(tmp_path):
     assert C.set_config("solver_path", str(ws))["ok"]
 
     assert not C.set_config("solver_path", str(tmp_path / "missing"))["ok"]
-    assert not C.set_config("wavesim_python", str(tmp_path / "python.exe"))["ok"]
+    assert not C.set_config("solver_python", str(tmp_path / "python.exe"))["ok"]
 
     pr = tmp_path / "projects" / "nested"
     r = C.set_config("projects_root", str(pr))
@@ -109,20 +109,20 @@ def test_projects_root_not_writable(tmp_path):
 
 @pytest.mark.skipif(not (REAL_PY.is_file() and (REAL_WAVESIM / "wavesim_solver" / "__init__.py")
                          .is_file()), reason="real Wavesim Python not installed")
-def test_real_wavesim_python():
+def test_real_solver_python():
     assert C.set_config("solver_path", str(REAL_WAVESIM))["ok"]
-    r = C.set_config("wavesim_python", str(REAL_PY))
+    r = C.set_config("solver_python", str(REAL_PY))
     assert r["ok"], r
     assert "wavesim" in r["message"] and "numpy" in r["message"]
 
 
-def test_wavesim_python_import_failure(tmp_path):
+def test_solver_python_import_failure(tmp_path):
     import sys
     ws = tmp_path / "ws"
     (ws / "wavesim_solver").mkdir(parents=True)
     (ws / "wavesim_solver" / "__init__.py").write_text("raise ImportError('broken wavesim_solver')\n")
     assert C.set_config("solver_path", str(ws))["ok"]
-    r = C.set_config("wavesim_python", sys.executable)
+    r = C.set_config("solver_python", sys.executable)
     assert not r["ok"]
     # numpy is not in the harness venv either; any import failure is reported
     assert "imports failed" in r["message"]
@@ -130,12 +130,12 @@ def test_wavesim_python_import_failure(tmp_path):
 
 def test_read_workbench_settings_and_compare(tmp_path):
     s = tmp_path / "wavesim_settings.json"
-    s.write_text(json.dumps({"wavesim_python": "C:/Program Files/Python314/python.exe",
+    s.write_text(json.dumps({"solver_python": "C:/Program Files/Python314/python.exe",
                              "solver_path": "C:/Users/X/Desktop/Wavesim",
                              "ngspice_dll": "", "backend": "numba", "colormap_bands": 12}))
     ws = C.read_workbench_settings(s)
     assert "colormap_bands" not in ws and ws["backend"] == "numba"
-    cfg = dict(C.DEFAULTS, wavesim_python=r"c:\program files\python314\python.exe",
+    cfg = dict(C.DEFAULTS, solver_python=r"c:\program files\python314\python.exe",
                solver_path=r"C:\Users\X\Desktop\Other", backend="auto",
                ngspice_dll=r"C:\ng.dll")
     diffs = C.compare_with_workbench(cfg, ws)

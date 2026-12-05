@@ -5,7 +5,7 @@ The progress parser is only as good as the logs it was tested against, so these
 are *real* ``runner.py`` outputs rather than hand-written imitations. Run under
 the **Wavesim Python** (it needs numpy to write ``materials.npz``)::
 
-    <wavesim_python> tests/data/record_runner_logs.py [--runner PATH] [--solver-path DIR]
+    <solver_python> tests/data/record_runner_logs.py [--runner PATH] [--solver-path DIR]
 
 Both paths default to the workbench's own ``wavesim_settings.json`` (found under
 ``%APPDATA%\\FreeCAD``), so no machine-specific path lives here. For each case it

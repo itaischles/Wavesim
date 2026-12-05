@@ -216,7 +216,7 @@ def run_job(workdir, n_steps, parent=None, message="Running FDTD simulation...",
     except ImportError:  # older FreeCAD shims expose widgets under QtGui
         from PySide import QtGui as QtWidgets
 
-    python_exe = settings.get_wavesim_python()
+    python_exe = settings.get_solver_python()
     if not os.path.isfile(python_exe):
         QtWidgets.QMessageBox.critical(
             parent, "Wavesim Run",
@@ -583,7 +583,7 @@ def start_console_run(workdir, on_done, parent=None, title="Wavesim",
             "cancel it, or wait for it to finish.".format(workdir))
         return False
 
-    python_exe = settings.get_wavesim_python()
+    python_exe = settings.get_solver_python()
     for path, what in ((python_exe, "Solver Python interpreter"),
                        (RUNNER_PATH, "runner.py"),
                        (CONSOLE_RUNNER_PATH, "console_runner.py")):

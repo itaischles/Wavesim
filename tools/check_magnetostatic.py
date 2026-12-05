@@ -232,7 +232,7 @@ def run_job(spec, arrays):
     env = dict(os.environ)
     env["WAVESIM_SOLVER_PATH"] = settings.get_solver_path()
     proc = subprocess.run(
-        [settings.get_wavesim_python(), os.path.join(WB, "solver", "runner.py"),
+        [settings.get_solver_python(), os.path.join(WB, "solver", "runner.py"),
          workdir], env=env, capture_output=True, text=True)
     summary_path = os.path.join(workdir, "summary.json")
     if proc.returncode != 0 or not os.path.exists(summary_path):

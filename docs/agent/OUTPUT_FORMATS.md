@@ -9,7 +9,7 @@ Touchstone, PNG, GIF, Markdown and JSON. In a project, that tree is
 `outputs/<run folder name>/` (see the harness project layout).
 
 ```
-<wavesim_python> exporter.py <run_dir> <out_dir> [--z0 50] [--project-slug NAME] [--mp4]
+<solver_python> exporter.py <run_dir> <out_dir> [--z0 50] [--project-slug NAME] [--mp4]
 ```
 
 | argument | meaning |

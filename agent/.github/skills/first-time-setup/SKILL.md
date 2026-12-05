@@ -17,7 +17,7 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
   confirm or correct it. Never guess a path — ask.
 - Configuration is written **only** with `set_config(key, value)`. It validates
   before saving; if `ok` is false, show `message` and ask again.
-- `solver_path` must be set **before** `wavesim_python` (the interpreter check
+- `solver_path` must be set **before** `solver_python` (the interpreter check
   imports `wavesim_solver` from it).
 - **Never change FreeCAD's own settings.** If `check_environment` reports
   "Agent config agrees with workbench settings" as failing, show both values and
@@ -58,7 +58,7 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
 5. **Wavesim repository** (`solver_path`): the folder that contains the
    `wavesim_solver/` package, normally the bundled `solver` folder
    (`<workbench_path>\solver`). Why: the solver code. → `set_config`.
-6. **Wavesim Python** (`wavesim_python`): the interpreter (conda env or venv
+6. **Wavesim Python** (`solver_python`): the interpreter (conda env or venv
    `python.exe`) that has `numpy scipy numba matplotlib pillow` and can import
    `wavesim_solver`. Why: runs execute in it, in a visible console window.
    → `set_config`; then `check_environment` and read the

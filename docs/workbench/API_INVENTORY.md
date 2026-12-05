@@ -1453,7 +1453,7 @@ variables that override them:
 
 | Key | Environment override |
 |---|---|
-| `wavesim_python` | `WAVESIM_PYTHON` |
+| `solver_python` | `WAVESIM_SOLVER_PYTHON` |
 | `solver_path` | `WAVESIM_SOLVER_PATH` |
 | `wavesim_results` | `WAVESIM_RESULTS` |
 | `ngspice_dll` | `WAVESIM_NGSPICE_DLL` |
