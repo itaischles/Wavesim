@@ -15,7 +15,7 @@ The API is one module, imported in FreeCAD's Python console (View → Panels →
 Python console):
 
 ```python
-from wavesim_gui import api
+from wavesim_workbench import api
 ```
 
 Every toolbar command has a function that does the same, and the API adds the
@@ -36,8 +36,9 @@ fillets and chamfers, and STEP import. The rules are the same throughout:
   parameter on every recompute ([Section 3.4](03-concepts.md#34-parametric-models-expressions-and-varsets)).
 
 `help()` on any function gives its arguments, units and an example. The
-workbench folder's `docs/API_INVENTORY.md` lists every function beside the
-toolbar command or panel it replaces.
+[scripting API reference](../workbench/API_INVENTORY.md)
+(`docs/workbench/API_INVENTORY.md` in the Wavesim folder) lists every function
+beside the toolbar command or panel it replaces.
 
 **There is no function that runs the solver.** A scripted run takes three
 steps: export the job to a folder, run the solver on it as in [Section 12.4](12-workbench-and-solver.md#124-re-running-a-stored-job), and
@@ -45,7 +46,7 @@ load the results into the tree. The script below builds the parallel-plate
 capacitor of [Section 4.2](04-quick-start.md#42-a-parallel-plate-capacitor) in this way:
 
 ```python
-from wavesim_gui import api
+from wavesim_workbench import api
 import subprocess
 
 doc = App.newDocument("plates")
@@ -100,10 +101,10 @@ folder alone. FreeCAD waits while `subprocess.run` runs the solver.
 
 The Agent bridge lets the **Wavesim AI agent** build and run simulations in an
 open FreeCAD window, where every step it takes can be seen as it happens. The
-agent runs in VS Code through an MCP server, which is installed and configured
-from the Wavesim-AI-Agent repository
-([github.com/itaischles/Wavesim-AI-Agent](https://github.com/itaischles/Wavesim-AI-Agent)).
-This section covers only the FreeCAD side.
+agent runs in VS Code through an MCP server, which lives in the `agent` folder
+of the Wavesim folder and is installed and configured as its
+[README](../../agent/README.md) describes. This section covers only the
+FreeCAD side.
 
 1. **Switch the bridge on.** Press <kbd>Agent Bridge On/Off</kbd>, beside
    <kbd>Settings…</kbd>. The button is shown pressed, and the status bar reads
@@ -145,7 +146,7 @@ report, a spreadsheet or a circuit simulator. It runs in the solver's Python,
 not in FreeCAD, and needs `matplotlib` there:
 
 ```
-<your solver environment>\python.exe <workbench folder>\exporter.py <run folder> <output>
+<your solver environment>\python.exe <Wavesim folder>\solver\exporter.py <run folder> <output>
 ```
 
 `<run folder>` is an ordinary run folder ([Section 12.2](12-workbench-and-solver.md#122-what-is-written-to-disk)) or a

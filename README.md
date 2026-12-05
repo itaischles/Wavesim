@@ -122,11 +122,7 @@ component.
 - The [user manual](docs/manual/README.md) explains the
   numerical methods and gives worked examples
   ([example documents](docs/manual/examples/)). It also covers the
-  scripting API, the Agent bridge and the results exporter in an appendix. Its
-  installation chapter (Chapter 2) predates the combined repository: follow
-  [Installation](#installation) above instead. The solver is bundled, the
-  folder name is free, and there is no *Wavesim repository* setting. It
-  also uses the package and folder names of version 0.3.
+  scripting API, the Agent bridge and the results exporter in an appendix.
 - [Scripting API](docs/workbench/API_INVENTORY.md) and
   [Agent bridge](docs/workbench/AGENT_BRIDGE.md) references.
 - [Solver setup](docs/solver/HOW_TO_SET_UP.md) and

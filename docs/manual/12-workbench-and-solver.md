@@ -14,8 +14,8 @@ Pythons ([Section 2.1](02-installation-and-setup.md#21-requirements)). They shar
    a `Voxelizing geometry...` progress window, unless the last voxelisation can
    be reused ([Section 8.6](08-full-wave.md#86-running-a-simulation)).
 2. It starts the **solver** as a separate process, in a console window of its
-   own: the solver's Python, running the workbench's `runner.py` on that
-   folder.
+   own: the solver's Python, running the bundled solver's `solver\runner.py`
+   on that folder.
 3. The solver reads the folder, runs the simulation, and writes its results
    back into it.
 4. The workbench reads the results and builds the Results group in the tree.
@@ -25,7 +25,7 @@ Pythons ([Section 2.1](02-installation-and-setup.md#21-requirements)). They shar
 ```mermaid
 flowchart LR
     W["<b>FreeCAD + workbench</b><br/><i>the front end</i><br/><br/>· your CAD geometry<br/>· materials, ports, monitors<br/>· builds the grid<br/>· voxelises the solids<br/>· draws the results"]
-    S["<b>Wavesim solver</b><br/><i>the back end</i><br/><br/>· its own repository<br/>· its own Python<br/>· solves Maxwell's equations<br/>· knows nothing of CAD<br/>· writes the results"]
+    S["<b>Wavesim solver</b><br/><i>the back end</i><br/><br/>· bundled in solver/<br/>· its own Python<br/>· solves Maxwell's equations<br/>· knows nothing of CAD<br/>· writes the results"]
     W -- "job.json<br/>materials.npz" --> S
     S -- "results.npz<br/>summary.json" --> W
     style W fill:#f3f4f6,stroke:#2f6fb0,color:#1c1f23
@@ -89,21 +89,21 @@ next run voxelises again.
 ## 12.3 Compute backends
 
 > [!CAUTION]
-> **v0.3 has no GPU support**
+> **Wavesim has no GPU support yet**
 >
 > Simulations run on the CPU, across all its cores. Choose
 > `Numba (multicore CPU)`, or leave
 > `Automatic (CUDA GPU if available, else Numba)` on a machine without an
 > NVIDIA GPU.
 
-The Settings dialog lists four backends. In v0.3 they behave as follows:
+The Settings dialog lists four backends. They behave as follows:
 
 <a id="table-12-2"></a>
 *Table 12.2: The solver backends offered in Settings.*
 
 | Setting | What happens |
 |---|---|
-| Automatic | Selects Numba, the multicore CPU backend, for any run with conformal PEC or a lossy material. That is the usual case, since conformal PEC is on in every new simulation. On a machine with an NVIDIA GPU, a run with neither goes to the GPU, which v0.3 does not support; on such a machine, choose Numba. |
+| Automatic | Selects Numba, the multicore CPU backend, for any run with conformal PEC or a lossy material. That is the usual case, since conformal PEC is on in every new simulation. On a machine with an NVIDIA GPU, a run with neither goes to the GPU, which is not supported; on such a machine, choose Numba. |
 | CUDA GPU | Not supported. Any run with conformal PEC or a lossy material is refused with an error. |
 | Numba | The supported backend. |
 | NumPy | Much slower; kept as a reference implementation. |
@@ -123,10 +123,10 @@ A run folder holds everything the solver needs, so a run can be repeated from a
 terminal, without FreeCAD:
 
 ```
-<your solver environment>\python.exe <workbench folder>\runner.py <run folder>
+<your solver environment>\python.exe <Wavesim folder>\solver\runner.py <run folder>
 ```
 
-`<workbench folder>` is the installed `wavesim-workbench` folder ([Chapter 2](02-installation-and-setup.md)),
+`<Wavesim folder>` is the Wavesim folder in FreeCAD's `Mod` folder ([Section 2.2](02-installation-and-setup.md#22-installation)),
 and `<run folder>` is, for example, `<results folder>\<document name>\run`. The
 solver prints its progress as `PROGRESS` and `STATUS` lines and ends with a
 line beginning `DONE`, replacing `results.npz` and `summary.json` in that
@@ -134,8 +134,9 @@ folder.
 
 This suits a run on another machine, or one that should outlive FreeCAD, which
 can be closed meanwhile. The `"backend"` entry in `job.json` can also be
-changed before re-running. `job.json` names the Wavesim repository by its full
-path, so on another machine, update `"wavesim_path"` to match.
+changed before re-running. The only path `job.json` holds is
+`"ngspice_dll"`, the ngspice library of [Section 2.3](02-installation-and-setup.md#23-the-settings-dialog); for a job with SPICE
+ports on another machine, update it to match.
 
 <kbd>Run Simulation</kbd> does not rebuild the Results group after a re-run.
 Most entries read `results.npz` when they open ([Section 11.1](11-results.md#111-the-results-tree)), so they show the

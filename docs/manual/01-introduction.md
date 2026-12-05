@@ -29,12 +29,13 @@ The workbench (front end) and the Wavesim solver (back end) are separate
 programs that communicate through files on disk.
 
 The workbench lives inside FreeCAD. It knows about geometry, materials, ports
-and monitors; it does *no* physics. The solver is its own project, installed
-separately. It knows nothing about FreeCAD, CAD geometry or the user interface.
-It is handed a grid, some material arrays and a list of what to record, and it
-solves Maxwell's equations on that grid.
+and monitors; it does *no* physics. The solver is bundled with the workbench, in
+its `solver` folder, but runs in a Python of its own. It knows nothing about
+FreeCAD, CAD geometry or the user interface. It is handed a grid, some material
+arrays and a list of what to record, and it solves Maxwell's equations on that
+grid.
 
-Each is installed and configured separately; hence the two Python installations
+Each runs in its own Python; hence the two Python installations
 ([Chapter 2](02-installation-and-setup.md)) and the run folder left on disk ([Chapter 12](12-workbench-and-solver.md)). This manual is about
 the front end: what you do in FreeCAD and how to use the workbench.
 

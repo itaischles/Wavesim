@@ -25,8 +25,8 @@ count, with an `electrostatic` block for an electrostatic run and a
 `magnetostatic` block, holding the Set Current `loops` and the Current `ports`,
 for a magnetostatic one. `origin_m` gives the world position of the domain's
 minimum corner, in metres, so that a solver coordinate plus `origin_m` is a
-FreeCAD coordinate; the solver does not read it. `backend` and `wavesim_path`
-are the entries worth editing by hand ([Section 12.4](12-workbench-and-solver.md#124-re-running-a-stored-job)).
+FreeCAD coordinate; the solver does not read it. `backend` is the
+entry worth editing by hand ([Section 12.4](12-workbench-and-solver.md#124-re-running-a-stored-job)).
 
 **`materials.npz`** holds one $N_x \times N_y \times N_z$ array per quantity
 and field component: `eps_x`, `eps_y`, `eps_z`, `mu_x`, `mu_y`, `mu_z` and

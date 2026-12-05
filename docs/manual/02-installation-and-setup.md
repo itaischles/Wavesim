@@ -5,11 +5,12 @@
 ## 2.1 Requirements
 
 - FreeCAD 1.1.
-- The Wavesim solver repository: the folder that contains the `wavesim`
-  package folder.
-- A separate Python 3.10 or newer with `numpy`, `scipy` and `numba`. SPICE
-  co-simulation additionally requires `PySpice` and the ngspice shared library,
-  and the results exporter `matplotlib` ([Section C.3](c-scripting-and-agent-bridge.md#c3-the-results-exporter)).
+- A separate Python 3.10 or newer with `numpy`, `scipy`, `numba`,
+  `matplotlib` and `pillow`. SPICE co-simulation additionally requires
+  `PySpice` and the ngspice shared library, and MP4 animations from the results
+  exporter need `ffmpeg` on `PATH` ([Section C.3](c-scripting-and-agent-bridge.md#c3-the-results-exporter)).
+
+The solver itself is bundled with the workbench and needs no installation.
 
 A second Python is required because FreeCAD's bundled interpreter lacks the
 solver's numerical stack, while the solver's interpreter cannot open a FreeCAD
@@ -34,24 +35,32 @@ flowchart LR
 
 ## 2.2 Installation
 
-**Workbench.** Copy the workbench folder into FreeCAD's `Mod` folder. On
-Windows this is `%APPDATA%\FreeCAD\v1-1\Mod\`, and elsewhere the `Mod`
-subfolder of the path returned by `FreeCAD.getUserAppDataDir()` in FreeCAD's
-Python console. **The folder must be named `wavesim-workbench`**, since the
-workbench locates its icons and solver launcher by that name. Restart FreeCAD.
+**Workbench.** Clone the Wavesim repository into FreeCAD's `Mod` folder, or
+download it as a ZIP and unpack it there. On Windows this is
+`%APPDATA%\FreeCAD\v1-1\Mod\`, and elsewhere the `Mod` subfolder of the path
+returned by `FreeCAD.getUserAppDataDir()` in FreeCAD's Python console. In
+PowerShell:
 
-**Solver environment.** Create a Python environment with the three packages,
+```
+git clone https://github.com/itaischles/Wavesim "$env:APPDATA\FreeCAD\v1-1\Mod\wavesim"
+```
+
+Any folder name works; `wavesim` is recommended. Keep only one copy of Wavesim
+in `Mod`. Restart FreeCAD.
+
+**Solver environment.** Create a Python environment with the five packages,
 for example with conda:
 
 ```
 conda create -n wavesim python=3.11 -y
-conda install -n wavesim numpy scipy -y
+conda install -n wavesim numpy scipy matplotlib pillow -y
 conda run -n wavesim pip install numba
 ```
 
-A `venv` with `pip` is equally suitable. The Wavesim repository may be placed
-anywhere on disk. It need not be installed into the environment, as the
-workbench adds it to the solver's search path at each run.
+A `venv` with `pip install numpy scipy numba matplotlib pillow` is equally
+suitable. The solver itself is the `solver` folder of the workbench, and the
+workbench always runs that copy; nothing else needs to be installed into the
+environment.
 
 **SPICE co-simulation (optional).** Install `PySpice` into the same environment
 and obtain the ngspice *shared library* (`ngspice.dll` on Windows), not the
@@ -60,17 +69,15 @@ console program. It is required only for the features in [Appendix A](a-advanced
 ## 2.3 The Settings dialog
 
 The dialog opens from the <kbd>Settings…</kbd> button, the last on the Wavesim
-toolbar, or from the Wavesim menu ([Figure 2.2](#figure-2-2)). Its nine rows are:
+toolbar, or from the Wavesim menu ([Figure 2.2](#figure-2-2)). Its eight rows are:
 
 - **Solver Python interpreter:** the `python.exe` of the solver environment.
-- **Wavesim repository:** the folder that *contains* the `wavesim` package
-  folder, not the package folder itself.
 - **Results output folder:** the runs of each document are written to a
   subfolder named after the document; by default beside FreeCAD's user data.
   [Chapter 12](12-workbench-and-solver.md) lists its contents.
 - **ngspice.dll:** required only for SPICE ports.
 - **Solver backend:** leave on Automatic. The CUDA GPU option is listed, but
-  **v0.3 has no GPU support** ([Section 12.3](12-workbench-and-solver.md#123-compute-backends)).
+  **Wavesim has no GPU support yet** ([Section 12.3](12-workbench-and-solver.md#123-compute-backends)).
 - **Voxelisation:** the number of processes used to slice the geometry before
   the solver starts. `Serial (one process)` gives the same result, more slowly.
 - **Voxelisation reuse:** **Reuse the last one when the model is unchanged**,
@@ -99,17 +106,14 @@ restarting FreeCAD.
    The Wavesim toolbar appears, with the cross-section toolbar below it.
    Otherwise, the Report view (View → Panels → Report view) contains a line
    beginning `Wavesim: failed to load`.
-2. **The repository is found.** If FreeCAD was started before the repository
-   was set, the Report view shows `Wavesim: solver path not found:`. The warning
-   is harmless once the setting is saved.
-3. **The solver environment is complete.** The following command prints
-   nothing if all three packages are installed:
+2. **The solver environment is complete.** The following command prints
+   nothing if all five packages are installed:
 
    ```
-   <your solver environment>\python.exe -c "import numpy, scipy, numba"
+   <your solver environment>\python.exe -c "import numpy, scipy, numba, matplotlib, PIL"
    ```
 
-4. **A run completes.** Save a new document and press
+3. **A run completes.** Save a new document and press
    <kbd>New Simulation</kbd>, then <kbd>Run Simulation</kbd>. With no bodies
    assigned to a material, the workbench runs a small demo box and reports
    `Wavesim: no materials assigned; running the demo box.` The solver opens in
@@ -121,7 +125,6 @@ restarting FreeCAD.
 
 On failure, an error box gives the cause. `Solver Python interpreter not found:`
 indicates a wrong interpreter path. `The solver run failed:` followed by
-`ModuleNotFoundError` indicates a package missing from the solver environment,
-or a wrong repository path.
+`ModuleNotFoundError` indicates a package missing from the solver environment.
 
 [Contents](README.md) · Previous: [1 Introduction](01-introduction.md) · Next: [3 Concepts and the document tree](03-concepts.md)

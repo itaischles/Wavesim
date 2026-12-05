@@ -9,8 +9,9 @@ with a resistor solved magnetostatically ([Section 4.3](#43-a-ring-with-a-resist
 in the order of [Figure 1.2](01-introduction.md#figure-1-2), each step names the section that covers it in
 depth, and each has a result that is checked against an analytic value. The
 finished documents, saved without results, are `manual_coax.FCStd`,
-`manual_capacitor.FCStd` and `manual_inductor.FCStd` in the workbench folder's
-`manual/examples`.
+`manual_capacitor.FCStd` and `manual_inductor.FCStd` in the
+[examples](examples/) folder beside this manual (`docs/manual/examples` in the
+Wavesim folder).
 
 ## 4.1 A coaxial line
 
