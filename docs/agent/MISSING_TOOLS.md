@@ -25,7 +25,7 @@ agent does meanwhile.
 | 12 | **Dispersive / anisotropic materials** | Metals at optical frequencies, ferrites, plasmas | `create_material(model="drude", ...)` | Missing-tool report. |
 | 13 | Solver performance settings (numba thread count, voxelisation process count) | Manual mentions them; long runs | `set_config("threads", N)` | Not offered. |
 
-## Documentation mismatches in `docs/TOOLS.md` (generated from the workbench docstrings)
+## Documentation mismatches in `TOOLS.md` (generated from the workbench docstrings)
 
 | # | Where | Problem | Workaround in the skills |
 |---|---|---|---|

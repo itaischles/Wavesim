@@ -8,9 +8,6 @@ __pycache__/
 # Architecture map: local working doc at the root
 /ARCHITECTURE.md
 
-# Legacy root-level solver checkout (the solver is now bundled under solver/)
-/wavesim/
-
 # Solver run output
 wavesim_results/
 
@@ -25,8 +22,8 @@ tools/static_modes_baseline.json
 
 # User manual: sources, figures and notes stay local. Only the built PDF and the
 # example documents are tracked.
-workbench/manual/*
-!workbench/manual/wavesim-manual-v0.3.pdf
-!workbench/manual/examples/
-workbench/manual/examples/*
-!workbench/manual/examples/*.FCStd
+docs/manual/*
+!docs/manual/wavesim-manual-v0.3.pdf
+!docs/manual/examples/
+docs/manual/examples/*
+!docs/manual/examples/*.FCStd

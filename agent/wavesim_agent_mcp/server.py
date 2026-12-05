@@ -866,7 +866,7 @@ def export_results(run_id: Annotated[str, Field(description="Finished run (or ma
     """Export a finished run to outputs/<run>/: CSV (time series with t_s first, spectra
     with f_Hz), PNG plots, GIF animations of snapshots, Touchstone .sNp for ports,
     electrostatic capacitance/charges, summary.md and manifest.json (see
-    docs/OUTPUT_FORMATS.md). Updates outputs/INDEX.md."""
+    docs/agent/OUTPUT_FORMATS.md). Updates outputs/INDEX.md."""
     project = ctx.require_project()
     ctx.auto_archive()
     run_dir = project.run_dir(run_id)

@@ -8,11 +8,11 @@ than your project's `SPECS.md` / `PARAMS.md` and its own configuration.
 
 ## Before you start
 
-1. Install and configure everything as described in the [README](../README.md)
+1. Install and configure everything as described in the [README](../../agent/README.md)
    (venv, Wavesim workbench `master`, Wavesim Python).
 2. Open the repository's `agent` folder (not the repository root) in VS Code.
    The `wavesim` MCP server is registered by
-   [.vscode/mcp.json](../.vscode/mcp.json); start it from the MCP view or the
+   [.vscode/mcp.json](../../agent/.vscode/mcp.json); start it from the MCP view or the
    chat tools picker if VS Code asks.
 3. Start **FreeCAD 1.1**, switch to the Wavesim workbench and press
    **Agent Bridge On/Off** (chain-link icon next to *Settings*; status bar:
@@ -21,7 +21,7 @@ than your project's `SPECS.md` / `PARAMS.md` and its own configuration.
 4. In the Chat view, pick the agent **Wavesim** from the agent picker.
 
 **With Claude Code instead of Copilot:** in step 2 the server is registered by
-[.mcp.json](../.mcp.json) — approve `wavesim` when Claude Code asks (check with
+[.mcp.json](../../agent/.mcp.json) — approve `wavesim` when Claude Code asks (check with
 `/mcp`). In step 4, start a new Claude Code chat in this folder and type
 `/wavesim`, optionally followed by your request. The phase skills below are not
 separate slash commands in Claude Code; just tell the agent what you want.

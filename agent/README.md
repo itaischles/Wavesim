@@ -17,8 +17,9 @@ VS Code chat ──MCP stdio──► wavesim_agent_mcp ──XML-RPC 127.0.0.1�
                                    └──subprocess──► runner.py / exporter.py in the Wavesim Python (visible console)
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
-[docs/TOOLS.md](docs/TOOLS.md) for the tool catalogue.
+See [ARCHITECTURE.md](../docs/agent/ARCHITECTURE.md) for details and
+[TOOLS.md](../docs/agent/TOOLS.md) for the tool catalogue. All agent
+documentation is in the repository's [docs/agent](../docs/agent/) folder.
 
 ## Requirements
 
@@ -26,8 +27,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
 * **FreeCAD 1.1** (bundled Python 3.11).
 * The **Wavesim workbench** (current `master`, which includes the scripting API
   and the Agent bridge), installed as
-  `%APPDATA%\FreeCAD\v1-1\Mod\wavesim` (the legacy
-  `wavesim-workbench` folder remains supported).
+  `%APPDATA%\FreeCAD\v1-1\Mod\wavesim`.
 * A Python (≥ 3.10) with `numpy scipy numba matplotlib pillow` for the solver
   bundled under `solver/` (the "Wavesim Python"; the workbench's Settings dialog
   calls it *Solver Python interpreter*). Optional: `PySpice` + ngspice for SPICE
@@ -64,8 +64,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details and
    | key | meaning |
    |---|---|
    | `freecad_bin` | FreeCAD's `bin` folder |
-   | `workbench_path` | the workbench folder (contains `runner.py`) |
-   | `solver_path` | the folder containing `wavesim/`: normally `<workbench>\kernel` |
+   | `workbench_path` | the Wavesim repository folder in `Mod` (contains `solver\runner.py`) |
+   | `solver_path` | the folder containing `wavesim_solver/`; leave empty for the bundled `<workbench_path>\solver` |
    | `wavesim_python` | the Wavesim Python executable |
    | `projects_root` | folder for agent projects |
    | `rpc_host` / `rpc_port` | always `127.0.0.1` / default `9875` |
@@ -109,9 +109,9 @@ and skills from `.github/` and maps the Copilot specifics to Claude Code. Claude
 Code itself has file-edit and terminal tools; the agent's rules forbid using
 them, but unlike Copilot this is not enforced by a tool list.
 
-See [docs/USING_THE_AGENT.md](docs/USING_THE_AGENT.md) for the user guide,
-[docs/AGENT_TEST_LOG.md](docs/AGENT_TEST_LOG.md) for the test scenarios and
-[docs/MISSING_TOOLS.md](docs/MISSING_TOOLS.md) for known tool gaps.
+See [USING_THE_AGENT.md](../docs/agent/USING_THE_AGENT.md) for the user guide,
+[AGENT_TEST_LOG.md](../docs/agent/AGENT_TEST_LOG.md) for the test scenarios and
+[MISSING_TOOLS.md](../docs/agent/MISSING_TOOLS.md) for known tool gaps.
 
 ## Tests
 
@@ -139,16 +139,16 @@ cd $env:APPDATA\FreeCAD\v1-1\Mod\wavesim
 
 ## Documentation
 
-* [docs/TOOLS.md](docs/TOOLS.md) — every tool: purpose, arguments with units,
+* [TOOLS.md](../docs/agent/TOOLS.md) — every tool: purpose, arguments with units,
   returns, errors, example call.
-* [docs/PARAMS_FORMAT.md](docs/PARAMS_FORMAT.md) — PARAMS.md syntax, units,
+* [PARAMS_FORMAT.md](../docs/agent/PARAMS_FORMAT.md) — PARAMS.md syntax, units,
   expressions, sync and binding.
-* [docs/PROJECT_LAYOUT.md](docs/PROJECT_LAYOUT.md) — project folders, run files,
+* [PROJECT_LAYOUT.md](../docs/agent/PROJECT_LAYOUT.md) — project folders, run files,
   fingerprints and automatic archiving.
-* [docs/OUTPUT_FORMATS.md](docs/OUTPUT_FORMATS.md) — exported results.
-* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, threads, security.
-* [docs/USING_THE_AGENT.md](docs/USING_THE_AGENT.md) — user guide for the Wavesim
+* [OUTPUT_FORMATS.md](../docs/agent/OUTPUT_FORMATS.md) — exported results.
+* [ARCHITECTURE.md](../docs/agent/ARCHITECTURE.md) — components, threads, security.
+* [USING_THE_AGENT.md](../docs/agent/USING_THE_AGENT.md) — user guide for the Wavesim
   agent.
-* [docs/MISSING_TOOLS.md](docs/MISSING_TOOLS.md) — missing tools and known
+* [MISSING_TOOLS.md](../docs/agent/MISSING_TOOLS.md) — missing tools and known
   limitations.
-* [docs/AGENT_TEST_LOG.md](docs/AGENT_TEST_LOG.md) — agent acceptance scenarios.
+* [AGENT_TEST_LOG.md](../docs/agent/AGENT_TEST_LOG.md) — agent acceptance scenarios.

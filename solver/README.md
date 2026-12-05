@@ -12,7 +12,7 @@ on the same code, with uniform or graded spacing. Boundaries are **CPML**
 modal ports. The same grid and geometry also feed 3D **electrostatic** and
 **magnetostatic** solvers for capacitance and inductance extraction.
 
-The import package is named `wavesim`.
+The import package is named `wavesim_solver`.
 
 ---
 
@@ -119,7 +119,7 @@ The import package is named `wavesim`.
 
 The only hard dependencies are `numpy`, `scipy`, `matplotlib`, and `pillow`
 (`numba` is optional, for the faster backend). Use conda **or** a plain-Python
-`venv` + `pip` — either works. See [docs/HOW_TO_SET_UP.md](docs/HOW_TO_SET_UP.md)
+`venv` + `pip` — either works. See the [setup guide](../docs/solver/HOW_TO_SET_UP.md)
 for details.
 
 ```bash
@@ -141,7 +141,7 @@ pip install numba          # optional — only for the faster backend='numba'
 ```bash
 # then, either way, get the code (the solver is the solver/ folder)
 git clone https://github.com/itaischles/Wavesim.git Wavesim
-cd Wavesim/kernel
+cd Wavesim/solver
 ```
 
 A minimal free-space pulse:
@@ -311,12 +311,12 @@ current for a one-way launch.
 
 ---
 
-## Kernel layout
+## Solver layout
 
 ```
 solver/
 ├── README.md
-├── wavesim/              # solver package
+├── wavesim_solver/       # solver package
 │   ├── grid.py           # FDTDGrid dataclass, uniform + rectilinear construction
 │   ├── materials.py      # vacuum / dielectric / box / cylinder / coax / raw arrays
 │   ├── subpixel.py       # subpixel smoothing of dielectric interfaces
@@ -339,17 +339,19 @@ solver/
 │   ├── simulation.py     # Simulation class — runs the canonical loop (numpy | numba)
 │   ├── viz.py            # all plotting and animation (2D + full-3D helpers)
 │   └── constants.py      # C0, EPS0, MU0, ETA0
-├── tests/                # pytest suite
-└── docs/             # HOW_TO_SET_UP.md
+├── runner.py             # runs a workbench job (job.json -> results.npz)
+├── console_runner.py     # runs runner.py in its own console window
+├── exporter.py           # exports a finished run to CSV/PNG/GIF/Touchstone
+└── tests/                # pytest suite
 ```
 
 ---
 
 ## Documentation
 
-- **[docs/HOW_TO_SET_UP.md](docs/HOW_TO_SET_UP.md)** — environment setup (conda
+- **[Setup guide](../docs/solver/HOW_TO_SET_UP.md)** — environment setup (conda
   + VS Code) and how to run a simulation.
-- **Module docstrings** — each `wavesim/*.py` module documents its own public API
+- **Module docstrings** — each `wavesim_solver/*.py` module documents its own public API
   with worked examples; `__init__.py` lists everything re-exported under `ws.`.
 
 ---

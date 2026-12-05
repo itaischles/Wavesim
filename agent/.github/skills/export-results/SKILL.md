@@ -47,7 +47,7 @@ A run (or port matrix) is `finished`, or the user asks for its results.
     parametric sweep (`parametric-sweep`), another configuration, or close
     (`save_project`).
 
-## Interpretation notes (from docs/OUTPUT_FORMATS.md)
+## Interpretation notes (from ../docs/agent/OUTPUT_FORMATS.md)
 - Spectra are un-windowed; an undecayed record gives a warning and smeared
   resonances → longer run.
 - Lumped-port Z includes the mesh-dependent gap capacitance `C_cell`.

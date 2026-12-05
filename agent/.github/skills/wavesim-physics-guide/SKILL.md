@@ -12,10 +12,10 @@ the `wavesim` MCP tools. Every rule is taken from one of these sources only:
 | Key | Source |
 |---|---|
 | **Manual** | [Wavesim Workbench manual v0.1](https://github.com/itaischles/Wavesim/blob/47724cdf888c86cdf781ad079980c7008a12b153/manual/wavesim-manual-v0.1.pdf). `p.` = the page number printed in the manual footer (PDF page = printed page + 3). |
-| **README** | `Wavesim/README.md` (solver repository) |
-| **SETUP** | `Wavesim/docs/HOW_TO_SET_UP.md` |
+| **README** | `../solver/README.md` (solver README in the Wavesim repository) |
+| **SETUP** | `../docs/solver/HOW_TO_SET_UP.md` |
 | **src** | Wavesim solver source, read-only, cited by file (used only where the docs are silent) |
-| **TOOLS** / **PARAMS_FORMAT** / **MISSING_TOOLS** | `docs/TOOLS.md` / `docs/PARAMS_FORMAT.md` / `docs/MISSING_TOOLS.md` in this repository (tool names, parameters, known gaps) |
+| **TOOLS** / **PARAMS_FORMAT** / **MISSING_TOOLS** | `../docs/agent/TOOLS.md` / `../docs/agent/PARAMS_FORMAT.md` / `../docs/agent/MISSING_TOOLS.md` (tool names, parameters, known gaps) |
 
 ## How to use these rules
 

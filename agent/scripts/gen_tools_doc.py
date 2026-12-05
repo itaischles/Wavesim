@@ -1,4 +1,4 @@
-"""Generate docs/TOOLS.md from the MCP server's own tool registry.
+"""Generate docs/agent/TOOLS.md (repository root) from the MCP server's own tool registry.
 
     .venv\\Scripts\\python.exe scripts\\gen_tools_doc.py
 
@@ -224,7 +224,7 @@ def main():
             ex = _example(name, t.input_schema)
             if ex:
                 out.append("Example call: `{}({})`\n".format(name, ex))
-    target = ROOT / "docs" / "TOOLS.md"
+    target = ROOT.parent / "docs" / "agent" / "TOOLS.md"
     target.write_text("\n".join(out), encoding="utf-8", newline="\n")
     print("wrote {} ({} tools)".format(target, len(tools)))
 

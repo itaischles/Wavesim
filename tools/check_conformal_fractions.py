@@ -12,7 +12,7 @@ solids -- the same cross-section the solver's own conformal tests use --
 voxelises it with
 ``conformal=True``, and compares all six open-fraction arrays against a
 closed-form answer written here **independently of the voxeliser**. The maths
-mirrors the kernel's ``solver/tests/conformal_shapes.py`` but is driven by node arrays
+mirrors the solver's ``solver/tests/conformal_shapes.py`` but is driven by node arrays
 rather than an ``FDTDGrid``, so this side needs no ``import wavesim_solver``.
 
 It reports three things, in descending order of importance:

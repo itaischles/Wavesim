@@ -1,8 +1,8 @@
 # Agent test log
 
 Acceptance scenarios for the Wavesim agent
-([.github/agents/wavesim.agent.md](../.github/agents/wavesim.agent.md)) and its
-skills ([.github/skills/](../.github/skills/)).
+([.github/agents/wavesim.agent.md](../../agent/.github/agents/wavesim.agent.md)) and its
+skills ([.github/skills/](../../agent/.github/skills/)).
 
 Status: **PASS** (verified in a real chat), **FAIL**, **TOOL-LEVEL** (the tool
 sequence the skill prescribes was exercised over MCP stdio, no chat), **STATIC**

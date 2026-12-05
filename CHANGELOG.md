@@ -17,15 +17,28 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ### Changed
 
-- The solver (`kernel/`) and the AI agent (`agent/`) are now part of this
+- The solver (`solver/`) and the AI agent (`agent/`) are now part of this
   repository, with their histories preserved. When no solver path is set in
-  Settings or `WAVESIM_PATH`, the bundled `kernel/` is used, and Settings
+  Settings or `WAVESIM_SOLVER_PATH`, the bundled `solver/` is used, and Settings
   accepts an empty *Wavesim repository*.
-- The recommended FreeCAD `Mod` folder name is now `wavesim`; an existing
-  `wavesim-workbench` checkout keeps working.
-- The manual, API documentation, API tests and check scripts moved under
-  `workbench/`. The `tests\run_api_tests.py` and `tools\check_*.py` commands
-  still work.
+- The recommended FreeCAD `Mod` folder name is now `wavesim`.
+- Packages and folders are renamed so each component has one clear home:
+  - the workbench package `wavesim_gui` is now `wavesim_workbench`, and
+    `wavesim_settings.py` is now `wavesim_workbench/settings.py`. Documents
+    saved with 0.3 or earlier no longer open;
+  - the solver package `wavesim` is now `wavesim_solver`, in `solver/`;
+  - `runner.py`, `console_runner.py` and `exporter.py` moved into `solver/`;
+  - all documentation, including the manual, is in `docs/`, with one folder
+    per component;
+  - the workbench tests are in `tests/` and the check scripts in `tools/`.
+- The solver-folder setting is now `solver_path` (environment variable
+  `WAVESIM_SOLVER_PATH`) in the workbench settings, `job.json`, the scripting
+  API's `export_job` and the agent configuration. It was `wavesim_path`
+  (`WAVESIM_PATH`; `WAVESIM_REPO` in `check_spectrum.py`).
+
+### Removed
+
+- The agent no longer looks for the old `Mod\wavesim-workbench` folder.
 
 ## [0.3.0]
 

@@ -79,15 +79,15 @@ The solver is the `solver/` folder of the combined Wavesim repository:
 
 ```bat
 git clone https://github.com/itaischles/Wavesim.git Wavesim
-cd Wavesim\kernel
+cd Wavesim\solver
 ```
 
-The kernel layout is:
+The solver folder holds:
 
 ```
 solver\
 ├── README.md
-├── wavesim\                  ← the solver package (import name: wavesim)
+├── wavesim_solver\           ← the solver package (import name: wavesim_solver)
 │   ├── __init__.py
 │   ├── constants.py
 │   ├── grid.py
@@ -101,24 +101,25 @@ solver\
 │   ├── monitors.py
 │   ├── simulation.py
 │   └── viz.py
-└── docs\                 ← this file
+├── runner.py, console_runner.py, exporter.py   ← scripts the workbench launches
+└── tests\                ← pytest suite
 ```
 
 ---
 
 ## 4. Run a simulation
 
-Run scripts **from the `kernel` folder** (or add it to `sys.path`) with the
+Run scripts **from the `solver` folder** (or add it to `sys.path`) with the
 environment active — `conda activate wavesim` (Option A) or the venv activate
 (Option B):
 
 ```bat
-cd Wavesim\kernel
+cd Wavesim\solver
 conda activate wavesim           :: Option A;  Option B: .venv\Scripts\activate
 python your_script.py
 ```
 
-Every `wavesim/*.py` module carries a thorough docstring with copy-pasteable
+Every `wavesim_solver/*.py` module carries a thorough docstring with copy-pasteable
 runnable examples (start with `__init__.py`, `simulation.py`, `mode_solver.py`).
 Section 6 below is a quick import smoke test that confirms the install works.
 

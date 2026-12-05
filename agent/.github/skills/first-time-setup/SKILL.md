@@ -18,7 +18,7 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
 - Configuration is written **only** with `set_config(key, value)`. It validates
   before saving; if `ok` is false, show `message` and ask again.
 - `solver_path` must be set **before** `wavesim_python` (the interpreter check
-  imports `wavesim` from it).
+  imports `wavesim_solver` from it).
 - **Never change FreeCAD's own settings.** If `check_environment` reports
   "Agent config agrees with workbench settings" as failing, show both values and
   let the user decide which to keep (change our config with `set_config`, or the
@@ -37,9 +37,8 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
 2. **FreeCAD** (`freecad_bin`): FreeCAD 1.1's `bin` folder. Why: the agent checks
    the installation and the version. → `set_config("freecad_bin", ...)`.
 3. **Wavesim workbench** (`workbench_path`): normally
-   `%APPDATA%\FreeCAD\v1-1\Mod\wavesim` (legacy `wavesim-workbench` remains
-   supported). Why: runs are started and
-   exported with the workbench's `runner.py` / `exporter.py`. It must be a
+   `%APPDATA%\FreeCAD\v1-1\Mod\wavesim`. Why: runs are started and
+   exported with the repository's `solver\runner.py` / `solver\exporter.py`. It must be a
    current `master` of Wavesim-FreeCAD-Workbench (it contains the scripting API
    and the Agent bridge; older checkouts lack `bridge.py` / `exporter.py`, which
    `check_environment` reports). If it is outdated, ask the user to update it
@@ -57,11 +56,11 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
      `set_config("rpc_token", ...)`.
    - Port: only if the user changed it in FreeCAD → `set_config("rpc_port", N)`.
 5. **Wavesim repository** (`solver_path`): the folder that contains the
-   `wavesim/` package, normally the workbench's bundled `kernel` folder
-   (`<workbench_path>\kernel`). Why: the solver code. → `set_config`.
+   `wavesim_solver/` package, normally the bundled `solver` folder
+   (`<workbench_path>\solver`). Why: the solver code. → `set_config`.
 6. **Wavesim Python** (`wavesim_python`): the interpreter (conda env or venv
    `python.exe`) that has `numpy scipy numba matplotlib pillow` and can import
-   `wavesim`. Why: runs execute in it, in a visible console window.
+   `wavesim_solver`. Why: runs execute in it, in a visible console window.
    → `set_config`; then `check_environment` and read the
    "Wavesim Python imports ..." items. If a package is missing, tell the user
    which one(s) to install into that environment (they do it; you do not provide

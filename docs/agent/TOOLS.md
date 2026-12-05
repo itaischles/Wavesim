@@ -96,7 +96,7 @@ Check everything the agent needs and return a pass/fail checklist with fix hints
 
 Use first in every session and whenever something fails unexpectedly. Items:
 FreeCAD found, workbench (with Agent bridge) found + version, Agent bridge
-reachable / token valid / API version match, the Wavesim Python imports wavesim,
+reachable / token valid / API version match, the Wavesim Python imports wavesim_solver,
 numpy, scipy, numba, matplotlib, pillow; optional SPICE (PySpice/ngspice) and
 ffmpeg; projects root writable; disagreements between this config and FreeCAD's
 Wavesim settings (reported, never changed). ``ok`` is false if a required item
@@ -121,7 +121,7 @@ _No arguments._
 
 Set one configuration value, validated before it is saved.
 
-Paths must exist; wavesim_python must import numpy and wavesim (from
+Paths must exist; wavesim_python must import numpy and wavesim_solver (from
 solver_path -- set that first); projects_root must be writable; rpc_host must
 be 127.0.0.1; rpc_port 1024..65535; backend auto|numba|numpy. Returns
 {ok, key, value, message}; nothing is saved when ok is false.
@@ -1894,7 +1894,7 @@ Example call: `get_sweep_progress({"sweep_id": "sweeps/20261102-1100_inner_d"})`
 Export a finished run to outputs/<run>/: CSV (time series with t_s first, spectra
 with f_Hz), PNG plots, GIF animations of snapshots, Touchstone .sNp for ports,
 electrostatic capacitance/charges, summary.md and manifest.json (see
-docs/OUTPUT_FORMATS.md). Updates outputs/INDEX.md.
+docs/agent/OUTPUT_FORMATS.md). Updates outputs/INDEX.md.
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
