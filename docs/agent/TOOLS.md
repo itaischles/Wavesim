@@ -808,25 +808,30 @@ Example call: `delete_object({"object": "Old box"})`
 
 ### set_solver_mode
 
-Switch between full-wave FDTD and electrostatics.
+Switch between full-wave FDTD, electrostatics and magnetostatics.
 
 Switching re-derives the Domain cell size from the new driver (max
-frequency in FDTD, thinnest assigned feature in electrostatics), exactly
-like the Simulation panel.
+frequency in FDTD, thinnest assigned feature in either static mode),
+exactly like the Simulation panel.
 
-:param mode: ``'fdtd'`` or ``'electrostatic'``.
+:param mode: ``'fdtd'``, ``'electrostatic'`` or ``'magnetostatic'``.
 :param extract_capacitance: electrostatic only -- also extract the
     capacitance matrix (one extra solve per conductor). Default unchanged.
 :param unset_conductors: electrostatic only -- what a PEC body with no
     potential set (and touching none that has one) does: ``'grounded'``
     (0 V) or ``'floating'`` (0 C).
+:param extract_inductance: magnetostatic only -- also extract the
+    inductance matrix. With two or more sources it takes one solve per
+    source, whose sum is the field (one solve fewer than the matrix plus
+    a separate field solve). Default unchanged.
 
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `mode` | any (JSON) | no | null | ``'fdtd'`` or ``'electrostatic'``. (default "fdtd") |
+| `mode` | any (JSON) | no | null | ``'fdtd'``, ``'electrostatic'`` or ``'magnetostatic'``. (default "fdtd") |
 | `extract_capacitance` | any (JSON) | no | null | electrostatic only -- also extract the capacitance matrix (one extra solve per conductor). Default unchanged. |
 | `unset_conductors` | any (JSON) | no | null | electrostatic only -- what a PEC body with no potential set (and touching none that has one) does: ``'grounded'`` (0 V) or ``'floating'`` (0 C). |
+| `extract_inductance` | any (JSON) | no | null | magnetostatic only -- also extract the inductance matrix. With two or more sources it takes one solve per source, whose sum is the field (one solve fewer than the matrix plus a separate field solve). Default unchanged. |
 
 ### set_run_settings
 
@@ -868,20 +873,24 @@ The PML sits *inside* the box (its outer ``pml_cells`` cells).
 :param boundaries: full-wave boundary per face, ``'PML'`` or ``'PEC'``;
     single value or dict. Faces carrying a modal port / beam are forced
     by the port at export regardless.
-:param pml_cells: PML depth in cells (integer 1..64).
+:param pml_cells: PML depth in cells (integer 1..100, default 8).
 :param background: material filling empty space (name/label), e.g.
     ``"Vacuum"``. Re-derives the cell size, as the Domain panel does.
 :param es_boundaries: electrostatic boundary per face, ``'ground'``
     (phi = 0) or ``'symmetry'`` (no normal field).
+:param ms_boundaries: magnetostatic boundary per face, ``'flux wall'``
+    (B normal = 0, a perfectly conducting wall) or ``'symmetry'``
+    (H tangential = 0).
 
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `spacing` | any (JSON) | no | null | background gap per face (default unit mm). A single value for all faces, or ``{"x0": 5, "z1": "10 mm", ...}`` (faces x0 x1 y0 y1 z0 z1 = low/high x, y, z). Param expressions allowed. |
 | `boundaries` | any (JSON) | no | null | full-wave boundary per face, ``'PML'`` or ``'PEC'``; single value or dict. Faces carrying a modal port / beam are forced by the port at export regardless. |
-| `pml_cells` | any (JSON) | no | null | PML depth in cells (integer 1..64). |
+| `pml_cells` | any (JSON) | no | null | PML depth in cells (integer 1..100, default 8). |
 | `background` | any (JSON) | no | null | material filling empty space (name/label), e.g. ``"Vacuum"``. Re-derives the cell size, as the Domain panel does. |
 | `es_boundaries` | any (JSON) | no | null | electrostatic boundary per face, ``'ground'`` (phi = 0) or ``'symmetry'`` (no normal field). |
+| `ms_boundaries` | any (JSON) | no | null | magnetostatic boundary per face, ``'flux wall'`` (B normal = 0, a perfectly conducting wall) or ``'symmetry'`` (H tangential = 0). |
 
 ### set_mesh
 
@@ -895,26 +904,27 @@ In full wave the default cell size is ``c / (fmax * cells_per_wavelength
 :param cell_size: ``"auto"`` (derive), one length for cubic cells, or
     ``[dx, dy, dz]`` (default unit mm; param expressions allowed). With a
     non-uniform grid it is the coarse (background) target.
-:param cells_per_wavelength: integer >= 4 (full wave), default 20.
-:param cells_per_feature: integer >= 1 (electrostatic), default 10.
+:param cells_per_wavelength: integer 1..1000 (full wave), default 20.
+:param cells_per_feature: integer 1..1000 (electrostatic), default 10.
 :param nonuniform: graded non-uniform (snapped) grid on/off.
-:param max_grading: largest neighbour cell-size ratio, 1.0..3.0.
+:param max_grading: largest neighbour cell-size ratio, 1.0..5.0
+    (solver guidance 1.5-2).
 :param min_cell_size: smallest cell the snapper may create (mm, 0 = no
     limit).
 :param curvature_refinement: refinement factor on curved surfaces
-    (>= 1, 1 = off).
+    (1..64, 1 = off).
 :returns: :func:`mesh_info` after the change.
 
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `cell_size` | any (JSON) | no | null | ``"auto"`` (derive), one length for cubic cells, or ``[dx, dy, dz]`` (default unit mm; param expressions allowed). With a non-uniform grid it is the coarse (background) target. |
-| `cells_per_wavelength` | any (JSON) | no | null | integer >= 4 (full wave), default 20. |
-| `cells_per_feature` | any (JSON) | no | null | integer >= 1 (electrostatic), default 10. |
+| `cells_per_wavelength` | any (JSON) | no | null | integer 1..1000 (full wave), default 20. |
+| `cells_per_feature` | any (JSON) | no | null | integer 1..1000 (electrostatic), default 10. |
 | `nonuniform` | any (JSON) | no | null | graded non-uniform (snapped) grid on/off. |
-| `max_grading` | any (JSON) | no | null | largest neighbour cell-size ratio, 1.0..3.0. |
+| `max_grading` | any (JSON) | no | null | largest neighbour cell-size ratio, 1.0..5.0 (solver guidance 1.5-2). |
 | `min_cell_size` | any (JSON) | no | null | smallest cell the snapper may create (mm, 0 = no limit). |
-| `curvature_refinement` | any (JSON) | no | null | refinement factor on curved surfaces (>= 1, 1 = off). |
+| `curvature_refinement` | any (JSON) | no | null | refinement factor on curved surfaces (1..64, 1 = off). |
 
 ### mesh_info
 
@@ -960,6 +970,9 @@ Create a Material and return it.
 :param color: ``[r, g, b]`` floats 0..1 (optional).
 :param bodies: optional bodies to assign right away (see
     :func:`assign_material`).
+:param carries_current: magnetostatics: ``"auto"`` (default; only above
+    1000 S/m), ``"conductor"`` (any sigma > 0 -- a resistor) or
+    ``"insulator"`` (never).
 
 ``eps``/``mu``/``sigma`` also accept param expressions (``"=EPS_SUB"``).
 
@@ -973,6 +986,7 @@ Create a Material and return it.
 | `pec` | any (JSON) | no | null | perfect electric conductor (eps/mu/sigma then ignored). (default false) |
 | `color` | any (JSON) | no | null | ``[r, g, b]`` floats 0..1 (optional). |
 | `bodies` | any (JSON) | no | null | optional bodies to assign right away (see :func:`assign_material`). |
+| `carries_current` | any (JSON) | no | null | magnetostatics: ``"auto"`` (default; only above 1000 S/m), ``"conductor"`` (any sigma > 0 -- a resistor) or ``"insulator"`` (never). |
 
 ### assign_material
 
@@ -1004,7 +1018,8 @@ Remove bodies from whatever material holds them.
 
 Edit an existing material (the New/Edit Material panel's fields).
 
-``None`` leaves a field unchanged. Units as in :func:`create_material`.
+``None`` leaves a field unchanged. Units and ``carries_current`` as in
+:func:`create_material`.
 Turning ``pec`` on gives its bodies conductor (potential) properties.
 
 
@@ -1017,6 +1032,7 @@ Turning ``pec`` on gives its bodies conductor (potential) properties.
 | `sigma` | any (JSON) | no | null | sigma |
 | `pec` | any (JSON) | no | null | pec |
 | `color` | any (JSON) | no | null | color |
+| `carries_current` | any (JSON) | no | null | carries_current |
 
 ### list_materials
 
@@ -1424,8 +1440,11 @@ domain to contain it.
 
 :param label: unique label; default is the GUI's auto label, e.g.
     ``"Snapshot (E XY @ z=0 mm, every 20 steps)"``.
-:param field: full-wave: ``'E'`` (default), ``'H'`` or ``'S'`` (Poynting
+:param field: default ``'E'``, or ``'B'`` in magnetostatic mode.
+    Full-wave: ``'E'``, ``'H'`` or ``'S'`` (Poynting
     vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``.
+    Magnetostatic: ``'B'``, ``'H'``, ``'A'`` (vector potential; only its
+    curl is physical) or ``'J'`` (the source and conductor current).
 :param normal: slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default),
     i.e. plane YZ, XZ or XY (the plane names are accepted too).
 :param offset: world position of the plane along its normal, a length
@@ -1446,7 +1465,7 @@ record_interval="10 ps")``
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `label` | any (JSON) | no | null | unique label; default is the GUI's auto label, e.g. ``"Snapshot (E XY @ z=0 mm, every 20 steps)"``. |
-| `field` | any (JSON) | no | null | full-wave: ``'E'`` (default), ``'H'`` or ``'S'`` (Poynting vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``. (default "E") |
+| `field` | any (JSON) | no | null | default ``'E'``, or ``'B'`` in magnetostatic mode. Full-wave: ``'E'``, ``'H'`` or ``'S'`` (Poynting vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``. Magnetostatic: ``'B'``, ``'H'``, ``'A'`` (vector potential; only its curl is physical) or ``'J'`` (the source and conductor current). |
 | `normal` | any (JSON) | no | null | slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default), i.e. plane YZ, XZ or XY (the plane names are accepted too). (default "z") |
 | `offset` | any (JSON) | no | null | world position of the plane along its normal, a length (mm by default) or param expression. Default: the domain/geometry centre along that axis (the GUI's default for the XY plane). |
 | `record_interval` | any (JSON) | no | null | simulated time between frames (s by default, e.g. ``"20 ps"``, or a param expression in seconds). The step count is derived from the grid's CFL step, exactly as the panel does. |
@@ -1597,8 +1616,9 @@ Give a voltage/current/field-along-curve monitor a new path.
 
 The equivalent of dropping a sketch onto the monitor in the tree: the
 curve is linked, an auto label is updated, a field-along-curve monitor's
-vertex range restarts (0 .. end), and the domain re-sizes. The previous
-path object is left in the document.
+vertex range restarts (0 .. end), and the domain re-sizes. A previous
+path that the API generated is deleted if nothing else uses it; a curve
+of your own is left in the document.
 
 :param monitor: the monitor (name or label).
 :param path: points or an existing curve object, as in

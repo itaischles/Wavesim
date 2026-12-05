@@ -1,12 +1,47 @@
 {
  "api_version": 2,
- "workbench_version": "0.2.0.dev0",
+ "workbench_version": "0.3.0",
  "functions": [
   {
    "name": "active_document",
    "category": "document",
    "params": [],
    "doc": "The active document (or ``None``)."
+  },
+  {
+   "name": "add_current_loop",
+   "category": "magnetostatics",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "curve",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": null
+    },
+    {
+     "name": "circle",
+     "default": null
+    },
+    {
+     "name": "current",
+     "default": 1.0
+    },
+    {
+     "name": "reverse",
+     "default": false
+    },
+    {
+     "name": "label",
+     "default": null
+    }
+   ],
+   "doc": "Drive a DC current around a closed curve (magnetostatic mode).\n\nSame as *Set Current*: the current flows along the curve's own direction\n(``reverse`` flips it), carried as a filament. Its self-inductance depends\non the mesh; its mutual inductance with other sources does not.\n\n:param curve: the closed curve (sketch, Draft wire, circle...; name or\n    label). Optional: drag one onto the object later.\n:param path: instead of *curve*: ``[[x, y, z], ...]`` (>= 3 points, mm\n    by default), creating a closed ``Part::Polygon``; the current flows\n    in point order.\n:param circle: instead of *curve*: ``{\"center\": [x, y, z], \"radius\": r,\n    \"normal\": \"z\"}``, creating a ``Part::Circle`` that runs\n    counter-clockwise about *normal* -- the same circle\n    :func:`add_current_monitor` makes, so a probe given the same circle\n    reads +current.\n:param current: amperes, a number or a quantity such as ``\"500 mA\"``.\n:param reverse: run against the curve's direction.\n:param label: optional label for the new object.\n:returns: the new Set Current object."
   },
   {
    "name": "add_current_monitor",
@@ -30,6 +65,37 @@
     }
    ],
    "doc": "Add a current monitor I(t) = loop integral of H.dl and return it.\n\nGUI: *Add Current Monitor*, then drag a closed sketch onto it. Here the\nloop is given directly and attached the same way. I is positive by the\nright-hand rule along the loop direction -- e.g. a loop around a wire.\n\n:param label: unique label; default ``\"Current Monitor (<path label>)\"``.\n:param path: ``[[x, y, z], ...]`` (>= 3 distinct points, closed\n    automatically; mm by default) -- creates a closed ``Part::Polygon`` --\n    or the name/label of an existing curve object.\n:param circle: instead of *path*: ``{\"center\": [x, y, z], \"radius\": r,\n    \"normal\": \"z\"}`` (lengths mm by default; center/radius accept param\n    expressions; normal ``'x'|'y'|'z'`` or ``[x, y, z]``). Creates a\n    ``Part::Circle`` running counter-clockwise about *normal*, so a current\n    flowing along +normal reads positive.\n:returns: the CurrentMonitor object (its ``Sketch`` links the loop).\n\nExample: ``add_current_monitor(sim, circle={\"center\": [0, 0, 5],\n\"radius\": 2, \"normal\": \"z\"})``"
+  },
+  {
+   "name": "add_current_port",
+   "category": "magnetostatics",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "terminal_a",
+     "default": null
+    },
+    {
+     "name": "terminal_b",
+     "default": null
+    },
+    {
+     "name": "current",
+     "default": null
+    },
+    {
+     "name": "voltage",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    }
+   ],
+   "doc": "Drive a DC current across a gap in a conductor (magnetostatic mode).\n\nSame as *Add Current Port*. Positive current leaves ``terminal_a``,\ncrosses the gap to ``terminal_b``, and returns from B to A through the\nconductor (PEC, a conductive body, or the flux walls). The gap between\nthe two faces is the port's channel and must hold no metal.\n\n:param terminal_a: ``{\"object\": ref, \"face\": selector}`` -- the flat face\n    on the side the current leaves from, e.g. ``{\"object\": \"Wire\",\n    \"face\": {\"normal\": \"+z\", \"at_z\": 4}}``.\n:param terminal_b: the flat face across the gap from it.\n:param current: amperes, a number or a quantity such as ``\"500 mA\"``.\n    The default when neither ``current`` nor ``voltage`` is given: 1 A.\n:param voltage: volts instead: an EMF driving I = V/R, R being the\n    circuit's DC resistance, so the circuit needs a conductive body (an\n    all-PEC circuit has R = 0 and the run refuses it). Give one of\n    ``current`` and ``voltage``, not both.\n:param label: optional label for the new object.\n:returns: the new Current Port object."
   },
   {
    "name": "add_dissipation_monitor",
@@ -306,7 +372,7 @@
     },
     {
      "name": "field",
-     "default": "E"
+     "default": null
     },
     {
      "name": "normal",
@@ -325,7 +391,7 @@
      "default": null
     }
    ],
-   "doc": "Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*).\n\nCaptures a whole field on a plane: all three components are recorded and\nthe magnitude is derived when plotting, so one snapshot covers Ex/Ey/Ez/|E|.\nFull-wave runs record a frame every *record_interval*; an electrostatic run\nsaves one picture of the slice. A slice outside the domain enlarges the\ndomain to contain it.\n\n:param label: unique label; default is the GUI's auto label, e.g.\n    ``\"Snapshot (E XY @ z=0 mm, every 20 steps)\"``.\n:param field: full-wave: ``'E'`` (default), ``'H'`` or ``'S'`` (Poynting\n    vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``.\n:param normal: slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default),\n    i.e. plane YZ, XZ or XY (the plane names are accepted too).\n:param offset: world position of the plane along its normal, a length\n    (mm by default) or param expression. Default: the domain/geometry\n    centre along that axis (the GUI's default for the XY plane).\n:param record_interval: simulated time between frames (s by default,\n    e.g. ``\"20 ps\"``, or a param expression in seconds). The step count is\n    derived from the grid's CFL step, exactly as the panel does.\n:param every_n_steps: alternative to *record_interval*: a frame every N\n    time steps (integer >= 1); the interval is then left unset.\n    Default (neither given): the panel's default, 20 steps' worth of time.\n:returns: the Snapshot object (``WavesimType`` ``\"Snapshot\"``).\n\nExample: ``add_snapshot(sim, field=\"E\", normal=\"z\", offset=\"=SUB_H/2\",\nrecord_interval=\"10 ps\")``"
+   "doc": "Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*).\n\nCaptures a whole field on a plane: all three components are recorded and\nthe magnitude is derived when plotting, so one snapshot covers Ex/Ey/Ez/|E|.\nFull-wave runs record a frame every *record_interval*; an electrostatic run\nsaves one picture of the slice. A slice outside the domain enlarges the\ndomain to contain it.\n\n:param label: unique label; default is the GUI's auto label, e.g.\n    ``\"Snapshot (E XY @ z=0 mm, every 20 steps)\"``.\n:param field: default ``'E'``, or ``'B'`` in magnetostatic mode.\n    Full-wave: ``'E'``, ``'H'`` or ``'S'`` (Poynting\n    vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``.\n    Magnetostatic: ``'B'``, ``'H'``, ``'A'`` (vector potential; only its\n    curl is physical) or ``'J'`` (the source and conductor current).\n:param normal: slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default),\n    i.e. plane YZ, XZ or XY (the plane names are accepted too).\n:param offset: world position of the plane along its normal, a length\n    (mm by default) or param expression. Default: the domain/geometry\n    centre along that axis (the GUI's default for the XY plane).\n:param record_interval: simulated time between frames (s by default,\n    e.g. ``\"20 ps\"``, or a param expression in seconds). The step count is\n    derived from the grid's CFL step, exactly as the panel does.\n:param every_n_steps: alternative to *record_interval*: a frame every N\n    time steps (integer >= 1); the interval is then left unset.\n    Default (neither given): the panel's default, 20 steps' worth of time.\n:returns: the Snapshot object (``WavesimType`` ``\"Snapshot\"``).\n\nExample: ``add_snapshot(sim, field=\"E\", normal=\"z\", offset=\"=SUB_H/2\",\nrecord_interval=\"10 ps\")``"
   },
   {
    "name": "add_source",
@@ -535,6 +601,37 @@
     }
    ],
    "doc": "Combine solids with a parametric boolean and return the result.\n\nUse to drill holes (cut), merge conductors (fuse) or intersect (common).\nLike the Part workbench, the inputs are hidden; they stay in the\ndocument and the result follows any later change to them.\n\n:param label: unique label of the result (required).\n:param op: ``\"fuse\"`` (``Part::MultiFuse``), ``\"cut\"`` (``Part::Cut``;\n    several tools are first fused into a hidden ``\"<label> tools\"``\n    ``Part::MultiFuse``) or ``\"common\"`` (``Part::MultiCommon``).\n:param base: the object to start from (name or label).\n:param tools: list of objects (names/labels), at least one.\n:returns: the boolean feature.\n\nExample: coax dielectric ``boolean(label=\"Dielectric\", op=\"cut\",\nbase=\"Outer\", tools=[\"Inner\"])``"
+  },
+  {
+   "name": "capture_window",
+   "category": "preview",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "obj",
+     "default": null
+    },
+    {
+     "name": "path",
+     "default": null
+    },
+    {
+     "name": "options",
+     "default": null
+    },
+    {
+     "name": "width",
+     "default": null
+    },
+    {
+     "name": "height",
+     "default": null
+    }
+   ],
+   "doc": "Save a PNG of an object's task panel, or of a result's window.\n\nThe screenshot counterpart for what :func:`screenshot` cannot reach: a\nsetup object's panel (what a double-click opens) is captured from the\nTasks view and then closed **without applying anything**; a result leaf's\nwindow (``Results`` entries) is opened, set up, captured and closed. Only\nthe panel or window itself is captured -- no title bar, so no file path.\n\n:param obj: a setup object (port, monitor, material...) or a result leaf.\n:param path: output ``.png`` (folder must exist).\n:param options: settings applied first, as a user would click them:\n    ``{\"combo\": [\"Bz\"], \"check\": {\"Vectors\": False},\n    \"xlim\": [x0, x1], \"ylim\": [y0, y1]}`` -- ``combo`` picks, in each\n    drop-down that offers it, the item with that text; ``check`` sets a\n    checkbox by its label; ``xlim``/``ylim`` (plot units) zoom a result\n    plot.\n:param width, height: resize a result window first (pixels).\n:returns: ``{\"path\", \"kind\", \"width\", \"height\"}``."
   },
   {
    "name": "chamfer",
@@ -791,9 +888,13 @@
     {
      "name": "bodies",
      "default": null
+    },
+    {
+     "name": "carries_current",
+     "default": null
     }
    ],
-   "doc": "Create a Material and return it.\n\n:param label: unique label, e.g. ``\"FR4\"``. Required.\n:param eps: relative permittivity (dimensionless, >= 1 is typical; > 0).\n:param mu: relative permeability (dimensionless, > 0).\n:param sigma: conductivity in S/m (>= 0); a quantity like ``\"5.8e7 S/m\"``.\n:param pec: perfect electric conductor (eps/mu/sigma then ignored).\n:param color: ``[r, g, b]`` floats 0..1 (optional).\n:param bodies: optional bodies to assign right away (see\n    :func:`assign_material`).\n\n``eps``/``mu``/``sigma`` also accept param expressions (``\"=EPS_SUB\"``)."
+   "doc": "Create a Material and return it.\n\n:param label: unique label, e.g. ``\"FR4\"``. Required.\n:param eps: relative permittivity (dimensionless, >= 1 is typical; > 0).\n:param mu: relative permeability (dimensionless, > 0).\n:param sigma: conductivity in S/m (>= 0); a quantity like ``\"5.8e7 S/m\"``.\n:param pec: perfect electric conductor (eps/mu/sigma then ignored).\n:param color: ``[r, g, b]`` floats 0..1 (optional).\n:param bodies: optional bodies to assign right away (see\n    :func:`assign_material`).\n:param carries_current: magnetostatics: ``\"auto\"`` (default; only above\n    1000 S/m), ``\"conductor\"`` (any sigma > 0 -- a resistor) or\n    ``\"insulator\"`` (never).\n\n``eps``/``mu``/``sigma`` also accept param expressions (``\"=EPS_SUB\"``)."
   },
   {
    "name": "create_sphere",
@@ -1318,7 +1419,7 @@
      "default": "fdtd"
     }
    ],
-   "doc": "Create the Simulation container (one per document) and return it.\n\nCreates, exactly like *Wavesim -> New Simulation*: the Simulation group,\nits Domain, the Materials/Sources/Monitors groups, and the default Vacuum\n(domain background) and PEC materials.\n\n:param doc: document (None = active; a new document is NOT created here).\n:param label: label of the container.\n:param mode: ``'fdtd'`` (full wave, default) or ``'electrostatic'``."
+   "doc": "Create the Simulation container (one per document) and return it.\n\nCreates, exactly like *Wavesim -> New Simulation*: the Simulation group,\nits Domain, the Materials/Sources/Monitors groups, and the default Vacuum\n(domain background) and PEC materials.\n\n:param doc: document (None = active; a new document is NOT created here).\n:param label: label of the container.\n:param mode: ``'fdtd'`` (full wave, default), ``'electrostatic'`` or\n    ``'magnetostatic'``."
   },
   {
    "name": "open_document",
@@ -1539,9 +1640,13 @@
     {
      "name": "es_boundaries",
      "default": null
+    },
+    {
+     "name": "ms_boundaries",
+     "default": null
     }
    ],
-   "doc": "Set the Domain box padding, boundary conditions and background medium.\n\nThe domain auto-sizes to every material-assigned body (plus sources and\nsnapshot planes); ``spacing`` adds background medium around that bound.\nThe PML sits *inside* the box (its outer ``pml_cells`` cells).\n\n:param spacing: background gap per face (default unit mm). A single value\n    for all faces, or ``{\"x0\": 5, \"z1\": \"10 mm\", ...}`` (faces x0 x1 y0\n    y1 z0 z1 = low/high x, y, z). Param expressions allowed.\n:param boundaries: full-wave boundary per face, ``'PML'`` or ``'PEC'``;\n    single value or dict. Faces carrying a modal port / beam are forced\n    by the port at export regardless.\n:param pml_cells: PML depth in cells (integer 1..64).\n:param background: material filling empty space (name/label), e.g.\n    ``\"Vacuum\"``. Re-derives the cell size, as the Domain panel does.\n:param es_boundaries: electrostatic boundary per face, ``'ground'``\n    (phi = 0) or ``'symmetry'`` (no normal field)."
+   "doc": "Set the Domain box padding, boundary conditions and background medium.\n\nThe domain auto-sizes to every material-assigned body (plus sources and\nsnapshot planes); ``spacing`` adds background medium around that bound.\nThe PML sits *inside* the box (its outer ``pml_cells`` cells).\n\n:param spacing: background gap per face (default unit mm). A single value\n    for all faces, or ``{\"x0\": 5, \"z1\": \"10 mm\", ...}`` (faces x0 x1 y0\n    y1 z0 z1 = low/high x, y, z). Param expressions allowed.\n:param boundaries: full-wave boundary per face, ``'PML'`` or ``'PEC'``;\n    single value or dict. Faces carrying a modal port / beam are forced\n    by the port at export regardless.\n:param pml_cells: PML depth in cells (integer 1..100, default 8).\n:param background: material filling empty space (name/label), e.g.\n    ``\"Vacuum\"``. Re-derives the cell size, as the Domain panel does.\n:param es_boundaries: electrostatic boundary per face, ``'ground'``\n    (phi = 0) or ``'symmetry'`` (no normal field).\n:param ms_boundaries: magnetostatic boundary per face, ``'flux wall'``\n    (B normal = 0, a perfectly conducting wall) or ``'symmetry'``\n    (H tangential = 0)."
   },
   {
    "name": "set_excitation",
@@ -1601,9 +1706,13 @@
     {
      "name": "color",
      "default": null
+    },
+    {
+     "name": "carries_current",
+     "default": null
     }
    ],
-   "doc": "Edit an existing material (the New/Edit Material panel's fields).\n\n``None`` leaves a field unchanged. Units as in :func:`create_material`.\nTurning ``pec`` on gives its bodies conductor (potential) properties."
+   "doc": "Edit an existing material (the New/Edit Material panel's fields).\n\n``None`` leaves a field unchanged. Units and ``carries_current`` as in\n:func:`create_material`.\nTurning ``pec`` on gives its bodies conductor (potential) properties."
   },
   {
    "name": "set_mesh",
@@ -1642,7 +1751,7 @@
      "default": null
     }
    ],
-   "doc": "Set the grid: cell size, resolution rules and non-uniform grading.\n\nIn full wave the default cell size is ``c / (fmax * cells_per_wavelength\n* n)``; in electrostatics it is the thinnest assigned feature divided by\n``cells_per_feature``. Like the Domain panel, changing a resolution rule\n(or the grid type) without giving ``cell_size`` re-derives it.\n\n:param cell_size: ``\"auto\"`` (derive), one length for cubic cells, or\n    ``[dx, dy, dz]`` (default unit mm; param expressions allowed). With a\n    non-uniform grid it is the coarse (background) target.\n:param cells_per_wavelength: integer >= 4 (full wave), default 20.\n:param cells_per_feature: integer >= 1 (electrostatic), default 10.\n:param nonuniform: graded non-uniform (snapped) grid on/off.\n:param max_grading: largest neighbour cell-size ratio, 1.0..3.0.\n:param min_cell_size: smallest cell the snapper may create (mm, 0 = no\n    limit).\n:param curvature_refinement: refinement factor on curved surfaces\n    (>= 1, 1 = off).\n:returns: :func:`mesh_info` after the change."
+   "doc": "Set the grid: cell size, resolution rules and non-uniform grading.\n\nIn full wave the default cell size is ``c / (fmax * cells_per_wavelength\n* n)``; in electrostatics it is the thinnest assigned feature divided by\n``cells_per_feature``. Like the Domain panel, changing a resolution rule\n(or the grid type) without giving ``cell_size`` re-derives it.\n\n:param cell_size: ``\"auto\"`` (derive), one length for cubic cells, or\n    ``[dx, dy, dz]`` (default unit mm; param expressions allowed). With a\n    non-uniform grid it is the coarse (background) target.\n:param cells_per_wavelength: integer 1..1000 (full wave), default 20.\n:param cells_per_feature: integer 1..1000 (electrostatic), default 10.\n:param nonuniform: graded non-uniform (snapped) grid on/off.\n:param max_grading: largest neighbour cell-size ratio, 1.0..5.0\n    (solver guidance 1.5-2).\n:param min_cell_size: smallest cell the snapper may create (mm, 0 = no\n    limit).\n:param curvature_refinement: refinement factor on curved surfaces\n    (1..64, 1 = off).\n:returns: :func:`mesh_info` after the change."
   },
   {
    "name": "set_monitor_path",
@@ -1665,7 +1774,7 @@
      "default": null
     }
    ],
-   "doc": "Give a voltage/current/field-along-curve monitor a new path.\n\nThe equivalent of dropping a sketch onto the monitor in the tree: the\ncurve is linked, an auto label is updated, a field-along-curve monitor's\nvertex range restarts (0 .. end), and the domain re-sizes. The previous\npath object is left in the document.\n\n:param monitor: the monitor (name or label).\n:param path: points or an existing curve object, as in\n    :func:`add_voltage_monitor` / :func:`add_current_monitor`.\n:param circle: ``{\"center\", \"radius\", \"normal\"}`` (current and\n    field-along-curve monitors only).\n:returns: the monitor.\n\nExample: ``set_monitor_path(sim, \"Voltage Monitor (Gap)\", path=\"Gap\")``"
+   "doc": "Give a voltage/current/field-along-curve monitor a new path.\n\nThe equivalent of dropping a sketch onto the monitor in the tree: the\ncurve is linked, an auto label is updated, a field-along-curve monitor's\nvertex range restarts (0 .. end), and the domain re-sizes. A previous\npath that the API generated is deleted if nothing else uses it; a curve\nof your own is left in the document.\n\n:param monitor: the monitor (name or label).\n:param path: points or an existing curve object, as in\n    :func:`add_voltage_monitor` / :func:`add_current_monitor`.\n:param circle: ``{\"center\", \"radius\", \"normal\"}`` (current and\n    field-along-curve monitors only).\n:returns: the monitor.\n\nExample: ``set_monitor_path(sim, \"Voltage Monitor (Gap)\", path=\"Gap\")``"
   },
   {
    "name": "set_object_props",
@@ -1775,9 +1884,13 @@
     {
      "name": "unset_conductors",
      "default": null
+    },
+    {
+     "name": "extract_inductance",
+     "default": null
     }
    ],
-   "doc": "Switch between full-wave FDTD and electrostatics.\n\nSwitching re-derives the Domain cell size from the new driver (max\nfrequency in FDTD, thinnest assigned feature in electrostatics), exactly\nlike the Simulation panel.\n\n:param mode: ``'fdtd'`` or ``'electrostatic'``.\n:param extract_capacitance: electrostatic only -- also extract the\n    capacitance matrix (one extra solve per conductor). Default unchanged.\n:param unset_conductors: electrostatic only -- what a PEC body with no\n    potential set (and touching none that has one) does: ``'grounded'``\n    (0 V) or ``'floating'`` (0 C)."
+   "doc": "Switch between full-wave FDTD, electrostatics and magnetostatics.\n\nSwitching re-derives the Domain cell size from the new driver (max\nfrequency in FDTD, thinnest assigned feature in either static mode),\nexactly like the Simulation panel.\n\n:param mode: ``'fdtd'``, ``'electrostatic'`` or ``'magnetostatic'``.\n:param extract_capacitance: electrostatic only -- also extract the\n    capacitance matrix (one extra solve per conductor). Default unchanged.\n:param unset_conductors: electrostatic only -- what a PEC body with no\n    potential set (and touching none that has one) does: ``'grounded'``\n    (0 V) or ``'floating'`` (0 C).\n:param extract_inductance: magnetostatic only -- also extract the\n    inductance matrix. With two or more sources it takes one solve per\n    source, whose sum is the field (one solve fewer than the matrix plus\n    a separate field solve). Default unchanged."
   },
   {
    "name": "set_visibility",
