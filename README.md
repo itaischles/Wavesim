@@ -119,7 +119,7 @@ its own examples and tests; see the [solver README](solver/README.md) and its
 All documentation lives in [`docs/`](docs/README.md), one folder per
 component.
 
-- The [user manual](docs/manual/wavesim-manual-v0.3.pdf) explains the
+- The [user manual](docs/manual/README.md) explains the
   numerical methods and gives worked examples
   ([example documents](docs/manual/examples/)). It also covers the
   scripting API, the Agent bridge and the results exporter in an appendix. Its
