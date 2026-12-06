@@ -57,7 +57,7 @@ probability at the law's breakdown condition (§4).
 - Analytic V(t) through the existing excitation-spec waveform system, with
   linear scaling of a 1 V solve
 - Calibration from empirical laws for liquids, solids, vacuum flashover and the
-  gas delay law, with compressed air as a named gas (§4.5)
+  gas delay law, with air as a named gas, and a pressure (bar or psi) on every gas material (§4.5, §5.1)
 - Validity-envelope flags, plus flags for triple junctions and divergent-field
   polarity
 - Sharp-edge regularisation through a user-set minimum edge radius, default
@@ -398,7 +398,9 @@ The job schema extension is optional, so absent means today's behaviour:
     "drive": "hv_electrode",                      // conductor whose potential is V(t)
     "window": [0, 2e-6],                          // s; required for CW/AC
     "p_ref": 0.5,
-    "assign": {"hv_electrode": "water", "region:insulator": "rexolite"},
+    "assign": {"hv_electrode": "water", "region:insulator": "rexolite",
+               "region:switch_gas": {"material": "SF6",
+                                     "pressure": {"value": 45, "unit": "psi"}}},  // §5.1
     "materials": { "water": { ...resolved library entry, law units... } },
     "teff": {"kind": "weighted"},
     "min_edge_radius": {"*": 1e-3, "hv_electrode": 2e-3},  // m; default 1 mm (§3.6)
@@ -522,9 +524,10 @@ law value is shown beside the engine's result as a cross-check. "Close" means
   as a polyline. This needs `α(E/p)` and `η(E/p)` tables per gas in the library
   (SF₆ has a standard linearised form:
   `(α−η)/p ≈ 27.7·(E/p − 89.0)` in kV/(cm·bar), **UNVERIFIED** source to cite).
-- **Compressed air** (added at Itai's request, 2026-12-06). Compressed air is
-  a named gas in the default library. Its density comes from pressure and
-  temperature (ideal gas), and all three gas routes are available for it:
+- **Air** (added at Itai's request, 2026-12-06). Air is a named gas in the
+  default library. Like every gas entry, it carries a **pressure** property
+  (§5.1), and its density comes from that pressure and the temperature (ideal
+  gas). All three gas routes are available for it:
   1. the T.H. Martin delay law, driven by air density
   2. the static uniform-field law `V_b = 24.22 (δd) + 6.08 √(δd)` kV
      (Kuffel et al.), used the same way as every other law: as a
@@ -536,8 +539,13 @@ law value is shown beside the engine's result as a cross-check. "Close" means
      Using `E/N` (not `E/p`) makes the pressure scaling explicit at elevated
      pressure.
 
-  The pressure envelope is flagged above the fitted range. The constants are
-  in §5.4 and are all **UNVERIFIED** until transcribed.
+  A pressure outside the fitted range is flagged. The constants are in §5.4
+  and are all **UNVERIFIED** until transcribed.
+- **Gas pressure drives every gas law.** Density `ρ` (delay law), relative
+  density `δ` (uniform-field law), and number density `N` (streamer `E/N`)
+  are all derived from the material's pressure and temperature at library
+  load time. Changing the pressure of a gas changes its breakdown strength
+  with no other edit.
 
 ### 4.6 Validity envelope and model-limit flags
 
@@ -547,7 +555,7 @@ each surface's own values and flags:
 
 | Flag | Condition |
 |---|---|
-| `OUT_OF_ENVELOPE:<axis>` | the surface's `t_eff`, `A_eff`, FEF, ρ or gap is outside the stored range, with the factor by which it is out |
+| `OUT_OF_ENVELOPE:<axis>` | the surface's `t_eff`, `A_eff`, FEF, gas pressure (after any per-assignment override) or gap is outside the stored range, with the factor by which it is out |
 | `NONCONVERGENT_EDGE` | phase 6: the hazard does not converge under refinement **after** the minimum-radius regularisation of §3.6. Without that regularisation it would be expected at every sharp convex edge: for a 90° edge, `E ∝ r^−1/3`, so the hazard density `∝ r^−10/3` is **not integrable** in 2D (`∫ r^(1−10/3) dr` diverges). With it, the flag means an edge the detection missed, or a singularity of another kind |
 | `EDGE_RADIUS_ASSUMED` | sharp edges on this surface were regularised with the **default** `r_min = 1 mm`, not a user value |
 | `EDGE_UNDER_RESOLVED` | cell size `h > r_min/3` near a regularised sharp edge (§3.6) |
@@ -589,15 +597,51 @@ string, and `library.load()` is the **single conversion boundary** to SI.
       },
       "calibration": null,                       // CalibrationRecord once computed
       "envelope": {"t_eff": [0.01, 10, "us"], "area": [0.1, 1e4, "cm2"],
-                   "fef": [1.0, 2.0], "gap": null, "density": null},
-      "gas": null,                               // {"density":..., "pressure":..., "alpha_eta": {...}}
+                   "fef": [1.0, 2.0], "gap": null, "pressure": null},
+      "gas": null,                               // required when phase == "gas", see below
       "interfaces": {},                          // {"vacuum": {...flashover law...}, "SF6": {...}}
       "source": "J.C. Martin on Pulsed Power (1996), water breakdown notes",
       "verified": {"k_anode": true, "k_cathode": false}
+    },
+    "air": {
+      "phase": "gas",
+      "mode": "surface",
+      "definition": "law",
+      "gas": {
+        "pressure": {"value": 1.01325, "unit": "bar"},   // ABSOLUTE; "bar" or "psi"
+        "temperature": {"value": 20, "unit": "degC"},
+        "molar_mass": {"value": 28.96, "unit": "g/mol"},
+        "alpha_eta": {"table": "dry_air", "x": "E/N"}     // phase 7b
+      },
+      "envelope": {"pressure": [1, 10, "bar"], ...},
+      "law": {"id": "th_martin_delay", ...},
+      "source": "...", "verified": {"...": false}
     }
   }
 }
 ```
+
+**Gas pressure.** Every material with `phase: "gas"` (air, SF₆, N₂, user gases)
+has a **required `gas.pressure`** property:
+
+- **Units**: `bar` or `psi`, chosen by the user and stored as entered, so the
+  panel shows it back in the unit it was typed in. `library.load()` converts to
+  Pa at the single unit boundary (1 bar = 10⁵ Pa, 1 psi = 6894.757 Pa).
+- **Absolute pressure.** Gauge values are accepted as `barg` or `psig`; one
+  standard atmosphere (1.01325 bar, 14.696 psi) is added on load, and the
+  stored value keeps its unit, so it is never silently reinterpreted.
+- **Temperature** defaults to 20 °C when omitted. From pressure and
+  temperature the loader derives `ρ`, `δ = ρ/ρ(20 °C, 1.01325 bar)` and `N`,
+  which every gas law uses (§4.5).
+- **Per-assignment override.** A design often has the same gas at different
+  pressures, for example two switches. An assignment can therefore override
+  the pressure without copying the material:
+  `"assign": {"switch_gap": {"material": "SF6", "pressure": {"value": 3, "unit": "bar"}}}`.
+  The override is validated like the material's own value and recorded in the
+  result's provenance.
+- **Envelope**: `envelope.pressure` is in the same units and is checked
+  against the effective (possibly overridden) pressure, which raises
+  `OUT_OF_ENVELOPE:pressure`.
 
 Validation (in `library.py`):
 
@@ -608,6 +652,9 @@ Validation (in `library.py`):
 - a `law` entry and its `local_field` agree: `m = 1/b`, `γ = m·a` within 1e-6,
   with the mismatch named in the error
 - `split` polarity requires both constants
+- `phase: "gas"` requires `gas.pressure` with a unit of `bar`, `psi`, `barg` or
+  `psig`, and an absolute value above 0; any other phase must not carry a `gas`
+  block
 - interface entries name an existing phase pair
 - every numeric constant has `source` or `verified: false`
 
@@ -667,11 +714,11 @@ authority. The panel shows which layer each entry came from and marks overrides.
 | Gas delay, T.H. Martin | `ρτ = 97800 (E/ρ)^−3.44` | 97800, 3.44 | g/cm³, kV/cm, s | T.H. Martin, "An empirical formula for gas switch breakdown delay", Proc. 7th IEEE Pulsed Power Conf. (1989) | constants from brief; units sanity-checked only: **UNVERIFIED** |
 | Streamer | `K_crit` | 18–20 | — | Raether/Meek criterion (textbook: Kuffel, Zaengl & Kuffel) | standard; per-gas value **UNVERIFIED** |
 | SF₆ | `(α−η)/p = 27.7 (E/p − 89.0)` | 27.7, 89.0 | 1/(cm·bar), kV/(cm·bar) | standard linearisation (cite Kuffel et al. or the original) | **UNVERIFIED** |
-| Compressed air | density | `ρ = p·M/(R·T)`, `M = 28.96 g/mol` | bar, K → g/cm³ | ideal gas | standard. Real-gas correction is negligible below ~20 bar (**UNVERIFIED**) |
-| Compressed air, uniform field (static) | `V_b = 24.22 (δd) + 6.08 √(δd)` | 24.22, 6.08 | kV, cm, δ = relative density (1 at 20 °C, 1.013 bar) | Kuffel, Zaengl & Kuffel, *High Voltage Engineering Fundamentals* (Schumann-type fit) | constants **UNVERIFIED** (transcribe and check page). Stated range is roughly atmospheric `δd`, so higher pressures are an `OUT_OF_ENVELOPE` extrapolation until a compressed-air data set is added |
-| Compressed air, pulsed delay | T.H. Martin delay law with air density | as above | as above | T.H. Martin 1989 (air is among the fitted gases: **UNVERIFIED**) | **UNVERIFIED** |
-| Compressed air, streamer | `α(E/N)`, `η(E/N)` tables | tabulated | 1/m vs Td | to transcribe from a published swarm data set (e.g. LXCat/BOLSIG+ for dry air, or Kuffel et al.'s tables), with the citation stored in the entry | **UNVERIFIED** until transcribed |
-| Compressed air | pressure envelope | 1–~10 bar proposed | bar | above a few bar, large-gap breakdown departs from Paschen similarity (electrode surface and area effects) | **UNVERIFIED** |
+| Air (and every gas) | density from `gas.pressure` | `ρ = p·M/(R·T)`, `M = 28.96 g/mol` for air | bar or psi (absolute), K → g/cm³ | ideal gas | standard. Real-gas correction is negligible below ~20 bar (**UNVERIFIED**) |
+| Air, uniform field (static) | `V_b = 24.22 (δd) + 6.08 √(δd)` | 24.22, 6.08 | kV, cm, δ = relative density (1 at 20 °C, 1.013 bar) | Kuffel, Zaengl & Kuffel, *High Voltage Engineering Fundamentals* (Schumann-type fit) | constants **UNVERIFIED** (transcribe and check page). Stated range is roughly atmospheric `δd`, so higher pressures are an `OUT_OF_ENVELOPE` extrapolation until a high-pressure air data set is added |
+| Air, pulsed delay | T.H. Martin delay law with air density | as above | as above | T.H. Martin 1989 (air is among the fitted gases: **UNVERIFIED**) | **UNVERIFIED** |
+| Air, streamer | `α(E/N)`, `η(E/N)` tables | tabulated | 1/m vs Td | to transcribe from a published swarm data set (e.g. LXCat/BOLSIG+ for dry air, or Kuffel et al.'s tables), with the citation stored in the entry | **UNVERIFIED** until transcribed |
+| Air | default pressure; pressure envelope | 1.01325 bar default; 1–~10 bar envelope proposed | bar or psi | above a few bar, large-gap breakdown departs from Paschen similarity (electrode surface and area effects) | **UNVERIFIED** |
 
 Every default constant needs a source, or is marked UNVERIFIED. Unverified
 constants **ship**, with `verified: false`, and every result that uses one
@@ -737,8 +784,10 @@ inspection only (rules in §8).
 
 - Workbench: `wavesim_workbench/breakdown.py` (`BreakdownAnalysis` document
   object: waveform via `excitation.PARAMS` widgets, drive conductor, `v_peak`,
-  window, assignments, `t_eff` method), `breakdown_library.py` (task panel: list
-  with layer badges, add/edit/override/validate, import/export project JSON),
+  window, assignments with an optional per-assignment gas pressure, `t_eff`
+  method), `breakdown_library.py` (task panel: list with layer badges,
+  add/edit/override/validate, import/export project JSON; gas materials show a
+  **Pressure** field with a bar/psi unit selector and an absolute/gauge choice),
   voxeliser `region_id` output, new slice quantities `hazard` and `margin`, a
   per-surface table result leaf and window, flags shown in the run report.
 - New waveform shapes `one_minus_cos` and `double_exp` in `excitation.py` and
@@ -776,19 +825,20 @@ inspection only (rules in §8).
   with `r_min = 1 mm` (converges); (2) `E_n` vs. `E_σ` along the rod surface
   at two resolutions.
 
-### Phase 7: gas delay law, then the streamer integral and paths (SF₆ and compressed air)
+### Phase 7: gas delay law, then the streamer integral and paths (SF₆ and air)
 
-- 7a: the T.H. Martin delay law through calibration, gas density and pressure
-  in the library, delay margin. Ships with **compressed air** (ideal-gas
-  density from p and T) and SF₆ entries, and calibrates air's static
+- 7a: the T.H. Martin delay law through calibration, gas density derived from
+  each gas's pressure and temperature, delay margin. Ships with **air** and
+  SF₆ entries, each with a pressure property (bar or psi), and calibrates air's
+  static
   uniform-field law (§4.5).
 - 7b: field-line tracing, `α/η` tables (dry air, SF₆), the K integral, `K_crit`
   calibrated for air against the uniform-gap law, the predicted path polyline
   as a curve result.
 - Checkpoints: (1) delay vs. E/ρ (published line vs. calibrated engine) for air
-  and SF₆; (2) compressed air on the uniform reference gap: breakdown voltage
+  and SF₆; (2) air on the uniform reference gap: breakdown voltage
   vs. `δd` at 1, 3 and 6 bar, published curve vs. streamer-integral engine;
-  (3) a rod–plane in compressed air: field lines coloured by the running K,
+  (3) a rod–plane in air at elevated pressure: field lines coloured by the running K,
   with the predicted path in bold.
 
 ### Phase 8: fitting user materials from shot data
@@ -832,7 +882,7 @@ cases first, then invariants, then guard rails. Discretisation checks use
 | T13 | Boundaries | `test_boundaries.py` unchanged and passing; `tools/check_waveforms.py` passes |
 | T14 | Runner / exporter | an end-to-end job directory with a `breakdown` block produces the documented `results.npz` keys, `summary.json` section and CSV. A job without the block is byte-identical in its outputs to today's |
 | T15 | Minimum edge radius | (a) a sharp 90° plate edge regularised with `r_min` gives a hazard that converges under refinement (3 levels, change < 5%), where the unregularised one diverges; (b) it matches the same edge modelled with a resolved fillet of radius `r_min` within 15% in H, which fixes `c`; (c) smooth surfaces and edges with radius ≥ `r_min` are bit-identical with and without regularisation; (d) the default is 1 mm and sets `EDGE_RADIUS_ASSUMED` |
-| T16 | Compressed air | ideal-gas density round trip (1.204 kg/m³ at 20 °C and 1.013 bar); the calibrated engine on the uniform reference gap reproduces `V_b = 24.22 δd + 6.08 √(δd)` within 3% across its envelope (1 cm at δ = 1 gives ≈ 30.3 kV); pressures above the envelope raise `OUT_OF_ENVELOPE:density` |
+| T16 | Air and gas pressure | ideal-gas density round trip (1.204 kg/m³ at 20 °C and 1.01325 bar); 1 bar = 14.5038 psi gives identical results; `barg`/`psig` add one atmosphere; a per-assignment pressure override changes only that assignment; a gas without `pressure` is refused; the calibrated engine on the uniform reference gap reproduces `V_b = 24.22 δd + 6.08 √(δd)` within 3% across its envelope (1 cm at δ = 1 gives ≈ 30.3 kV); pressures above the envelope raise `OUT_OF_ENVELOPE:pressure` |
 
 Workbench: `tests/run_api_tests.py` gets a breakdown section (phase 5). Agent:
 the catalog/tool tests after the API bump.
@@ -879,10 +929,12 @@ proposed option.
    the Martin liquid, solid and vacuum laws, and a step or fast ramp for the
    gas delay law. They stay recorded in every calibration record.
 5. **Reference probability** for the Martin laws: `P_ref = 0.5`.
-6. **Materials and laws.** The phase order stays as planned, and
-   **compressed air** is added as a named gas: delay law, static
-   uniform-field law, and streamer integral with dry-air `α/η` (§4.5, §5.4,
-   phase 7, T16).
+6. **Materials and laws.** The phase order stays as planned, and **air** is
+   added as a named gas: delay law, static uniform-field law, and streamer
+   integral with dry-air `α/η` (§4.5, §5.4, phase 7, T16). Every gas material
+   (air, SF₆, user gases) has a required **pressure** property in **bar or
+   psi** (absolute, with gauge accepted), which can be overridden per
+   assignment; density and `E/N` are derived from it (§5.1).
 7. **UNVERIFIED constants ship**, with `verified: false` and a visible
    `UNVERIFIED_CONSTANT` flag on every result that uses them.
 8. **Stygar 2006 has no area term.** Take `m = 10` from the Martin water law
@@ -896,9 +948,9 @@ Remaining risks:
 - **The `c · r_min` regularisation constant** is set by one reference case (a
   90° edge vs. a resolved fillet, T15). Other edge angles may need their own
   `c`. T15 should be repeated at 60° and 120° before relying on it.
-- **Compressed-air constants**, including the swarm-data tables and the
+- **Air constants**, including the swarm-data tables and the
   uniform-field law's range at elevated pressure, are all UNVERIFIED and
   outside the classic near-atmospheric fit. Expect `OUT_OF_ENVELOPE` flags at
-  high pressure until a compressed-air breakdown data set is added.
+  high pressure until a high-pressure air breakdown data set is added.
 - **Sharp-edge detection** depends on the B-rep. Imported meshes (STL) have no
   edges to classify, so they rely on phase-6 non-convergence detection alone.
