@@ -9,18 +9,20 @@ reads a solver's own files.
 Case, schema ``wavesim-bench-case/1``::
 
     {"schema": "wavesim-bench-case/1", "id": "es_01a_spheres", "title": "...",
+     "short": "...",          # one line for the report index
      "physics": "electrostatic", "description": "...",
+     "notes": "...",          # optional findings, printed in the report
      "domain": {"min": [x, y, z], "max": [x, y, z],          # metres
                 "boundary": {"xmin": "ground"|"symmetry", ... all six}},
      "background_eps_r": 1.0,
-     "dielectrics": [{"name": .., "eps_r": .., "shape": SHAPE}],  # disjoint
-     "conductors":  [{"name": .., "shape": SHAPE,                  # disjoint
+     "dielectrics": [{"name": .., "label": .., "eps_r": .., "shape": SHAPE}],  # disjoint
+     "conductors":  [{"name": .., "label": .., "shape": SHAPE,                  # disjoint
                       "role": "terminal"|"ground"|"floating",
                       "drive_V": 1.0,        # terminal: potential in the drive
                       "charge_C": 0.0}],     # floating: charge it holds
      "outputs": {"capacitance": true, "energy": true,
                  "floating_potentials": true,
-                 "lines": [{"name": .., "field": "phi"|"E",
+                 "lines": [{"name": .., "label": .., "field": "phi"|"E",
                             "start": [x, y, z], "end": [x, y, z], "n": 41}]},
      "analytic": null | {"model": .., ...},  # see analytic.py
      "wavesim": {"mesh": {"cells_across": [16, 24, ..], "axis": "x"},
@@ -196,12 +198,25 @@ def load_case(case_id_or_path) -> dict:
     path = case_path(case_id_or_path)
     case = json.loads(path.read_text(encoding="utf-8"))
     validate_case(case)
-    case["_sha256"] = file_sha256(path)
+    case["_sha256"] = physics_sha256(case)
     return case
 
 
-def file_sha256(path) -> str:
-    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+# Wording only: editing these must not make stored results stale.
+PRESENTATION_KEYS = {"title", "description", "short", "notes", "label"}
+
+
+def physics_sha256(case: dict) -> str:
+    """Hash of everything in a case except its wording (``PRESENTATION_KEYS``)."""
+    def strip(v):
+        if isinstance(v, dict):
+            return {k: strip(x) for k, x in v.items()
+                    if k not in PRESENTATION_KEYS and not k.startswith("_")}
+        if isinstance(v, list):
+            return [strip(x) for x in v]
+        return v
+    blob = json.dumps(strip(case), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 def validate_result(res: dict) -> dict:

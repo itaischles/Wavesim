@@ -7,12 +7,16 @@ Run from ``solver/``. Reads ``<workdir>/wavesim/<id>.wavesim.json``,
 writes ``docs/solver/cst_benchmark/<id>.md`` (+ ``img/<id>_*.png``) and the
 index ``docs/solver/cst_benchmark/README.md``.
 
+The reports are written for a Wavesim *user*: every quantity, line and check is
+named in words (from the case's ``label`` fields), and the file names and case
+ids appear only in a "Reproducing" footer.
+
 What is judged (``docs/solver/CST_BENCHMARK_PLAN.md`` section 6):
 
 * scalars (capacitance entries, energy, floating potentials): the Richardson-
   extrapolated Wavesim value against each reference at 1x tolerance, and the
-  finest mesh at 2x;
-* line fields: the finest mesh, leaving out points within two finest cells of
+  finest grid at 2x;
+* line fields: the finest grid, leaving out points within two finest cells of
   a conductor (field singularities and the staircase/cut-cell surface layer)
   and, for E, of a dielectric interface (normal E is discontinuous there);
 * convergence: the conformal error falls at least first order with h, or is
@@ -34,7 +38,7 @@ import numpy as np
 
 from . import analytic, geometry, schema, workdir
 
-TOL = {  # (vs CST, vs analytic)
+TOL = {  # (vs CST, vs exact)
     "C_diag": (0.01, 0.005),
     "energy": (0.01, 0.005),
 }
@@ -44,6 +48,128 @@ TOL_PHI_RMS_OF_DRIVE = 0.01
 TOL_E_RMS_OF_MAX = 0.03
 EXCLUDE_CELLS = 2.0
 GATE = "conformal"
+
+REF_NAME = {"CST": "CST", "analytic": "the exact solution"}
+GEOM_NAME = {"conformal": "Wavesim conformal", "staircase": "Wavesim staircase"}
+
+TERMS = """\
+- **Conformal / staircase.** Two ways Wavesim represents a curved metal
+  surface on its grid of cubic cells. *Staircase* treats each cell as all metal
+  or all empty, so a sphere becomes a stack of blocks. *Conformal* (cut-cell)
+  accounts for the exact fraction of each cell edge and face that lies in the
+  metal. Conformal is Wavesim's normal mode and is what this benchmark judges;
+  staircase is shown only for comparison.
+- **Cell size h.** The edge length of Wavesim's cubic grid cells. Each test is
+  solved on several grids, each 1.5 times finer than the last.
+- **Finest grid.** The smallest cell size run.
+- **Extrapolated value.** The value Wavesim would reach with infinitely small
+  cells, estimated from the three finest grids (Richardson extrapolation).
+  It is only possible when the error shrinks smoothly as the cells shrink.
+- **Order of convergence.** How fast the error shrinks as the cells shrink.
+  Order 1: halving the cell size halves the error (error ∝ h). Order 2:
+  halving the cell size quarters it (error ∝ h²).
+- **Exact solution.** A closed-form textbook result, where the geometry has one.
+- **CST.** CST Studio Suite 2026's electrostatic solver on a tetrahedral mesh
+  that it refines automatically until the stored energy stops changing. It is
+  the reference wherever there is no exact solution, and it is itself checked
+  against the exact solution where there is one.
+- **Capacitance matrix.** The *Maxwell* (short-circuit) form, as measured by
+  field solvers: entry (A, A) is the charge on conductor A per volt on A with
+  every other conductor at 0 V; entry (A, B) is the charge on A per volt on B,
+  which is negative.
+- **RMS difference along a line.** The root-mean-square difference between
+  two field curves, sampled at evenly spaced points. Points next to metal (and,
+  for the electric field, next to a dielectric boundary, where the field jumps)
+  are left out, because there the value depends on exactly where a sample
+  lands rather than on solver accuracy."""
+
+
+# ---------------------------------------------------------------------- #
+# Words
+# ---------------------------------------------------------------------- #
+
+def _mm(v):
+    return f"{v * 1e3:.4g}"
+
+
+def _pt(p):
+    return "(" + ", ".join(_mm(c) for c in p) + ") mm"
+
+
+def describe_shape(s):
+    t = s["type"]
+    if t == "sphere":
+        return f"sphere of radius {_mm(s['radius'])} mm centred at {_pt(s['center'])}"
+    if t == "box":
+        size = " × ".join(_mm(b - a) for a, b in zip(s["min"], s["max"]))
+        return f"{size} mm box from {_pt(s['min'])} to {_pt(s['max'])}"
+    if t == "cylinder":
+        return (f"cylinder along {s['axis']}, radius {_mm(s['radius'])} mm, length "
+                f"{_mm(s['length'])} mm, centred at {_pt(s['center'])}")
+    return (describe_shape(s["base"]) + " with a "
+            + " and a ".join(describe_shape(m) for m in s["minus"]) + " removed")
+
+
+def cond_label(case, name):
+    for c in case["conductors"]:
+        if c["name"] == name:
+            return c.get("label", name)
+    return name
+
+
+def role_words(c):
+    if c["role"] == "terminal":
+        return f"driven at {c['drive_V']:g} V"
+    if c["role"] == "ground":
+        return "grounded at 0 V"
+    q = c.get("charge_C", 0.0)
+    return "floating, uncharged" if q == 0 else f"floating, holding {q:g} C"
+
+
+def boundary_words(case):
+    b = case["domain"]["boundary"]
+    kinds = set(b.values())
+    if kinds == {"ground"}:
+        return "all six faces grounded (held at 0 V)"
+    if kinds == {"symmetry"}:
+        return "all six faces are symmetry planes (no field crosses them)"
+    g = [f for f, v in b.items() if v == "ground"]
+    s = [f for f, v in b.items() if v == "symmetry"]
+    return (f"{', '.join(g)} grounded (0 V); {', '.join(s)} symmetry planes "
+            "(no field crosses them)")
+
+
+def line_label(line):
+    if line.get("label"):
+        return line["label"]
+    what = "Potential" if line["field"] == "phi" else "Electric field (component along the line)"
+    return f"{what} from {_pt(line['start'])} to {_pt(line['end'])}"
+
+
+def parse_key(key):
+    m = re.fullmatch(r"C\[(.+),(.+)\]", key)
+    if m:
+        return ("C", m.group(1), m.group(2))
+    m = re.fullmatch(r"V\[(.+)\]", key)
+    if m:
+        return ("V", m.group(1), None)
+    return (key, None, None)
+
+
+def qty_label(case, key):
+    k, a, b = parse_key(key)
+    if k == "C" and a == b:
+        others = [c for c in case["conductors"] if c["name"] != a]
+        rest = " (all other conductors at 0 V)" if len(others) > 1 else ""
+        return f"Capacitance of the {cond_label(case, a)}{rest}"
+    if k == "C":
+        return (f"Coupling capacitance, charge on the {cond_label(case, a)} per volt on the "
+                f"{cond_label(case, b)}")
+    if k == "V":
+        return f"Potential of the floating {cond_label(case, a)}"
+    if key == "energy":
+        return "Stored electric energy with the drive applied"
+    return key
 
 
 # ---------------------------------------------------------------------- #
@@ -109,6 +235,18 @@ def tolerance(kind, which, ref_value, C_ref_maxdiag, vdrive):
     raise KeyError(kind)
 
 
+def _err_text(kind, err, ref):
+    if kind == "float_V":
+        return f"{err * 1e3:+.2f} mV"
+    return f"{100 * err / abs(ref):+.3f}%"
+
+
+def _tol_text(kind, tol, ref):
+    if kind == "float_V":
+        return f"±{tol * 1e3:.3g} mV"
+    return f"±{100 * tol / abs(ref):.2g}%"
+
+
 # ---------------------------------------------------------------------- #
 # Lines
 # ---------------------------------------------------------------------- #
@@ -160,14 +298,20 @@ def line_values(line, q):
     return np.asarray(q["E_V_per_m"], float) @ d
 
 
+def _line_basis(line):
+    return "% of the drive voltage" if line["field"] == "phi" else "% of the peak field on the line"
+
+
 # ---------------------------------------------------------------------- #
 # Analysis
 # ---------------------------------------------------------------------- #
 
 class Check:
-    def __init__(self, what, value, limit, ok, gating=True, note=""):
-        self.what, self.value, self.limit, self.ok = what, value, limit, ok
-        self.gating, self.note = gating, note
+    def __init__(self, group, what, measured, allowed, ok, gating=True, note="",
+                 qty=None, ref=None, stage=None):
+        self.group, self.what, self.measured, self.allowed = group, what, measured, allowed
+        self.ok, self.gating, self.note = ok, gating, note
+        self.qty, self.ref, self.stage = qty, ref, stage
 
 
 def analyse(case, ws, cst, ana):
@@ -183,15 +327,15 @@ def analyse(case, ws, cst, ana):
         cap = q.get("capacitance")
         return max(abs(cap["maxwell_F"][i][i]) for i in range(len(cap["names"]))) if cap else 0.0
 
-    # Is the reference itself right?
     if "CST" in refs and "analytic" in refs:
         sc, sa = scalars(refs["CST"]), scalars(refs["analytic"])
         for key in sorted(set(sc) & set(sa)):
             kind, vc = sc[key]
             va = sa[key][1]
             tol = tolerance(kind, "analytic", va, C_maxdiag(refs["analytic"]), vdrive)
-            checks.append(Check(f"reference: CST {key} vs analytic", vc - va, tol,
-                                abs(vc - va) <= tol, note="CST accepted as reference"))
+            checks.append(Check("reference", f"{qty_label(case, key)}: CST vs the exact solution",
+                                _err_text(kind, vc - va, va), _tol_text(kind, tol, va),
+                                abs(vc - va) <= tol, qty=qty_label(case, key)))
 
     groups = {}
     for r in ws["runs"]:
@@ -199,7 +343,7 @@ def analyse(case, ws, cst, ana):
     for g in groups.values():
         g.sort(key=lambda r: -r["h_m"])
 
-    table = {}   # key -> {"kind", refname: value, geom: {"finest", "extrap", "order", "series"}}
+    table = {}
     for geom, runs in groups.items():
         hs = [r["h_m"] for r in runs]
         series = {}
@@ -228,20 +372,27 @@ def analyse(case, ws, cst, ana):
                 ref = row[name]
                 tol = tolerance(kind, name, ref, C_maxdiag(refs[name]), vdrive)
                 gating = geom == GATE
+                what = f"{qty_label(case, key)}: {GEOM_NAME[geom]}"
+                tags = {"qty": qty_label(case, key), "ref": name}
                 if d["extrap"] is not None:
-                    checks.append(Check(f"{geom} {key} extrapolated vs {name}",
-                                        d["extrap"] - ref, tol, abs(d["extrap"] - ref) <= tol,
-                                        gating, f"order {d['order']:.2f}"))
+                    checks.append(Check("scalar", f"{what}, extrapolated to zero cell size, vs "
+                                        f"{REF_NAME[name]}", _err_text(kind, d["extrap"] - ref, ref),
+                                        _tol_text(kind, tol, ref), abs(d["extrap"] - ref) <= tol,
+                                        gating, f"convergence order {d['order']:.2f}",
+                                        stage="extrap", **tags))
                 else:
-                    checks.append(Check(f"{geom} {key} extrapolated vs {name}", None, tol,
-                                        False, gating,
-                                        "not in the asymptotic range"
-                                        + (f" (order {d['order']:.2f})" if d["order"] else "")))
-                checks.append(Check(f"{geom} {key} finest (h = {d['h'][-1] * 1e3:.4g} mm) vs {name}",
-                                    d["finest"] - ref, 2 * tol, abs(d["finest"] - ref) <= 2 * tol,
-                                    gating))
+                    checks.append(Check(
+                        "scalar", f"{what}, extrapolated to zero cell size, vs {REF_NAME[name]}",
+                        "not possible", _tol_text(kind, tol, ref), False, gating,
+                        "the error does not shrink smoothly enough with the cell size to "
+                        "extrapolate" + (f" (apparent order {d['order']:.2f})" if d["order"] else ""),
+                        stage="extrap", **tags))
+                checks.append(Check("scalar", f"{what}, finest grid ({_mm(d['h'][-1])} mm cells), "
+                                    f"vs {REF_NAME[name]}", _err_text(kind, d["finest"] - ref, ref),
+                                    _tol_text(kind, 2 * tol, ref),
+                                    abs(d["finest"] - ref) <= 2 * tol, gating,
+                                    "twice the extrapolated limit", stage="finest", **tags))
 
-    # Convergence of the gating path against the best reference.
     best = "analytic" if "analytic" in refs else ("CST" if "CST" in refs else None)
     conv = {}
     if best:
@@ -260,34 +411,48 @@ def analyse(case, ws, cst, ana):
                          if good.sum() >= 2 else float("nan"))
                 floor = 0.1 * TOL[row["kind"]][1 if best == "analytic" else 0]
                 ok = slope >= 1.0 or e[-1] <= floor
-                checks.append(Check(f"conformal {key} convergence order vs {best}", slope, 1.0, ok,
-                                    note="" if slope >= 1.0 else
-                                    f"finest error {e[-1]:.2e} <= floor {floor:.0e}" if ok else ""))
+                note = ("" if slope >= 1.0 else
+                        f"allowed because the finest-grid error ({100 * e[-1]:.3f}%) is already "
+                        "ten times inside the limit" if ok else
+                        "the error shrinks more slowly than the cell size")
+                checks.append(Check("convergence", f"{qty_label(case, key)}: rate at which the "
+                                    "Wavesim conformal error shrinks with the cell size (order)",
+                                    f"{slope:.2f}", "at least 1", ok, note=note))
                 if "staircase" in errs and len(errs["staircase"]) == len(e):
-                    worse = [f"{hh * 1e3:.4g}" for hh, ec, es in zip(h, e, errs["staircase"]) if ec > es]
-                    checks.append(Check(f"conformal {key} never worse than staircase",
-                                        len(worse), 0, not worse,
-                                        note=("worse at h = " + ", ".join(worse) + " mm") if worse else ""))
+                    worse = [_mm(hh) for hh, ec, es in zip(h, e, errs["staircase"]) if ec > es]
+                    checks.append(Check("convergence", f"{qty_label(case, key)}: conformal at least "
+                                        "as accurate as staircase on every grid",
+                                        "yes" if not worse else "no", "yes", not worse,
+                                        note=("less accurate at h = " + ", ".join(worse) + " mm")
+                                        if worse else ""))
 
-    # Lines, finest run per geometry.
-    lines_out = []
     h_fine = min(r["h_m"] for r in ws["runs"])
+    lines = []
     for line in case.get("outputs", {}).get("lines", []):
         keep = line_mask(case, line, EXCLUDE_CELLS * h_fine)
+        row = {"line": line, "ref_check": None, "cells": {}}
         if "CST" in refs and "analytic" in refs:
             m, lim, n = line_metric(case, line, refs["CST"]["lines"][line["name"]],
                                     refs["analytic"]["lines"][line["name"]], keep)
-            checks.append(Check(f"reference: CST line {line['name']} vs analytic", m, lim,
-                                m is not None and m <= lim, note=f"{n} points"))
+            row["ref_check"] = m
+            checks.append(Check("reference", f"{line_label(line)}: CST vs the exact solution "
+                                f"(RMS difference, {_line_basis(line)})",
+                                "n/a" if m is None else f"{100 * m:.2f}%", f"{100 * lim:.0f}%",
+                                m is not None and m <= lim, note=f"{n} points",
+                                qty=line_label(line), stage=line["field"]))
         for geom, runs in groups.items():
             fin = runs[-1]["quantities"]["lines"][line["name"]]
             for name in refs:
                 m, lim, n = line_metric(case, line, fin, refs[name]["lines"][line["name"]], keep)
-                checks.append(Check(f"{geom} line {line['name']} vs {name}", m, lim,
-                                    m is not None and m <= lim, geom == GATE, f"{n} points"))
-                lines_out.append((line["name"], geom, name, m, lim, n))
+                row["cells"][(geom, name)] = m
+                checks.append(Check("line", f"{line_label(line)}: {GEOM_NAME[geom]} (finest grid) vs "
+                                    f"{REF_NAME[name]} (RMS difference, {_line_basis(line)})",
+                                    "n/a" if m is None else f"{100 * m:.2f}%", f"{100 * lim:.0f}%",
+                                    m is not None and m <= lim, geom == GATE, f"{n} points",
+                                    qty=line_label(line), ref=name, stage=line["field"]))
+        lines.append(row)
     return {"refs": refs, "groups": groups, "table": table, "checks": checks, "conv": conv,
-            "best": best, "h_fine": h_fine}
+            "best": best, "h_fine": h_fine, "lines": lines}
 
 
 # ---------------------------------------------------------------------- #
@@ -300,60 +465,69 @@ def plots(case, A, img_dir):
     import matplotlib.pyplot as plt
 
     img_dir.mkdir(parents=True, exist_ok=True)
-    files = []
+    files = {}
     if A["conv"]:
         fig, ax = plt.subplots(figsize=(6.4, 4.4))
+        many = len(A["conv"]) > 1
         for key, errs in A["conv"].items():
+            tag = f" — {cond_label(case, parse_key(key)[1])}" if many else ""
             for geom, e in errs.items():
                 h = np.asarray(A["table"][key][geom]["h"]) * 1e3
                 ax.loglog(h, np.maximum(e, 1e-7) * 100, "o-" if geom == GATE else "s--",
-                          label=f"{geom} {key}")
+                          label=GEOM_NAME[geom] + tag)
             if A["best"] == "analytic" and "CST" in A["table"][key]:
                 ref = A["table"][key]["analytic"]
-                ax.axhline(abs(A["table"][key]["CST"] - ref) / abs(ref) * 100, color="k",
-                           ls=":", label=f"CST {key}")
-        h = np.asarray(sorted(r["h_m"] for r in A["groups"][GATE])) * 1e3 if GATE in A["groups"] else None
-        if h is not None:
-            ax.loglog(h, 1.0 * (h / h[-1]), color="0.7", lw=0.8, label="order 1")
-            ax.loglog(h, 1.0 * (h / h[-1]) ** 2, color="0.7", lw=0.8, ls="--", label="order 2")
-        ax.set_xlabel("cell size h [mm]")
-        ax.set_ylabel(f"|error| vs {A['best']} [%]")
+                ax.axhline(abs(A["table"][key]["CST"] - ref) / abs(ref) * 100, color="r",
+                           ls=":", label="CST (its own adaptive mesh)" + tag)
+        if GATE in A["groups"]:
+            h = np.asarray(sorted(r["h_m"] for r in A["groups"][GATE])) * 1e3
+            ax.loglog(h, 1.0 * (h / h[0]), color="0.6", lw=0.8,
+                      label="slope of order 1 (error ∝ h)")
+            ax.loglog(h, 1.0 * (h / h[0]) ** 2, color="0.6", lw=0.8, ls="--",
+                      label="slope of order 2 (error ∝ h²)")
+        ax.set_xlabel("Wavesim cell size h [mm]")
+        ax.set_ylabel("capacitance error vs "
+                      + ("exact solution" if A["best"] == "analytic" else "CST") + " [%]")
         ax.grid(True, which="both", alpha=0.3)
         ax.legend(fontsize=7)
-        ax.set_title(f"{case['id']}: capacitance convergence")
+        ax.set_title("Capacitance error as the Wavesim grid is refined")
         fig.tight_layout()
         f = img_dir / f"{case['id']}_convergence.png"
         fig.savefig(f, dpi=110)
         plt.close(fig)
-        files.append(f)
+        files["convergence"] = f
 
     lines = case.get("outputs", {}).get("lines", [])
     if lines:
-        fig, axes = plt.subplots(len(lines), 1, figsize=(6.4, 2.6 * len(lines)), squeeze=False)
+        fig, axes = plt.subplots(len(lines), 1, figsize=(6.6, 2.8 * len(lines)), squeeze=False)
         for ax, line in zip(axes[:, 0], lines):
             s, _ = schema.line_points(line)
             s = s * 1e3
             keep = line_mask(case, line, EXCLUDE_CELLS * A["h_fine"])
-            for name, q in A["refs"].items():
-                ax.plot(s, line_values(line, q["lines"][line["name"]]),
-                        "k-" if name == "analytic" else "r-", lw=1.2, label=name)
+            if (~keep).any():
+                ds = 0.5 * (s[1] - s[0])
+                for k, x in enumerate(s[~keep]):
+                    ax.axvspan(x - ds, x + ds, color="0.9", lw=0,
+                               label="left out of the comparison" if k == 0 else None)
+            if "analytic" in A["refs"]:
+                ax.plot(s, line_values(line, A["refs"]["analytic"]["lines"][line["name"]]),
+                        "k-", lw=1.4, label="exact solution")
+            if "CST" in A["refs"]:
+                ax.plot(s, line_values(line, A["refs"]["CST"]["lines"][line["name"]]),
+                        "r--", lw=1.2, label="CST")
             for geom, runs in A["groups"].items():
                 ax.plot(s, line_values(line, runs[-1]["quantities"]["lines"][line["name"]]),
-                        "o" if geom == GATE else "x", ms=3, label=f"{geom} finest")
-            if (~keep).any():
-                for x in s[~keep]:
-                    ax.axvspan(x - 0.5 * (s[1] - s[0]), x + 0.5 * (s[1] - s[0]),
-                               color="0.9", lw=0)
-            ax.set_xlabel("distance along line [mm]")
-            ax.set_ylabel("phi [V]" if line["field"] == "phi" else "E along line [V/m]")
-            ax.set_title(line["name"], fontsize=9)
+                        "o" if geom == GATE else "x", ms=3, label=f"{GEOM_NAME[geom]}, finest grid")
+            ax.set_xlabel("distance along the line [mm]")
+            ax.set_ylabel("potential [V]" if line["field"] == "phi" else "E along the line [V/m]")
+            ax.set_title(line_label(line), fontsize=8.5, wrap=True)
             ax.grid(True, alpha=0.3)
             ax.legend(fontsize=7)
         fig.tight_layout()
         f = img_dir / f"{case['id']}_lines.png"
         fig.savefig(f, dpi=100)
         plt.close(fig)
-        files.append(f)
+        files["lines"] = f
     return files
 
 
@@ -361,104 +535,291 @@ def plots(case, A, img_dir):
 # Report
 # ---------------------------------------------------------------------- #
 
-def _pct(err, ref):
-    return "" if err is None or ref in (None, 0) else f"{100 * err / abs(ref):+.3f}%"
-
-
-def _fmtv(v, kind):
+def _val(v, kind):
     return "" if v is None else f"{v * scale(kind):.6g}"
+
+
+def _rel(v, ref, kind):
+    if v is None or ref is None:
+        return ""
+    if kind == "float_V":
+        return f" ({(v - ref) * 1e3:+.2f} mV)"
+    return f" ({100 * (v - ref) / abs(ref):+.3f}%)"
+
+
+def headline(case, A, passed, cst, stale):
+    best = A["best"]
+    gate_runs = A["groups"].get(GATE, [])
+    finest = gate_runs[-1] if gate_runs else None
+    out = []
+    for key, row in sorted(A["table"].items()):
+        if row["kind"] != "C_diag" or best not in row or GATE not in row:
+            continue
+        e = 100 * (row[GATE]["finest"] - row[best]) / abs(row[best])
+        s = (f"On its finest grid ({_mm(finest['h_m'])} mm cells, {finest['unknowns']:,} unknowns, "
+             f"{finest['wall_s']:.0f} s), Wavesim's result for the "
+             f"{qty_label(case, key)[0].lower() + qty_label(case, key)[1:]} differs from "
+             + ("the exact value" if best == "analytic" else "CST") + f" by {e:+.3f}%")
+        if best == "analytic" and "CST" in row:
+            s += f"; CST's differs by {100 * (row['CST'] - row[best]) / abs(row[best]):+.3f}%"
+        out.append(s + ".")
+        break
+    if stale:
+        out.append("The stored results were made for an older version of this test and must be "
+                   "re-run before this report counts.")
+    elif cst is None:
+        out.append("There is no CST result for this test yet.")
+    elif passed:
+        out.append("Every check passes.")
+    else:
+        failed = [c for c in A["checks"] if c.gating and not c.ok]
+        reasons = sorted({c.group for c in failed})
+        why = {"scalar": "the computed values are not close enough to the reference or cannot be "
+                         "extrapolated to zero cell size",
+               "convergence": "the error does not shrink fast enough as the grid is refined",
+               "line": "the fields along the sample lines differ too much",
+               "reference": "the CST reference itself disagrees with the exact solution"}
+        n = len(failed)
+        out.append(f"{n} check{'s' if n != 1 else ''} fail{'' if n != 1 else 's'}: "
+                   + "; ".join(why[r] for r in reasons)
+                   + ". See *All checks* below" + (" and the *Notes*." if case.get("notes") else "."))
+    return " ".join(out)
 
 
 def report(case, ws, cst, A, stale):
     gating = [c for c in A["checks"] if c.gating]
     passed = bool(gating) and all(c.ok for c in gating) and not stale and cst is not None
-    lines = [f"# {case['title']}", "",
-             f"**Status: {'PASS' if passed else 'FAIL'}**"
-             + (" (results are stale: re-run both sides)" if stale else "")
-             + ("" if cst is not None else " (no CST reference yet)"), "",
-             case.get("description", ""), "",
-             f"Case `{case['id']}` ([definition](../../../solver/benchmarks/cases/{case['id']}.json)). "
-             f"Wavesim `{ws['solver'].get('version')}` run {ws['created']}"
-             + (f"; CST run {cst['created']}" if cst else "") + ".", ""]
+    imgs = plots(case, A, workdir.REPORTS_DIR / "img")
+    L = [f"# {case['title']}", "",
+         f"**Result: {'PASS' if passed else 'FAIL'}.** " + headline(case, A, passed, cst, stale), "",
+         "This is one of the tests that compare Wavesim with the commercial solver CST Studio "
+         "Suite 2026 and, where possible, with an exact textbook solution. The "
+         "[overview](README.md) explains the approach. The terms used are explained at the "
+         "end of this page.", ""]
 
+    # What is tested
+    dom = case["domain"]
+    size = " × ".join(_mm(b - a) for a, b in zip(dom["min"], dom["max"]))
+    L += ["## What is tested", "", case.get("description", ""), "",
+          f"- **Simulation box:** {size} mm, {boundary_words(case)}.",
+          f"- **Background:** {'vacuum' if case.get('background_eps_r', 1.0) == 1.0 else 'relative permittivity ' + format(case['background_eps_r'], 'g')}."]
+    for c in case["conductors"]:
+        L.append(f"- **{c.get('label', c['name']).capitalize()}** (perfect conductor, {role_words(c)}): "
+                 f"{describe_shape(c['shape'])}.")
+    for d in case.get("dielectrics", []):
+        L.append(f"- **{d.get('label', d['name']).capitalize()}** (dielectric, relative "
+                 f"permittivity {d['eps_r']:g}): {describe_shape(d['shape'])}.")
+    out = case.get("outputs", {})
+    compared = []
+    if out.get("capacitance"):
+        compared.append("the capacitance")
+    if out.get("energy"):
+        compared.append("the stored electric energy")
+    if out.get("floating_potentials") and schema.floating(case):
+        compared.append("the potential the floating conductor settles at")
+    if out.get("lines"):
+        compared.append(f"the potential and electric field along {len(out['lines'])} lines "
+                        "through the gap")
+    L += [f"- **Compared:** {', '.join(compared[:-1]) + ' and ' + compared[-1] if len(compared) > 1 else compared[0]}.",
+          ""]
+    ana_txt = ("an exact (closed-form) solution and " if A["refs"].get("analytic") else "")
+    L += [f"Wavesim solves the problem on {len(A['groups'].get(GATE, []))} grids, each 1.5 times "
+          f"finer than the last, with both its conformal (cut-cell) and its staircase treatment of "
+          f"the metal. The results are compared with {ana_txt}CST.", ""]
+
+    # Results
+    L += ["## Results", "",
+          "| quantity | exact | CST | Wavesim conformal, finest grid | Wavesim conformal, "
+          "extrapolated to zero cell size | Wavesim staircase, finest grid |",
+          "|---|---|---|---|---|---|"]
+    for key, row in sorted(A["table"].items()):
+        kind = row["kind"]
+        ref = row.get("analytic", row.get("CST"))
+        cells = [f"{qty_label(case, key)} [{unit(kind)}]", _val(row.get("analytic"), kind),
+                 _val(row.get("CST"), kind) + (_rel(row.get("CST"), ref, kind) if "analytic" in row else "")]
+        c, s = row.get("conformal"), row.get("staircase")
+        cells.append(_val(c["finest"], kind) + _rel(c["finest"], ref, kind) if c else "")
+        cells.append(("not possible" if c["extrap"] is None else
+                      _val(c["extrap"], kind) + _rel(c["extrap"], ref, kind)) if c else "")
+        cells.append(_val(s["finest"], kind) + _rel(s["finest"], ref, kind) if s else "")
+        L.append("| " + " | ".join(cells) + " |")
+    L += ["", "Differences in brackets are against the exact solution where there is one, "
+          "otherwise against CST.", ""]
+
+    if A["lines"]:
+        L += ["### Fields along lines", "",
+              "RMS difference between the curves, on Wavesim's finest grid. Limits: "
+              f"{100 * TOL_PHI_RMS_OF_DRIVE:.0f}% of the drive voltage for the potential, "
+              f"{100 * TOL_E_RMS_OF_MAX:.0f}% of the peak field for the electric field.", "",
+              "| line | Wavesim conformal vs exact | Wavesim conformal vs CST | CST vs exact | "
+              "Wavesim staircase vs exact |", "|---|---|---|---|---|"]
+
+        def pc(v):
+            return "" if v is None else f"{100 * v:.2f}%"
+        for row in A["lines"]:
+            cc = row["cells"]
+            L.append(f"| {line_label(row['line'])} | {pc(cc.get(('conformal', 'analytic')))} | "
+                     f"{pc(cc.get(('conformal', 'CST')))} | {pc(row['ref_check'])} | "
+                     f"{pc(cc.get(('staircase', 'analytic')))} |")
+        L.append("")
+        if "lines" in imgs:
+            L += [f"![Potential and field along the sample lines](img/{imgs['lines'].name})", "",
+                  f"Grey bands mark points closer than two of Wavesim's finest cells "
+                  f"({_mm(EXCLUDE_CELLS * A['h_fine'])} mm) to metal or, for the field, to a "
+                  "dielectric boundary. They are left out of the comparison.", ""]
+
+    # Convergence
+    L += ["## How the result improves as the grid is refined", ""]
+    if "convergence" in imgs:
+        L += [f"![Capacitance error against cell size](img/{imgs['convergence'].name})", "",
+              "Both axes are logarithmic. A line parallel to the grey *order 1* line means the "
+              "error halves each time the cell size halves; parallel to *order 2*, it quarters.",
+              ""]
+    keys = list(A["conv"])
+    L += ["| method | cell size [mm] | grid [cells] | unknowns | run time [s] | "
+          + " | ".join(f"capacitance error vs {'exact' if A['best'] == 'analytic' else 'CST'}"
+                       + (f" ({cond_label(case, parse_key(k)[1])})" if len(keys) > 1 else "")
+                       for k in keys) + " |",
+          "|---|---|---|---|---|" + "---|" * len(keys)]
+    for geom, runs in A["groups"].items():
+        for i, r in enumerate(runs):
+            errs = [f"{100 * A['conv'][k][geom][i]:.3f}%" for k in keys if geom in A["conv"][k]]
+            L.append(f"| {GEOM_NAME[geom]} | {_mm(r['h_m'])} | {' × '.join(map(str, r['cells']))} | "
+                     f"{r['unknowns']:,} | {r['wall_s']:.1f} | " + " | ".join(errs) + " |")
+    L.append("")
     if cst:
         st = cst["solver"].get("settings", {})
         run = cst["runs"][0]
         hist = cst["solver"].get("adaptive_history", {})
         passes = len(hist.get("Energy", {}).get("y", [])) or "?"
-        lines += ["## Reference", "",
-                  f"CST Studio Suite 2026, electrostatic solver, tetrahedral mesh of order "
-                  f"{st.get('order')}, adaptive refinement until the energy changes by less than "
-                  f"{st.get('accuracy')} between passes ({passes} passes, "
-                  f"{run.get('tetrahedra')} tetrahedra, {run['wall_s']:.0f} s wall including "
-                  f"start-up).", ""]
+        L += [f"For comparison, CST refined its own tetrahedral mesh {passes} times, stopping when "
+              f"the stored energy changed by less than {100 * st.get('accuracy', 0):.2g}% between "
+              f"refinements. It ended with {run.get('tetrahedra'):,} second-order tetrahedra and "
+              f"took {run['wall_s']:.0f} s including start-up.", ""]
 
-    lines += ["## Checks", "",
-              "Conformal checks gate the case; staircase rows are for comparison. "
-              "Errors are Wavesim (or CST) minus the reference.", "",
-              "| check | value | limit | result | note |", "|---|---|---|---|---|"]
-    for c in A["checks"]:
-        if c.value is None:
-            val = "n/a"
-        elif "line" in c.what:
-            val = f"{100 * c.value:.3f}%"
-        elif "order" in c.what or "never worse" in c.what:
-            val = f"{c.value:.2f}" if isinstance(c.value, float) else str(c.value)
-        else:
-            val = f"{c.value:.4g}"
-        lim = (f"{100 * c.limit:.1f}%" if "line" in c.what else
-               f"{c.limit:.2f}" if "order" in c.what else
-               str(c.limit) if "never worse" in c.what else f"±{c.limit:.3g}")
-        res = ("pass" if c.ok else "**FAIL**") if c.gating else ("ok" if c.ok else "over")
-        lines.append(f"| {c.what} | {val} | {lim} | {res} | {c.note} |")
-    lines.append("")
+    if case.get("notes"):
+        L += ["## Notes", "", case["notes"], ""]
 
-    lines += ["## Scalars", "",
-              "| quantity | unit | analytic | CST | conformal extrap. (order) | conformal finest "
-              "| staircase extrap. (order) | staircase finest |", "|---|---|---|---|---|---|---|---|"]
-    for key, row in sorted(A["table"].items()):
-        kind = row["kind"]
-        ref = row.get("analytic", row.get("CST"))
-        cells = [key, unit(kind), _fmtv(row.get("analytic"), kind), _fmtv(row.get("CST"), kind)]
-        for geom in ("conformal", "staircase"):
-            d = row.get(geom)
-            if not d:
-                cells += ["", ""]
-                continue
-            ext = ("n/a" if d["extrap"] is None else
-                   f"{_fmtv(d['extrap'], kind)} ({_pct(d['extrap'] - ref, ref)}, p={d['order']:.2f})")
-            cells += [ext, f"{_fmtv(d['finest'], kind)} ({_pct(d['finest'] - ref, ref)})"]
-        lines.append("| " + " | ".join(cells) + " |")
-    lines += ["", "Percentages are against the analytic value where there is one, else CST.", ""]
+    # Checks
+    L += ["## All checks", "",
+          "The test passes when every check below passes. Only Wavesim's conformal method is "
+          "judged; the staircase results in the tables above are there for comparison.", ""]
 
-    lines += ["## Mesh sweep", "", "| geometry | h [mm] | cells | unknowns | wall [s] | "
-              + " | ".join(f"{k} err vs {A['best']}" for k in A["conv"]) + " |",
-              "|---|---|---|---|---|" + "---|" * len(A["conv"])]
-    for geom, runs in A["groups"].items():
-        for i, r in enumerate(runs):
-            errs = [f"{100 * A['conv'][k][geom][i]:.3f}%" for k in A["conv"] if geom in A["conv"][k]]
-            lines.append(f"| {geom} | {r['h_m'] * 1e3:.4g} | {'x'.join(map(str, r['cells']))} | "
-                         f"{r['unknowns']} | {r['wall_s']:.1f} | " + " | ".join(errs) + " |")
-    lines.append("")
+    def res(ok):
+        return "pass" if ok else "**FAIL**"
+    ref_rows = [c for c in A["checks"] if c.group == "reference"]
+    if ref_rows:
+        L += ["**Is the CST reference accurate?** CST must agree with the exact solution before "
+              "it is used to judge Wavesim.", "",
+              "| quantity | CST vs exact | allowed | result |", "|---|---|---|---|"]
+        for c in ref_rows:
+            basis = "" if c.stage is None else f" (RMS, {_line_basis({'field': c.stage})})"
+            L.append(f"| {c.qty}{basis} | {c.measured} | {c.allowed} | {res(c.ok)} |")
+        L.append("")
 
-    imgs = plots(case, A, workdir.REPORTS_DIR / "img")
-    if imgs:
-        lines += ["## Plots", ""]
-        for f in imgs:
-            lines += [f"![{f.stem}](img/{f.name})", ""]
-        lines += [f"Grey bands on the line plots mark points within {EXCLUDE_CELLS:g} finest "
-                  f"cells ({EXCLUDE_CELLS * A['h_fine'] * 1e3:.3g} mm) of a conductor (and, on E "
-                  "lines, of a dielectric interface), which the line checks leave out.", ""]
+    val = [c for c in A["checks"] if c.group == "scalar" and c.gating]
+    if val:
+        L += ["**Values.** Wavesim's estimate for zero cell size must be within the limit; its "
+              "finest grid must be within twice the limit.", "",
+              "| quantity | compared with | Wavesim at zero cell size | allowed | Wavesim on "
+              "finest grid | allowed | result |", "|---|---|---|---|---|---|---|"]
+        notes = []
+        pairs = {}
+        for c in val:
+            pairs.setdefault((c.qty, c.ref), {})[c.stage] = c
+        for (qty, ref), p in pairs.items():
+            e, f = p.get("extrap"), p.get("finest")
+            L.append(f"| {qty} | {REF_NAME[ref]} | {e.measured} | {e.allowed} | {f.measured} | "
+                     f"{f.allowed} | {res(e.ok and f.ok)} |")
+            if e.measured == "not possible" and e.note not in notes:
+                notes.append(e.note)
+        L.append("")
+        for n in notes:
+            L += [f"*Not possible:* {n}.", ""]
+
+    conv = [c for c in A["checks"] if c.group == "convergence"]
+    if conv:
+        L += ["**Convergence.**", "", "| check | measured | required | result | note |",
+              "|---|---|---|---|---|"]
+        for c in conv:
+            L.append(f"| {c.what} | {c.measured} | {c.allowed} | {res(c.ok)} | {c.note} |")
+        L.append("")
+
+    ln = [c for c in A["checks"] if c.group == "line" and c.gating]
+    if ln:
+        L += ["**Fields along lines.** RMS difference on Wavesim's finest grid, as a percentage "
+              "of the drive voltage (potential) or of the peak field on the line (electric field).",
+              "", "| line | compared with | RMS difference | allowed | result |",
+              "|---|---|---|---|---|"]
+        for c in ln:
+            L.append(f"| {c.qty} | {REF_NAME[c.ref]} | {c.measured} | {c.allowed} | {res(c.ok)} |")
+        L.append("")
+
+    terms = TERMS
+    if len(schema.terminals(case)) < 2:
+        terms = re.sub(r"- \*\*Capacitance matrix\.\*\*.*?(?=\n- )", "", terms, flags=re.S)
+    L += ["## Terms used", "", terms, ""]
+
+    L += ["## Reproducing", "",
+          f"Test id `{case['id']}`, defined in "
+          f"[solver/benchmarks/cases/{case['id']}.json](../../../solver/benchmarks/cases/{case['id']}.json). "
+          f"Wavesim git commit `{ws['solver'].get('version')}`, run {ws['created']}"
+          + (f"; CST run {cst['created']}" if cst else "") + ". "
+          "See [CST_BENCHMARK_PLAN.md](../CST_BENCHMARK_PLAN.md) for how to re-run.", ""]
 
     summary = {"case": case["id"], "title": case["title"], "status": "PASS" if passed else "FAIL",
                "generated": datetime.date.today().isoformat(),
-               "failed": [c.what for c in gating if not c.ok]}
+               "failed": [c.what for c in gating if not c.ok], "short": case.get("short", "")}
     for key, row in sorted(A["table"].items()):
-        if row["kind"] == "C_diag" and "CST" in row and row.get(GATE, {}).get("extrap") is not None:
-            summary.setdefault("C_err_vs_CST", {})[key] = round(
-                100 * (row[GATE]["extrap"] - row["CST"]) / row["CST"], 4)
-    lines += [f"<!-- summary: {json.dumps(summary)} -->", ""]
-    return "\n".join(lines), summary
+        if row["kind"] == "C_diag" and A["best"] in row and GATE in row:
+            ref = row[A["best"]]
+            summary["C_err_finest"] = round(100 * (row[GATE]["finest"] - ref) / abs(ref), 4)
+            summary["C_err_ref"] = A["best"]
+            if A["best"] == "analytic" and "CST" in row:
+                summary["C_err_cst"] = round(100 * (row["CST"] - ref) / abs(ref), 4)
+            break
+    L += [f"<!-- summary: {json.dumps(summary)} -->", ""]
+    return "\n".join(L), summary
+
+
+INDEX_INTRO = """\
+# How accurate is Wavesim? A comparison with CST Studio Suite 2026
+
+These reports test Wavesim's solvers against **CST Studio Suite 2026**, a
+widely used commercial electromagnetic solver, and, where the geometry allows
+it, against **exact textbook solutions**. Each test is a small, well-defined
+problem. Wavesim solves it on a series of ever finer grids, so the reports show
+both how close Wavesim gets and how its accuracy improves with grid
+resolution.
+
+So far the tests cover the **electrostatic solver**: conductors held at fixed
+voltages, and the capacitance, stored energy and fields that result. Tests of
+the magnetostatic and full-wave (time-domain) solvers will follow.
+
+## How to read a report
+
+Each report starts with a one-line result and the headline number, then
+describes the problem in words and gives the results:
+
+- **Results:** each computed quantity from the exact solution, from CST and
+  from Wavesim. Differences are given in percent.
+- **Fields along lines:** plots of the potential and the electric field along
+  straight lines through the problem, with their RMS differences.
+- **How the result improves as the grid is refined:** the error at each grid
+  size. This shows how much grid resolution a given accuracy needs.
+- **All checks:** every pass/fail criterion with its measured value and its
+  limit.
+
+Wavesim is judged on its **conformal** (cut-cell) treatment of metal, which it
+uses by default. Its simpler **staircase** treatment is shown alongside to show
+what the conformal method gains. The pass limits are **1%** from CST and
+**0.5%** from the exact solution for capacitance and energy, using Wavesim's
+estimate for an infinitely fine grid; twice that for the finest grid actually
+run. CST's own result is first checked against the exact solution, so a test
+only counts when the reference is right.
+
+## Results
+"""
 
 
 def write_index():
@@ -469,17 +830,18 @@ def write_index():
         m = re.search(r"<!-- summary: (\{.*\}) -->", f.read_text(encoding="utf-8"))
         if m:
             rows.append(json.loads(m.group(1)))
-    out = ["# Wavesim vs CST Studio Suite 2026: comparison reports", "",
-           "Generated by `solver/benchmarks/compare.py`; plan in "
-           "[CST_BENCHMARK_PLAN.md](../CST_BENCHMARK_PLAN.md). Only these reports are kept in "
-           "the repository: CST projects, scripts and raw results stay outside it.", "",
-           "| case | status | conformal C (extrapolated) vs CST | failed checks | date |",
-           "|---|---|---|---|---|"]
-    for r in rows:
-        cerr = ", ".join(f"{k} {v:+.3f}%" for k, v in (r.get("C_err_vs_CST") or {}).items())
-        out.append(f"| [{r['title']}]({r['case']}.md) | {r['status']} | {cerr} | "
-                   f"{len(r['failed'])} | {r['generated']} |")
-    out.append("")
+    out = [INDEX_INTRO,
+           "| test | result | Wavesim capacitance error, finest grid | CST capacitance error | "
+           "what it shows |", "|---|---|---|---|---|"]
+    for r in sorted(rows, key=lambda r: r["title"].split(":")[0].replace("-", "~")):
+        ref = {"analytic": "vs exact", "CST": "vs CST"}.get(r.get("C_err_ref"), "")
+        w = f"{r['C_err_finest']:+.3f}% {ref}" if "C_err_finest" in r else ""
+        c = f"{r['C_err_cst']:+.3f}% vs exact" if "C_err_cst" in r else ""
+        out.append(f"| [{r['title']}]({r['case']}.md) | {r['status']} | {w} | {c} | "
+                   f"{r.get('short', '')} |")
+    out += ["", "Reports are generated by `solver/benchmarks/compare.py`; the plan is in "
+            "[CST_BENCHMARK_PLAN.md](../CST_BENCHMARK_PLAN.md). Only these reports are kept in "
+            "the repository: CST projects, scripts and raw results stay outside it.", ""]
     (workdir.REPORTS_DIR / "README.md").write_text("\n".join(out), encoding="utf-8")
 
 
@@ -509,8 +871,8 @@ def main(argv=None):
     ids = []
     for c in args.cases:
         ids += workdir.all_case_ids("es_") if c == "all-es" else [c]
-    ok = all(compare(cid)["status"] == "PASS" for cid in ids)
-    return 0 if ok else 1
+    results = [compare(cid)["status"] for cid in ids]
+    return 0 if all(s == "PASS" for s in results) else 1
 
 
 if __name__ == "__main__":

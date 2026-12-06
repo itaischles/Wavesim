@@ -159,7 +159,12 @@ with these sections:
 - pass/fail against section 6.
 
 It also updates `docs/solver/cst_benchmark/README.md`. Reports carry no
-machine-local paths.
+machine-local paths. They are written for a Wavesim user who has not seen the
+benchmark files: quantities, conductors and lines are named in words (the
+case's `label`, `short` and `notes` fields), every report explains its terms,
+and test ids and file names appear only in a "Reproducing" footer. Wording
+fields are left out of the case hash, so rewording a case does not make its
+stored results stale.
 
 0.8 **Pipeline dry run.** Run ES-1 end to end before writing the other cases.
 

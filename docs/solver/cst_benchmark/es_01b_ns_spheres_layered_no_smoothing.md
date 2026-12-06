@@ -1,92 +1,148 @@
-# ES-1b-ns Concentric spheres, two-layer dielectric, no eps smoothing
+# ES-1b-ns: As ES-1b, with the dielectric not smoothed
 
-**Status: FAIL**
+**Result: FAIL.** On its finest grid (0.2716 mm cells, 1,462,286 unknowns, 39 s), Wavesim's result for the capacitance of the inner sphere differs from the exact value by +0.364%; CST's differs by +0.009%. 4 checks fail: the computed values are not close enough to the reference or cannot be extrapolated to zero cell size. See *All checks* below and the *Notes*.
 
-ES-1a with an eps_r = 4 shell filling 10 mm < r < 15 mm and vacuum from 15 to 20 mm. Adds a curved dielectric interface normal to the field (subpixel smoothing); closed-form C from the series layer formula. Same as ES-1b but Wavesim places the dielectric by cell centre (no subpixel smoothing).
+This is one of the tests that compare Wavesim with the commercial solver CST Studio Suite 2026 and, where possible, with an exact textbook solution. The [overview](README.md) explains the approach. The terms used are explained at the end of this page.
 
-Case `es_01b_ns_spheres_layered_no_smoothing` ([definition](../../../solver/benchmarks/cases/es_01b_ns_spheres_layered_no_smoothing.json)). Wavesim `555bb92` run 2026-12-06T16:00:20+02:00; CST run 2026-12-06T16:01:32+02:00.
+## What is tested
 
-## Reference
+A metal sphere of radius 10 mm, held at 1 V, sits at the centre of a grounded metal shell whose inner surface is a sphere of radius 20 mm. It is the classic spherical capacitor, with an exact solution, C = 4πε₀·ab/(b − a) in vacuum. Both metal surfaces are curved everywhere, so the test shows how well each solver represents curved conductors on its mesh. As in ES-1b, the inner half of the gap (10 mm < r < 15 mm) is filled with a dielectric of relative permittivity 4. Unlike ES-1b, Wavesim makes each cell wholly dielectric or wholly vacuum, depending on where the cell's centre lies, instead of smoothing cells cut by the boundary. The metal is still treated conformally.
 
-CST Studio Suite 2026, electrostatic solver, tetrahedral mesh of order 2, adaptive refinement until the energy changes by less than 0.0001 between passes (5 passes, 10068 tetrahedra, 72 s wall including start-up).
+- **Simulation box:** 44 × 44 × 44 mm, all six faces grounded (held at 0 V).
+- **Background:** vacuum.
+- **Inner sphere** (perfect conductor, driven at 1 V): sphere of radius 10 mm centred at (0, 0, 0) mm.
+- **Outer shell** (perfect conductor, grounded at 0 V): 44 × 44 × 44 mm box from (-22, -22, -22) mm to (22, 22, 22) mm with a sphere of radius 20 mm centred at (0, 0, 0) mm removed.
+- **Dielectric layer** (dielectric, relative permittivity 4): sphere of radius 15 mm centred at (0, 0, 0) mm with a sphere of radius 10 mm centred at (0, 0, 0) mm removed.
+- **Compared:** the capacitance, the stored electric energy and the potential and electric field along 4 lines through the gap.
 
-## Checks
+Wavesim solves the problem on 5 grids, each 1.5 times finer than the last, with both its conformal (cut-cell) and its staircase treatment of the metal. The results are compared with an exact (closed-form) solution and CST.
 
-Conformal checks gate the case; staircase rows are for comparison. Errors are Wavesim (or CST) minus the reference.
+## Results
 
-| check | value | limit | result | note |
-|---|---|---|---|---|
-| reference: CST C[inner,inner] vs analytic | 4.024e-16 | ±2.23e-14 | pass | CST accepted as reference |
-| reference: CST energy vs analytic | 2.012e-16 | ±1.11e-14 | pass | CST accepted as reference |
-| staircase C[inner,inner] extrapolated vs CST | 3.908e-14 | ±4.45e-14 | ok | order 1.16 |
-| staircase C[inner,inner] finest (h = 0.2716 mm) vs CST | 1.317e-13 | ±8.9e-14 | over |  |
-| staircase C[inner,inner] extrapolated vs analytic | 3.948e-14 | ±2.23e-14 | over | order 1.16 |
-| staircase C[inner,inner] finest (h = 0.2716 mm) vs analytic | 1.321e-13 | ±4.45e-14 | over |  |
-| conformal C[inner,inner] extrapolated vs CST | n/a | ±4.45e-14 | **FAIL** | not in the asymptotic range |
-| conformal C[inner,inner] finest (h = 0.2716 mm) vs CST | 1.581e-14 | ±8.9e-14 | pass |  |
-| conformal C[inner,inner] extrapolated vs analytic | n/a | ±2.23e-14 | **FAIL** | not in the asymptotic range |
-| conformal C[inner,inner] finest (h = 0.2716 mm) vs analytic | 1.621e-14 | ±4.45e-14 | pass |  |
-| staircase energy extrapolated vs CST | 1.954e-14 | ±2.23e-14 | ok | order 1.16 |
-| staircase energy finest (h = 0.2716 mm) vs CST | 6.585e-14 | ±4.45e-14 | over |  |
-| staircase energy extrapolated vs analytic | 1.974e-14 | ±1.11e-14 | over | order 1.16 |
-| staircase energy finest (h = 0.2716 mm) vs analytic | 6.605e-14 | ±2.23e-14 | over |  |
-| conformal energy extrapolated vs CST | n/a | ±2.23e-14 | **FAIL** | not in the asymptotic range |
-| conformal energy finest (h = 0.2716 mm) vs CST | 7.905e-15 | ±4.45e-14 | pass |  |
-| conformal energy extrapolated vs analytic | n/a | ±1.11e-14 | **FAIL** | not in the asymptotic range |
-| conformal energy finest (h = 0.2716 mm) vs analytic | 8.106e-15 | ±2.23e-14 | pass |  |
-| conformal C[inner,inner] convergence order vs analytic | 1.05 | 1.00 | pass |  |
-| conformal C[inner,inner] never worse than staircase | 0 | 0 | pass |  |
-| reference: CST line phi_x vs analytic | 0.035% | 1.0% | pass | 35 points |
-| staircase line phi_x vs CST | 0.502% | 1.0% | ok | 35 points |
-| staircase line phi_x vs analytic | 0.504% | 1.0% | ok | 35 points |
-| conformal line phi_x vs CST | 0.176% | 1.0% | pass | 35 points |
-| conformal line phi_x vs analytic | 0.168% | 1.0% | pass | 35 points |
-| reference: CST line E_x vs analytic | 0.681% | 3.0% | pass | 30 points |
-| staircase line E_x vs CST | 1.120% | 3.0% | ok | 30 points |
-| staircase line E_x vs analytic | 1.024% | 3.0% | ok | 30 points |
-| conformal line E_x vs CST | 0.974% | 3.0% | pass | 30 points |
-| conformal line E_x vs analytic | 0.575% | 3.0% | pass | 30 points |
-| reference: CST line phi_diag vs analytic | 0.131% | 1.0% | pass | 35 points |
-| staircase line phi_diag vs CST | 1.191% | 1.0% | over | 35 points |
-| staircase line phi_diag vs analytic | 1.259% | 1.0% | over | 35 points |
-| conformal line phi_diag vs CST | 0.568% | 1.0% | pass | 35 points |
-| conformal line phi_diag vs analytic | 0.612% | 1.0% | pass | 35 points |
-| reference: CST line E_diag vs analytic | 1.043% | 3.0% | pass | 30 points |
-| staircase line E_diag vs CST | 1.436% | 3.0% | ok | 30 points |
-| staircase line E_diag vs analytic | 1.382% | 3.0% | ok | 30 points |
-| conformal line E_diag vs CST | 2.099% | 3.0% | pass | 30 points |
-| conformal line E_diag vs analytic | 1.297% | 3.0% | pass | 30 points |
-
-## Scalars
-
-| quantity | unit | analytic | CST | conformal extrap. (order) | conformal finest | staircase extrap. (order) | staircase finest |
-|---|---|---|---|---|---|---|---|
-| C[inner,inner] | pF | 4.4506 | 4.451 | n/a | 4.46681 (+0.364%) | 4.49008 (+0.887%, p=1.16) | 4.5827 (+2.968%) |
-| energy | pJ | 2.2253 | 2.2255 | n/a | 2.23341 (+0.364%) | 2.24504 (+0.887%, p=1.16) | 2.29135 (+2.968%) |
-
-Percentages are against the analytic value where there is one, else CST.
-
-## Mesh sweep
-
-| geometry | h [mm] | cells | unknowns | wall [s] | C[inner,inner] err vs analytic |
+| quantity | exact | CST | Wavesim conformal, finest grid | Wavesim conformal, extrapolated to zero cell size | Wavesim staircase, finest grid |
 |---|---|---|---|---|---|
-| staircase | 1.375 | 33x33x33 | 8802 | 0.0 | 17.933% |
-| staircase | 0.9167 | 49x49x49 | 32436 | 0.2 | 10.925% |
-| staircase | 0.6111 | 73x73x73 | 116256 | 0.9 | 6.232% |
-| staircase | 0.4074 | 109x109x109 | 406094 | 5.8 | 4.222% |
-| staircase | 0.2716 | 163x163x163 | 1399140 | 25.7 | 2.968% |
-| conformal | 1.375 | 33x33x33 | 11286 | 0.1 | 2.428% |
-| conformal | 0.9167 | 49x49x49 | 38026 | 0.4 | 0.934% |
-| conformal | 0.6111 | 73x73x73 | 128264 | 1.9 | 0.408% |
-| conformal | 0.4074 | 109x109x109 | 432610 | 9.2 | 0.584% |
-| conformal | 0.2716 | 163x163x163 | 1462286 | 33.1 | 0.364% |
+| Capacitance of the inner sphere [pF] | 4.4506 | 4.451 (+0.009%) | 4.46681 (+0.364%) | not possible | 4.5827 (+2.968%) |
+| Stored electric energy with the drive applied [pJ] | 2.2253 | 2.2255 (+0.009%) | 2.23341 (+0.364%) | not possible | 2.29135 (+2.968%) |
 
-## Plots
+Differences in brackets are against the exact solution where there is one, otherwise against CST.
 
-![es_01b_ns_spheres_layered_no_smoothing_convergence](img/es_01b_ns_spheres_layered_no_smoothing_convergence.png)
+### Fields along lines
 
-![es_01b_ns_spheres_layered_no_smoothing_lines](img/es_01b_ns_spheres_layered_no_smoothing_lines.png)
+RMS difference between the curves, on Wavesim's finest grid. Limits: 1% of the drive voltage for the potential, 3% of the peak field for the electric field.
 
-Grey bands on the line plots mark points within 2 finest cells (0.543 mm) of a conductor (and, on E lines, of a dielectric interface), which the line checks leave out.
+| line | Wavesim conformal vs exact | Wavesim conformal vs CST | CST vs exact | Wavesim staircase vs exact |
+|---|---|---|---|---|
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | 0.17% | 0.18% | 0.03% | 0.50% |
+| Radial electric field along the x axis, from the inner sphere to the outer shell | 0.58% | 0.97% | 0.68% | 1.02% |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | 0.61% | 0.57% | 0.13% | 1.26% |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) | 1.30% | 2.10% | 1.04% | 1.38% |
 
-<!-- summary: {"case": "es_01b_ns_spheres_layered_no_smoothing", "title": "ES-1b-ns Concentric spheres, two-layer dielectric, no eps smoothing", "status": "FAIL", "generated": "2026-12-06", "failed": ["conformal C[inner,inner] extrapolated vs CST", "conformal C[inner,inner] extrapolated vs analytic", "conformal energy extrapolated vs CST", "conformal energy extrapolated vs analytic"]} -->
+![Potential and field along the sample lines](img/es_01b_ns_spheres_layered_no_smoothing_lines.png)
+
+Grey bands mark points closer than two of Wavesim's finest cells (0.5432 mm) to metal or, for the field, to a dielectric boundary. They are left out of the comparison.
+
+## How the result improves as the grid is refined
+
+![Capacitance error against cell size](img/es_01b_ns_spheres_layered_no_smoothing_convergence.png)
+
+Both axes are logarithmic. A line parallel to the grey *order 1* line means the error halves each time the cell size halves; parallel to *order 2*, it quarters.
+
+| method | cell size [mm] | grid [cells] | unknowns | run time [s] | capacitance error vs exact |
+|---|---|---|---|---|---|
+| Wavesim staircase | 1.375 | 33 × 33 × 33 | 8,802 | 0.0 | 17.933% |
+| Wavesim staircase | 0.9167 | 49 × 49 × 49 | 32,436 | 0.3 | 10.925% |
+| Wavesim staircase | 0.6111 | 73 × 73 × 73 | 116,256 | 1.0 | 6.232% |
+| Wavesim staircase | 0.4074 | 109 × 109 × 109 | 406,094 | 6.0 | 4.222% |
+| Wavesim staircase | 0.2716 | 163 × 163 × 163 | 1,399,140 | 26.3 | 2.968% |
+| Wavesim conformal | 1.375 | 33 × 33 × 33 | 11,286 | 0.1 | 2.428% |
+| Wavesim conformal | 0.9167 | 49 × 49 × 49 | 38,026 | 0.4 | 0.934% |
+| Wavesim conformal | 0.6111 | 73 × 73 × 73 | 128,264 | 1.7 | 0.408% |
+| Wavesim conformal | 0.4074 | 109 × 109 × 109 | 432,610 | 8.4 | 0.584% |
+| Wavesim conformal | 0.2716 | 163 × 163 × 163 | 1,462,286 | 38.6 | 0.364% |
+
+For comparison, CST refined its own tetrahedral mesh 5 times, stopping when the stored energy changed by less than 0.01% between refinements. It ended with 10,068 second-order tetrahedra and took 49 s including start-up.
+
+## Notes
+
+**What this shows.** Without smoothing the capacitance error jumps around as the grid is refined (2.43%, 0.93%, 0.41%, 0.58%, 0.36%), because the blocky dielectric boundary changes shape from one grid to the next. With smoothing (ES-1b) the error falls steadily and is smaller on every grid (0.83% … 0.25%). Smoothing is the better choice, but it does not remove the dielectric boundary error altogether; see the notes in ES-1b.
+
+## All checks
+
+The test passes when every check below passes. Only Wavesim's conformal method is judged; the staircase results in the tables above are there for comparison.
+
+**Is the CST reference accurate?** CST must agree with the exact solution before it is used to judge Wavesim.
+
+| quantity | CST vs exact | allowed | result |
+|---|---|---|---|
+| Capacitance of the inner sphere | +0.009% | ±0.5% | pass |
+| Stored electric energy with the drive applied | +0.009% | ±0.5% | pass |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) (RMS, % of the drive voltage) | 0.03% | 1% | pass |
+| Radial electric field along the x axis, from the inner sphere to the outer shell (RMS, % of the peak field on the line) | 0.68% | 3% | pass |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell (RMS, % of the drive voltage) | 0.13% | 1% | pass |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) (RMS, % of the peak field on the line) | 1.04% | 3% | pass |
+
+**Values.** Wavesim's estimate for zero cell size must be within the limit; its finest grid must be within twice the limit.
+
+| quantity | compared with | Wavesim at zero cell size | allowed | Wavesim on finest grid | allowed | result |
+|---|---|---|---|---|---|---|
+| Capacitance of the inner sphere | CST | not possible | ±1% | +0.355% | ±2% | **FAIL** |
+| Capacitance of the inner sphere | the exact solution | not possible | ±0.5% | +0.364% | ±1% | **FAIL** |
+| Stored electric energy with the drive applied | CST | not possible | ±1% | +0.355% | ±2% | **FAIL** |
+| Stored electric energy with the drive applied | the exact solution | not possible | ±0.5% | +0.364% | ±1% | **FAIL** |
+
+*Not possible:* the error does not shrink smoothly enough with the cell size to extrapolate.
+
+**Convergence.**
+
+| check | measured | required | result | note |
+|---|---|---|---|---|
+| Capacitance of the inner sphere: rate at which the Wavesim conformal error shrinks with the cell size (order) | 1.05 | at least 1 | pass |  |
+| Capacitance of the inner sphere: conformal at least as accurate as staircase on every grid | yes | yes | pass |  |
+
+**Fields along lines.** RMS difference on Wavesim's finest grid, as a percentage of the drive voltage (potential) or of the peak field on the line (electric field).
+
+| line | compared with | RMS difference | allowed | result |
+|---|---|---|---|---|
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | CST | 0.18% | 1% | pass |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | the exact solution | 0.17% | 1% | pass |
+| Radial electric field along the x axis, from the inner sphere to the outer shell | CST | 0.97% | 3% | pass |
+| Radial electric field along the x axis, from the inner sphere to the outer shell | the exact solution | 0.58% | 3% | pass |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | CST | 0.57% | 1% | pass |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | the exact solution | 0.61% | 1% | pass |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) | CST | 2.10% | 3% | pass |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) | the exact solution | 1.30% | 3% | pass |
+
+## Terms used
+
+- **Conformal / staircase.** Two ways Wavesim represents a curved metal
+  surface on its grid of cubic cells. *Staircase* treats each cell as all metal
+  or all empty, so a sphere becomes a stack of blocks. *Conformal* (cut-cell)
+  accounts for the exact fraction of each cell edge and face that lies in the
+  metal. Conformal is Wavesim's normal mode and is what this benchmark judges;
+  staircase is shown only for comparison.
+- **Cell size h.** The edge length of Wavesim's cubic grid cells. Each test is
+  solved on several grids, each 1.5 times finer than the last.
+- **Finest grid.** The smallest cell size run.
+- **Extrapolated value.** The value Wavesim would reach with infinitely small
+  cells, estimated from the three finest grids (Richardson extrapolation).
+  It is only possible when the error shrinks smoothly as the cells shrink.
+- **Order of convergence.** How fast the error shrinks as the cells shrink.
+  Order 1: halving the cell size halves the error (error ∝ h). Order 2:
+  halving the cell size quarters it (error ∝ h²).
+- **Exact solution.** A closed-form textbook result, where the geometry has one.
+- **CST.** CST Studio Suite 2026's electrostatic solver on a tetrahedral mesh
+  that it refines automatically until the stored energy stops changing. It is
+  the reference wherever there is no exact solution, and it is itself checked
+  against the exact solution where there is one.
+
+- **RMS difference along a line.** The root-mean-square difference between
+  two field curves, sampled at evenly spaced points. Points next to metal (and,
+  for the electric field, next to a dielectric boundary, where the field jumps)
+  are left out, because there the value depends on exactly where a sample
+  lands rather than on solver accuracy.
+
+## Reproducing
+
+Test id `es_01b_ns_spheres_layered_no_smoothing`, defined in [solver/benchmarks/cases/es_01b_ns_spheres_layered_no_smoothing.json](../../../solver/benchmarks/cases/es_01b_ns_spheres_layered_no_smoothing.json). Wavesim git commit `23d8861`, run 2026-12-06T16:12:35+02:00; CST run 2026-12-06T16:15:47+02:00. See [CST_BENCHMARK_PLAN.md](../CST_BENCHMARK_PLAN.md) for how to re-run.
+
+<!-- summary: {"case": "es_01b_ns_spheres_layered_no_smoothing", "title": "ES-1b-ns: As ES-1b, with the dielectric not smoothed", "status": "FAIL", "generated": "2026-12-06", "failed": ["Capacitance of the inner sphere: Wavesim conformal, extrapolated to zero cell size, vs CST", "Capacitance of the inner sphere: Wavesim conformal, extrapolated to zero cell size, vs the exact solution", "Stored electric energy with the drive applied: Wavesim conformal, extrapolated to zero cell size, vs CST", "Stored electric energy with the drive applied: Wavesim conformal, extrapolated to zero cell size, vs the exact solution"], "short": "ES-1b with each cell wholly dielectric or wholly vacuum; shows what smoothing gains.", "C_err_finest": 0.3643, "C_err_ref": "analytic", "C_err_cst": 0.009} -->
