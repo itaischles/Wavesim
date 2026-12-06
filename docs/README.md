@@ -15,6 +15,8 @@ component's `README.md` stays in its own folder as its front page.
 - [Solver overview](../solver/README.md): the `wavesim_solver` package and its
   examples
 - [Setup](solver/HOW_TO_SET_UP.md): the solver Python environment
+- [Breakdown-margin plan](solver/BREAKDOWN_MARGIN_PLAN.md): design and
+  phased implementation plan for the breakdown-margin post-processor
 
 ## AI agent (`agent/`)
 
