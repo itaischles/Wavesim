@@ -1,0 +1,273 @@
+# Benchmarking the Wavesim solver against CST Studio Suite 2026
+
+Status: **plan**. Nothing below has been executed yet.
+Branch: `CST-benchmark`.
+
+## 1. Goal and scope
+
+Measure the accuracy of the `wavesim_solver` numerics against CST Studio
+Suite 2026, used as an independent reference, and against analytical results
+where they exist.
+
+- **Under test:** the solver only (`solver/wavesim_solver`), driven through its
+  Python API in the solver Python. The FreeCAD workbench, voxeliser, runner and
+  agent are **not** under test and are not used. This is the fastest route and
+  keeps geometry errors from the CAD path out of the numbers.
+- **Order:** electrostatics (ES) first. Magnetostatics (MS) and full-wave
+  (FDTD) start **only after the ES pipeline is green** (section 8). Their
+  outline in section 9 is kept for later and will be detailed then.
+
+## 2. Ground rules
+
+1. **No CST-related file is kept in the repository.** This covers CST
+   projects, CST result folders and exports, CST reference data files, and the
+   Python scripts that drive CST. They all live in the scratch workdir
+   (section 3). `.gitignore` gets defensive entries (`*.cst`, CST result
+   folders) so that none can be added by accident.
+2. **The repository keeps only comparison reports** (Markdown plus small PNG
+   plots), the Wavesim-side benchmark code, and the neutral case definitions.
+   A report may quote CST numbers in its tables. That is the comparison itself,
+   not a CST file.
+3. Wavesim runs through the solver API, never through FreeCAD or `runner.py`.
+4. Both sides start from **one neutral case definition** (JSON, SI units).
+   Geometry is rebuilt parametrically on each side; no STEP files are
+   exchanged.
+5. Both sides write results in **one neutral result schema** (section 5.3).
+   `compare.py` sees only that schema, so it never reads a CST file format.
+6. The benchmark code sits outside `wavesim_solver` and the solver never
+   imports it. The import rules in `solver/tests/test_boundaries.py` still
+   hold.
+
+## 3. Layout
+
+### In the repository (branch `CST-benchmark`)
+
+```
+docs/solver/CST_BENCHMARK_PLAN.md        this plan
+docs/solver/cst_benchmark/               comparison reports (committed)
+    README.md                            index + overall pass/fail table
+    es_01_spheres.md, es_01_*.png, ...   one report per case
+solver/benchmarks/                       Wavesim-side benchmark code
+    __init__.py
+    cases/es_01_spheres.json ...         neutral case definitions
+    geometry.py                          analytic shapes -> PEC mask, conformal
+                                         open fractions, subpixel eps
+    run_wavesim.py                       case JSON -> mesh sweep -> result JSON
+    analytic.py                          closed-form references (where they exist)
+    schema.py                            neutral result schema: write/read/validate
+    compare.py                           wavesim + reference results -> report
+    workdir.py                           locates the scratch workdir
+solver/tests/test_benchmark_geometry.py  fast unit tests for geometry.py/schema.py
+```
+
+### Outside the repository (scratch workdir, never committed)
+
+`%USERPROFILE%\wavesim_cst_bench\`, overridable with the
+`WAVESIM_CST_BENCH` environment variable.
+
+```
+cst\scripts\cst_common.py                CST session, units, boundaries, export
+cst\scripts\build_es_case.py             case JSON -> CST model -> solve -> ref JSON
+cst\projects\<case>\<case>_<mesh>.cst    CST projects (+ result folders)
+refs\<case>.cst.json                     CST results in the neutral schema
+wavesim\<case>.wavesim.json              Wavesim results in the neutral schema
+logs\                                    run logs from both sides
+```
+
+The CST scripts read the case JSON **directly from the repository checkout**,
+so there is a single source of truth for every geometry parameter.
+
+## 4. Phase 0: setup
+
+0.1 **Solver Python.** Find the solver interpreter (numpy, scipy, numba) and
+    confirm that `solver\tests` passes as the baseline:
+    `cd solver; <solver-python> -m pytest -q`.
+
+0.2 **CST Python API discovery** (the installer is still running):
+- Locate the bundled libraries
+  (`C:\Program Files\CST Studio Suite 2026\AMD64\python_cst_libraries` or
+  similar) and the Python versions they support. Pick an interpreter for them:
+  CST's bundled Python if there is one, otherwise a dedicated venv in the
+  workdir. It is separate from the solver Python.
+- Smoke test: `cst.interface.DesignEnvironment()`, create a new project, add
+  a brick through `model3d.add_to_history`, save, close.
+- Find out how the CST 2026 electrostatic solver is set up and how its results
+  are read. Record the API path for each of these:
+  - project type and selecting the ES solver
+  - boundary types: electric (Et = 0, potential 0) and magnetic (Dn = 0)
+  - potential and floating conductors
+  - tetrahedral mesh with adaptive refinement, and its stopping tolerance
+  - reading the capacitance matrix: Maxwell or mutual form, and its sign
+    convention
+  - reading the total energy
+  - reading φ and E along a polyline (as a curve, or by exporting field values
+    at points)
+- Record the findings in the workdir's `cst\scripts\README.txt`. It stays out
+  of git.
+
+0.3 **Neutral formats:**
+- Write the case JSON schema and the result schema (`schema.py`), with a
+  validator that both sides call.
+- The case JSON holds: geometry primitives (box, sphere, spherical shell,
+  cylinder; position and size in metres), dielectric regions (ε_r), conductors
+  (name, primitive, potential in V or `floating` with charge in C), box
+  boundaries per face (`ground`/`symmetry`), requested outputs (C matrix,
+  energy, line samples with point lists, floating potentials), the Wavesim mesh
+  sweep, and the CST adaptive-mesh tolerance.
+
+0.4 **`geometry.py`.** Turns the analytic primitives into:
+- the staircase `pec_mask` with named parts (`parts.name_pec_region`);
+- the six conformal open-fraction arrays, by closed form where possible (the
+  axis-aligned box is exact) and otherwise by sub-sampling (sphere, cylinder).
+  This is the same contract as `solver/tests/conformal_shapes.py`;
+- dielectric fills through `subpixel.smooth_shape_region` (subpixel ε), or
+  `set_box` for axis-aligned slabs.
+
+Unit tests check:
+- the volume and area of each fraction set against the exact values;
+- a box that sits on grid lines gives fractions of exactly 0 and 1;
+- the staircase and conformal masks agree on which cells are fully inside.
+
+0.5 **`run_wavesim.py`.** For each case and each mesh level, and for staircase
+and conformal both, it:
+- builds the grid with `create_grid` (or `create_grid_rectilinear`);
+- runs `capacitance_matrix(...)` and/or `Electrostatics(...).solve(...)`;
+- samples φ and E at the requested points (`potential_at`, interpolating
+  `E_nodes`);
+- records energy, floating potentials, cell count, wall time and solve method.
+
+Its output is `wavesim\<case>.wavesim.json`, holding every mesh level plus a
+Richardson-extrapolated estimate (the observed order is fitted from the three
+finest levels).
+
+0.6 **`build_es_case.py`** (workdir, CST side). Reads the case JSON, builds
+the model through the API, runs the ES solver with adaptive tetrahedral
+refinement until ΔC < 0.1% between passes, and writes
+`refs\<case>.cst.json` in the neutral schema, including mesh statistics and
+run time. If it's cheap, it also saves one fixed coarse-mesh run for
+information.
+
+0.7 **`compare.py`.** Reads the Wavesim result, the CST result and the
+analytical value (if any) and writes `docs/solver/cst_benchmark/<case>.md`
+with these sections:
+- case summary;
+- a table of results (value, error against CST, error against analytic) for
+  every quantity, at every mesh level and for the extrapolated value;
+- a convergence plot (error against cell size, log-log, staircase and
+  conformal);
+- line plots of φ and E, overlaid, with their difference;
+- pass/fail against section 6.
+
+It also updates `docs/solver/cst_benchmark/README.md`. Reports carry no
+machine-local paths.
+
+0.8 **Pipeline dry run.** Run ES-1 end to end before writing the other cases.
+
+## 5. ES cases
+
+All cases use vacuum unless stated, potentials of 1 V, and **Wavesim sweeps of
+at least 4 cell sizes** (each level halving or ×1.5 refining the previous),
+both staircase and conformal. Final dimensions are fixed in the case JSONs
+during Phase 0. The numbers below are starting values.
+
+| ID | Case | Purpose | Reference | Quantities |
+|---|---|---|---|---|
+| **ES-1** | Concentric spheres, a = 10 mm and b = 20 mm. Inner at 1 V, outer shell grounded. (a) vacuum; (b) two-layer dielectric, ε_r = 4 for a < r < 15 mm and 1 beyond. | Curved conductors, conformal path, dielectric interface | Analytic (C = 4πε₀ab/(b−a), and the layered formula) **and** CST | C, energy, φ(r) and E(r) along a radius |
+| **ES-2** | Parallel plates 20×20×1 mm with a 2 mm gap, in a grounded 60 mm box. (a) vacuum; (b) ε_r = 4 slab filling the lower half of the gap. | Fringing, edges, a dielectric interface across the field | CST (the ideal-plate formula for information only) | 2×2 Maxwell C (box = ground), energy, E along the gap axis and along a line across the plate edge |
+| **ES-3** | Microstrip: substrate h = 1.6 mm with ε_r = 4.4, trace w = 3 mm and t = 0.2 mm, length 40 mm. Ground plane = bottom box face; **symmetry** on both end faces to emulate an infinite line; ground on the top and side faces at ≥ 10h. | Thin conductor over dielectric, mixed boundaries | CST (Hammerstad–Jensen for information only) | C per unit length, φ along a vertical line through the trace centre |
+| **ES-4** | Three coupled traces (same stack-up as ES-3, 1 mm spacing) plus an uncharged **floating** metal bar above them, all in a grounded box. | Full Maxwell matrix, mutual terms, floating conductor | CST | 3×3 Maxwell C (mutual terms included), the bar's floating potential with trace 1 at 1 V and the others at 0 V |
+| **ES-5** | ES-2a, half model, cut by a **symmetry** plane perpendicular to the plates through their centres. | `symmetry` boundary against CST's magnetic boundary; consistency of the half and full models | CST half model, and ES-2a full (2·C_half = C_full) | C, energy |
+
+Notes:
+- **Edge singularities.** Line comparisons leave out points within 2 cells
+  (Wavesim) or 2 tetrahedron edges (CST) of a metal edge or corner.
+- **Maxwell matrix convention.** Both sides report the Maxwell (short-circuit)
+  matrix, with positive diagonal terms and negative off-diagonal terms.
+  `schema.py` converts if CST returns the mutual form.
+- **Box ground.** Wavesim's `ground` face (φ = 0) maps to CST's electric
+  boundary at potential 0. Its `symmetry` face (∂φ/∂n = 0) maps to CST's
+  magnetic boundary. Phase 0.2 confirms both.
+
+## 6. Pass criteria (ES)
+
+Comparisons use the converged CST result and the **extrapolated** Wavesim
+result. The finest Wavesim level must also pass with tolerances twice as loose.
+
+| Quantity | Tolerance |
+|---|---|
+| C diagonal, C per unit length, energy | ≤ 1% against CST; ≤ 0.5% against analytic (ES-1) |
+| C off-diagonal | ≤ 2%, or ≤ 0.2% of the larger diagonal term, whichever is larger |
+| Floating potential | ≤ 1% of the 1 V drive |
+| φ along lines | ≤ 1% of the drive, RMS |
+| E along lines (excluding edges) | ≤ 3% RMS relative to the line maximum |
+| Symmetry consistency (ES-5) | 2·C_half matches C_full to ≤ 0.2% on each side |
+| Convergence | Conformal shows an observed order ≥ 1 and is never worse than staircase at the same mesh |
+
+If CST and analytic disagree by more than the tolerance on ES-1, the CST setup
+is fixed before any Wavesim result is judged.
+
+## 7. Running the pipeline
+
+```powershell
+# Wavesim side (solver Python, from solver\)
+<solver-python> -m benchmarks.run_wavesim es_01_spheres      # or: all-es
+
+# CST side (CST Python, workdir)
+<cst-python> %USERPROFILE%\wavesim_cst_bench\cst\scripts\build_es_case.py <repo>\solver\benchmarks\cases\es_01_spheres.json
+
+# Comparison (solver Python, from solver\)
+<solver-python> -m benchmarks.compare es_01_spheres           # or: all-es
+```
+
+## 8. ES gate: "green" before MS/FDTD
+
+All of the following must hold:
+1. Each ES case runs end to end with one command per side, with no manual
+   steps in CST.
+2. Reports for ES-1 to ES-5 are committed under `docs/solver/cst_benchmark/`.
+3. Every quantity passes section 6, or any failure is explained (a solver bug
+   to fix, or a modelling limit) and you have explicitly accepted it.
+4. `git ls-files` contains no CST file, and the new geometry/schema unit tests
+   pass with the rest of `solver\tests`.
+
+I stop at the gate and report before starting MS or FDTD.
+
+## 9. Later phases (outline only, detailed after the ES gate)
+
+**MS.** The cases are:
+- coax with a current port (L′ = μ₀/2π·ln(b/a));
+- one circular loop and a pair of loops (L, M);
+- a toroid with a μr core;
+- a ring with a resistor (J and L);
+- a study of box size under `flux_wall` and under `symmetry`.
+
+Open issue: Wavesim's PEC gives *external* inductance only. The CST model has
+to keep the field out of the conductors, either with PEC conductors or with
+CST's low-frequency solver run well into the skin-effect regime.
+
+**FDTD.** The cases are:
+- a PEC cavity, empty and with dielectric (resonances, Q with a lossy fill);
+- coax with modal ports (Z0, S11/S21);
+- a microstrip step or stub (two-port S);
+- a line with a lumped RLC load (Z_in);
+- a lossy parallel-plate TEM section;
+- a patch antenna (S11 only).
+
+The comparison uses only quantities normalised by the source spectrum
+(S/Z/Y, resonant frequencies), with a 50 Ω reference on both sides.
+
+Out of scope: dispersive materials, far fields, plane-wave and periodic
+setups, non-TEM port modes.
+
+## 10. Commits
+
+The work goes in small commits on `CST-benchmark`, in this order:
+1. this plan;
+2. `.gitignore` guards and the `solver/benchmarks/` skeleton with `schema.py`
+   and `workdir.py`;
+3. `geometry.py` and its tests;
+4. `run_wavesim.py` and `analytic.py`;
+5. `compare.py`;
+6. one commit per ES case: the case JSON plus its report.
+
+The CST scripts are never committed.
