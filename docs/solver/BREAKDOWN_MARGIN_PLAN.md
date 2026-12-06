@@ -57,9 +57,11 @@ probability at the law's breakdown condition (§4).
 - Analytic V(t) through the existing excitation-spec waveform system, with
   linear scaling of a 1 V solve
 - Calibration from empirical laws for liquids, solids, vacuum flashover and the
-  gas delay law
-- Validity-envelope flags, plus flags for sharp edges, triple junctions and
-  divergent-field polarity
+  gas delay law, with compressed air as a named gas (§4.5)
+- Validity-envelope flags, plus flags for triple junctions and divergent-field
+  polarity
+- Sharp-edge regularisation through a user-set minimum edge radius, default
+  1 mm (§3.6)
 - Material library as data, with default, user and project layers and three
   ways to define a user material: direct, calibrated from a law, or fitted from
   shot data
@@ -204,7 +206,8 @@ on a convex electrode of radius `r` it reads low by roughly
 - (a) **Charge cross-check**: `E_σ = node_charge / (ε0 ε_face ΔA_n)` is
   reported beside `E_n`, and a disagreement above a tolerance is flagged.
 - (b) The phase-6 convergence check, which is the real control. A one-cell
-  Richardson extrapolation of `E_n` is an open question (§9).
+  Richardson extrapolation of `E_n` to the true surface is computed and
+  **reported beside `E_n`, but not used for the hazard** (decision, §9).
 
 **Polarity** is taken per element from the sign of `node_charge` at the surface
 node in the 1 V solve: positive is an anode, negative a cathode. The sign is
@@ -213,8 +216,10 @@ electrode an anode in one lobe and a cathode in the other. The engine splits the
 time integral into `v⁺(t) = max(v, 0)` and `v⁻(t) = max(−v, 0)`, and each
 element accumulates anode hazard with one lobe and cathode hazard with the
 other. Floating conductors need no special case: the sign is local, so a
-floating body naturally has anode and cathode regions (§9 asks about the
-small-charge threshold).
+floating body naturally has anode and cathode regions. Elements whose
+`|σ|` falls below a small fraction of the surface's peak `|σ|` (proposed:
+1%), such as the side walls of a driven electrode, are **counted as anode**,
+the conservative choice for water (decision, §9).
 
 **Dielectric (interface) surfaces.** These are faces between cells of
 different `region_id`, or between a region and the background or vacuum. The
@@ -303,7 +308,10 @@ class BreakdownResult:
 
 def analyse(sol, waveform, t: np.ndarray, assignments: Mapping[str, Material],
             *, v_peak: float, p_ref: float = 0.5,
-            region_id=None, region_names=None) -> BreakdownResult: ...
+            region_id=None, region_names=None,
+            min_edge_radius: float | Mapping[str, float] = 1e-3,   # m, §3.6
+            sharp_edges: Sequence[np.ndarray] | None = None        # §3.6
+            ) -> BreakdownResult: ...
 ```
 
 **Linearity.** The engine never re-solves. `H` scales as `V_p^m` (for
@@ -317,7 +325,51 @@ then per element. That costs `O(N_elements · N_t)` on surfaces, which is cheap.
 `F_allow(surface) / E_i`, where
 `F_allow = F0 · (A_eff/M0)^(−1/m) · (t_eff/t0)^(−γ/m) · (−ln(1−P_ref))^(1/m)`.
 
-### 3.5 Data flow
+### 3.6 Sharp edges: minimum edge radius
+
+This section records Itai's decision of 2026-12-06 (§9, question 3).
+
+A convex conductor (or interface) edge with zero radius has a field
+singularity. For a 90° edge, `E ∝ ρ^(−1/3)`, so at `m = 10` the hazard density
+`∝ ρ^(−10/3)` cannot be integrated, and the discrete hazard grows without bound
+as the mesh is refined. Real hardware always has some radius. The tool
+therefore takes a **minimum edge radius `r_min`** as user input and treats
+every sharper edge as if it were rounded to `r_min`.
+
+- **Input.** `min_edge_radius` takes a global value plus optional per-surface
+  overrides (by conductor part name or region/interface name). **Default:
+  1 mm** when the user gives none. The value used is reported per surface in
+  the table. When the default was applied rather than user-set, the surface is
+  flagged `EDGE_RADIUS_ASSUMED`.
+- **Which edges.** The workbench finds them from the CAD, where the geometry is
+  exact. These are B-rep edges whose two adjacent faces meet with a tangent
+  discontinuity and are convex toward the dielectric, plus fillet faces
+  (cylindrical or toroidal) whose radius is below `r_min`. They are sent to the
+  solver as polylines in `job.json` (`breakdown.sharp_edges`, per surface).
+  Re-entrant (concave) metal edges have a vanishing field and are ignored.
+  Without CAD (solver-only scripts), the caller passes polylines or an element
+  mask. If neither is given, the solver falls back to detecting
+  non-convergence in phase 6.
+- **Regularisation.** For surface elements within `c · r_min` of a sharp edge,
+  the field raised to `m` is the **surface average of `E` over a patch of
+  radius `c · r_min`** around the element, not the point value. The singularity
+  is integrable in the average (`∫ρ^(−1/3)` converges), so the regularised
+  hazard converges under refinement. It approximates the peak field on an edge
+  physically rounded to `r_min`. The constant `c` (order 1) is fixed once, by
+  test T15: a sharp 90° edge regularised with `r_min` must reproduce the hazard
+  of the same edge modelled with a resolved fillet of radius `r_min`. Elements
+  away from sharp edges, and edges whose real radius is at least `r_min`, are
+  not touched, so smooth electrodes keep their unbiased field.
+- **Resolution guard.** The average needs cells smaller than the patch. If the
+  local cell size `h > r_min / 3` near a sharp edge, the surface is flagged
+  `EDGE_UNDER_RESOLVED`, and phase 6 offers to refine that body until it is
+  resolved.
+- **What stays flagged.** If the regularised hazard still fails to converge
+  (phase 6), the surface keeps `NONCONVERGENT_EDGE`. That means the edge
+  detection missed it, or the field is singular for another reason, for
+  example a triple junction.
+
+### 3.7 Data flow
 
 ```
 FreeCAD geometry
@@ -349,6 +401,8 @@ The job schema extension is optional, so absent means today's behaviour:
     "assign": {"hv_electrode": "water", "region:insulator": "rexolite"},
     "materials": { "water": { ...resolved library entry, law units... } },
     "teff": {"kind": "weighted"},
+    "min_edge_radius": {"*": 1e-3, "hv_electrode": 2e-3},  // m; default 1 mm (§3.6)
+    "sharp_edges": {"hv_electrode": [[[x, y, z], ...], ...]},  // CAD polylines, m
     "outputs": {"fields": true, "slices": [...]}
   }
 }
@@ -417,7 +471,9 @@ because the reference solves are cached per geometry and cell size.
 
 ### 4.3 Reference geometries and waveforms per law
 
-The waveforms are **ASSUMPTIONS** to confirm (§9).
+The waveforms below are **ASSUMPTIONS**. Itai accepted them on 2026-12-06
+(§9); each record still carries them, so they can be replaced if better data
+turns up.
 
 | Law | Reference geometry `G` (solver `reference.py`) | `F` measured as | Reference waveform `w_ref` (**ASSUMED**) | `D_law` | `P_ref` |
 |---|---|---|---|---|---|
@@ -466,6 +522,22 @@ law value is shown beside the engine's result as a cross-check. "Close" means
   as a polyline. This needs `α(E/p)` and `η(E/p)` tables per gas in the library
   (SF₆ has a standard linearised form:
   `(α−η)/p ≈ 27.7·(E/p − 89.0)` in kV/(cm·bar), **UNVERIFIED** source to cite).
+- **Compressed air** (added at Itai's request, 2026-12-06). Compressed air is
+  a named gas in the default library. Its density comes from pressure and
+  temperature (ideal gas), and all three gas routes are available for it:
+  1. the T.H. Martin delay law, driven by air density
+  2. the static uniform-field law `V_b = 24.22 (δd) + 6.08 √(δd)` kV
+     (Kuffel et al.), used the same way as every other law: as a
+     **calibration source** through the uniform-gap reference. In phase 7b it
+     also calibrates `K_crit` for air: choose `K_crit` so that the streamer
+     integral on the Rogowski reference gap reproduces this curve across the
+     envelope, the same geometry-transfer argument as §4.1
+  3. the streamer integral with tabulated `α(E/N)`, `η(E/N)` for dry air.
+     Using `E/N` (not `E/p`) makes the pressure scaling explicit at elevated
+     pressure.
+
+  The pressure envelope is flagged above the fitted range. The constants are
+  in §5.4 and are all **UNVERIFIED** until transcribed.
 
 ### 4.6 Validity envelope and model-limit flags
 
@@ -476,7 +548,9 @@ each surface's own values and flags:
 | Flag | Condition |
 |---|---|
 | `OUT_OF_ENVELOPE:<axis>` | the surface's `t_eff`, `A_eff`, FEF, ρ or gap is outside the stored range, with the factor by which it is out |
-| `NONCONVERGENT_EDGE` | phase 6: the hazard does not converge under refinement. Expected at re-entrant edges: for a 90° edge, `E ∝ r^−1/3`, so the hazard density `∝ r^−10/3` is **not integrable** in 2D (`∫ r^(1−10/3) dr` diverges), and the discrete result grows without bound |
+| `NONCONVERGENT_EDGE` | phase 6: the hazard does not converge under refinement **after** the minimum-radius regularisation of §3.6. Without that regularisation it would be expected at every sharp convex edge: for a 90° edge, `E ∝ r^−1/3`, so the hazard density `∝ r^−10/3` is **not integrable** in 2D (`∫ r^(1−10/3) dr` diverges). With it, the flag means an edge the detection missed, or a singularity of another kind |
+| `EDGE_RADIUS_ASSUMED` | sharp edges on this surface were regularised with the **default** `r_min = 1 mm`, not a user value |
+| `EDGE_UNDER_RESOLVED` | cell size `h > r_min/3` near a regularised sharp edge (§3.6) |
 | `TRIPLE_JUNCTION` | a conductor–solid–(vacuum/gas/liquid) line exists. The junction field and enhancement are reported, plus whether it is a cathode or anode junction. Cathode triple junctions in vacuum get the strongest warning |
 | `DIVERGENT_FIELD_POLARITY` | `E_max/E_mean` is above the envelope and the surface is the cathode in a liquid or gas, where polarity behaviour differs from the calibration data |
 | `UNVERIFIED_CONSTANT` | the material uses any constant without a verified source |
@@ -593,10 +667,15 @@ authority. The panel shows which layer each entry came from and marks overrides.
 | Gas delay, T.H. Martin | `ρτ = 97800 (E/ρ)^−3.44` | 97800, 3.44 | g/cm³, kV/cm, s | T.H. Martin, "An empirical formula for gas switch breakdown delay", Proc. 7th IEEE Pulsed Power Conf. (1989) | constants from brief; units sanity-checked only: **UNVERIFIED** |
 | Streamer | `K_crit` | 18–20 | — | Raether/Meek criterion (textbook: Kuffel, Zaengl & Kuffel) | standard; per-gas value **UNVERIFIED** |
 | SF₆ | `(α−η)/p = 27.7 (E/p − 89.0)` | 27.7, 89.0 | 1/(cm·bar), kV/(cm·bar) | standard linearisation (cite Kuffel et al. or the original) | **UNVERIFIED** |
+| Compressed air | density | `ρ = p·M/(R·T)`, `M = 28.96 g/mol` | bar, K → g/cm³ | ideal gas | standard. Real-gas correction is negligible below ~20 bar (**UNVERIFIED**) |
+| Compressed air, uniform field (static) | `V_b = 24.22 (δd) + 6.08 √(δd)` | 24.22, 6.08 | kV, cm, δ = relative density (1 at 20 °C, 1.013 bar) | Kuffel, Zaengl & Kuffel, *High Voltage Engineering Fundamentals* (Schumann-type fit) | constants **UNVERIFIED** (transcribe and check page). Stated range is roughly atmospheric `δd`, so higher pressures are an `OUT_OF_ENVELOPE` extrapolation until a compressed-air data set is added |
+| Compressed air, pulsed delay | T.H. Martin delay law with air density | as above | as above | T.H. Martin 1989 (air is among the fitted gases: **UNVERIFIED**) | **UNVERIFIED** |
+| Compressed air, streamer | `α(E/N)`, `η(E/N)` tables | tabulated | 1/m vs Td | to transcribe from a published swarm data set (e.g. LXCat/BOLSIG+ for dry air, or Kuffel et al.'s tables), with the citation stored in the entry | **UNVERIFIED** until transcribed |
+| Compressed air | pressure envelope | 1–~10 bar proposed | bar | above a few bar, large-gap breakdown departs from Paschen similarity (electrode surface and area effects) | **UNVERIFIED** |
 
-The default library ships an entry only when its required constants are
-verified, or with `verified: false` and a visible `UNVERIFIED_CONSTANT` flag on
-every result that uses it. Itai decides which (§9).
+Every default constant needs a source, or is marked UNVERIFIED. Unverified
+constants **ship**, with `verified: false`, and every result that uses one
+carries a visible `UNVERIFIED_CONSTANT` flag (decision, §9).
 
 ## 6. Phased implementation (small, independently testable PRs)
 
@@ -675,28 +754,42 @@ inspection only (rules in §8).
   `hazard` slice from `results.npz` (not a FreeCAD screenshot, unless that is
   trivial); (2) the table window contents dumped as a figure table.
 
-### Phase 6: convergence check
+### Phase 6: convergence check and sharp-edge minimum radius
 
 - Solver: `engine.convergence(results_by_h)` gives the observed order, a
   Richardson estimate, and the converged / non-convergent classification
   (`NONCONVERGENT_EDGE` when E_max or H grows with refinement at order ≤ 0, or
   when it does not settle within 3 levels).
+- Solver: the sharp-edge regularisation of §3.6 (patch-averaged field within
+  `c·r_min` of a sharp edge, plus the `EDGE_RADIUS_ASSUMED` and
+  `EDGE_UNDER_RESOLVED` flags), with `c` fixed by T15.
+- Workbench: sharp-edge detection from the B-rep (non-tangent convex edges,
+  fillets below `r_min`) is written to `breakdown.sharp_edges`. A **Minimum edge
+  radius** field (default 1 mm), with per-body overrides, is added to the
+  breakdown panel.
 - Workbench: a "Check convergence" action refines the bodies holding the top-N
   hazard surfaces (default N = 3) through `refine.set_body_cell_counts` at ×1,
-  ×1.5 and ×2 (or ×1, ×2, ×4 in a quasi-2D cut), re-runs, and reports.
+  ×1.5 and ×2 (or ×1, ×2, ×4 in a quasi-2D cut), re-runs, and reports. It also
+  refines bodies flagged `EDGE_UNDER_RESOLVED` until `h ≤ r_min/3`.
 - Checkpoints: (1) P_fail vs. cell size (log–log) for a smooth sphere–plane
-  (converges) and a sharp-edged plate (diverges); (2) `E_n` vs. `E_σ` along the
-  rod surface at two resolutions.
+  (converges), a sharp-edged plate unregularised (diverges), and the same plate
+  with `r_min = 1 mm` (converges); (2) `E_n` vs. `E_σ` along the rod surface
+  at two resolutions.
 
-### Phase 7: gas delay law, then the streamer integral and paths
+### Phase 7: gas delay law, then the streamer integral and paths (SF₆ and compressed air)
 
 - 7a: the T.H. Martin delay law through calibration, gas density and pressure
-  in the library, delay margin.
-- 7b: field-line tracing, `α/η` tables, the K integral, the predicted path
-  polyline as a curve result.
-- Checkpoints: (1) delay vs. E/ρ (published line vs. calibrated engine); (2) a
-  rod–plane in SF₆: field lines coloured by the running K, with the predicted
-  path in bold.
+  in the library, delay margin. Ships with **compressed air** (ideal-gas
+  density from p and T) and SF₆ entries, and calibrates air's static
+  uniform-field law (§4.5).
+- 7b: field-line tracing, `α/η` tables (dry air, SF₆), the K integral, `K_crit`
+  calibrated for air against the uniform-gap law, the predicted path polyline
+  as a curve result.
+- Checkpoints: (1) delay vs. E/ρ (published line vs. calibrated engine) for air
+  and SF₆; (2) compressed air on the uniform reference gap: breakdown voltage
+  vs. `δd` at 1, 3 and 6 bar, published curve vs. streamer-integral engine;
+  (3) a rod–plane in compressed air: field lines coloured by the running K,
+  with the predicted path in bold.
 
 ### Phase 8: fitting user materials from shot data
 
@@ -738,6 +831,8 @@ cases first, then invariants, then guard rails. Discretisation checks use
 | T12 | Fitting (phase 8) | synthetic shots from known `(m, F0)` recover them inside the 90% CI in ≥ 85% of 200 seeded trials |
 | T13 | Boundaries | `test_boundaries.py` unchanged and passing; `tools/check_waveforms.py` passes |
 | T14 | Runner / exporter | an end-to-end job directory with a `breakdown` block produces the documented `results.npz` keys, `summary.json` section and CSV. A job without the block is byte-identical in its outputs to today's |
+| T15 | Minimum edge radius | (a) a sharp 90° plate edge regularised with `r_min` gives a hazard that converges under refinement (3 levels, change < 5%), where the unregularised one diverges; (b) it matches the same edge modelled with a resolved fillet of radius `r_min` within 15% in H, which fixes `c`; (c) smooth surfaces and edges with radius ≥ `r_min` are bit-identical with and without regularisation; (d) the default is 1 mm and sets `EDGE_RADIUS_ASSUMED` |
+| T16 | Compressed air | ideal-gas density round trip (1.204 kg/m³ at 20 °C and 1.013 bar); the calibrated engine on the uniform reference gap reproduces `V_b = 24.22 δd + 6.08 √(δd)` within 3% across its envelope (1 cm at δ = 1 gives ≈ 30.3 kV); pressures above the envelope raise `OUT_OF_ENVELOPE:density` |
 
 Workbench: `tests/run_api_tests.py` gets a breakdown section (phase 5). Agent:
 the catalog/tool tests after the API bump.
@@ -764,33 +859,46 @@ the catalog/tool tests after the API bump.
   agent. Keep job and result formats backward compatible. Run each component's
   tests in its own environment.
 
-## 9. Risks and open questions for Itai
+## 9. Decisions (Itai, 2026-12-06) and remaining risks
 
-1. **Field sample point at conductor surfaces.** The plan uses the outward
-   Yee-edge field, consistent with `_face_eps` and `node_charge`, with the
-   Gauss-charge field as a cross-check. Should a one-cell Richardson
-   extrapolation to the true surface be applied by default, or only reported?
-2. **Polarity for floating conductors and near-zero charge.** Polarity comes
-   from the local sign of the surface charge. What should happen to elements
-   with tiny `|σ|`, such as the side walls of a driven electrode? The proposal
-   is to treat them as anode, the conservative choice for water.
-3. **Sharp edges.** CAD edges with zero radius give non-integrable hazard at
-   `m = 10`. Should the tool require a minimum edge radius (user input), report
-   "non-convergent" only, or cap the hazard at a user-specified radius?
-4. **Assumed reference waveforms** (§4.3): `1−cos` charge for the Martin
-   liquid, solid and vacuum data, and step or ramp for the gas delay law. Please
-   confirm or supply the waveforms you trust. They set `F0` whenever the design
-   waveform differs in shape.
-5. **Reference probability** `P_ref = 0.5` for the Martin laws is an
-   assumption. Is that how you read them?
-6. **Which materials and laws matter most** for your current designs? That sets
-   the order inside phases 3, 4 and 7, and which constants to verify first
-   (water k−, oil k, solid `k_s`, Stygar β and k, the T.H. Martin units).
-7. **Shipping UNVERIFIED defaults**: ship with a visible flag, or withhold
-   until verified?
-8. **Stygar 2006 has no area term.** Take `m` from the Martin water law (10),
-   or treat it as a large-area-only law with its own envelope?
-9. **Package layout**: a `wavesim_solver/breakdown/` subpackage, or flat
-   `breakdown_*.py` modules?
-10. **Agent exposure**: should phase 5 expose breakdown setup and results as MCP
-    tools, or results only (through the exporter CSV)?
+The open questions from the first version of this plan were resolved as
+follows. Questions 3 and 6 were answered explicitly; the others accepted the
+proposed option.
+
+1. **Field sample point at conductor surfaces.** Use the outward Yee-edge
+   field (§3.3), cross-checked against the Gauss-charge field. The one-cell
+   Richardson extrapolation to the true surface is **reported only**, not
+   used for the hazard.
+2. **Polarity where the surface charge is near zero** (including floating
+   conductors). Elements below the small-`|σ|` threshold count as **anode**,
+   the conservative choice for water (§3.3).
+3. **Sharp edges.** The user sets a **minimum edge radius**, globally and per
+   surface. When none is given, the **default is 1 mm**, and the surface is
+   flagged `EDGE_RADIUS_ASSUMED`. Mechanism and tests: §3.6, phase 6, T15.
+4. **Reference waveforms.** The assumed ones are accepted: `1−cos` charge for
+   the Martin liquid, solid and vacuum laws, and a step or fast ramp for the
+   gas delay law. They stay recorded in every calibration record.
+5. **Reference probability** for the Martin laws: `P_ref = 0.5`.
+6. **Materials and laws.** The phase order stays as planned, and
+   **compressed air** is added as a named gas: delay law, static
+   uniform-field law, and streamer integral with dry-air `α/η` (§4.5, §5.4,
+   phase 7, T16).
+7. **UNVERIFIED constants ship**, with `verified: false` and a visible
+   `UNVERIFIED_CONSTANT` flag on every result that uses them.
+8. **Stygar 2006 has no area term.** Take `m = 10` from the Martin water law
+   and keep the `STYGAR_NO_AREA_TERM` flag.
+9. **Package layout**: a `wavesim_solver/breakdown/` subpackage.
+10. **Agent exposure**: both breakdown setup and results, as MCP tools
+    (phase 5).
+
+Remaining risks:
+
+- **The `c · r_min` regularisation constant** is set by one reference case (a
+  90° edge vs. a resolved fillet, T15). Other edge angles may need their own
+  `c`. T15 should be repeated at 60° and 120° before relying on it.
+- **Compressed-air constants**, including the swarm-data tables and the
+  uniform-field law's range at elevated pressure, are all UNVERIFIED and
+  outside the classic near-atmospheric fit. Expect `OUT_OF_ENVELOPE` flags at
+  high pressure until a compressed-air breakdown data set is added.
+- **Sharp-edge detection** depends on the B-rep. Imported meshes (STL) have no
+  edges to classify, so they rely on phase-6 non-convergence detection alone.
