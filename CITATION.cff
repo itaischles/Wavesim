@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use Wavesim in your work, please cite it using the metadata below."
+title: "Wavesim: electromagnetic field simulation for FreeCAD"
+type: software
+authors:
+  - given-names: Itai
+    family-names: Schlesinger
+    email: itaischles@gmail.com
+    orcid: "https://orcid.org/0000-0003-4039-7885"
+version: 0.3.0
+repository-code: "https://github.com/itaischles/Wavesim"
+abstract: >-
+  Wavesim simulates electromagnetic fields in FreeCAD models. It consists of a
+  FreeCAD workbench that turns CAD solids into simulations and displays the
+  results, a standalone Python solver package (wavesim_solver), and an optional
+  AI agent that builds, runs and reports simulations from VS Code. Three solvers
+  share the same geometry, materials and graded mesh: a full-wave FDTD solver,
+  an electrostatic solver and a magnetostatic solver. Features include modal,
+  lumped and SPICE co-simulated ports, field and circuit monitors, and
+  multi-port Z/Y matrix extraction exported as Touchstone S-parameters.
+keywords:
+  - electromagnetics
+  - FDTD
+  - computational electromagnetics
+  - electrostatics
+  - magnetostatics
+  - FreeCAD
+  - simulation
+  - Python
