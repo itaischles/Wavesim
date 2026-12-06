@@ -25,7 +25,8 @@ Case, schema ``wavesim-bench-case/1``::
      "analytic": null | {"model": .., ...},  # see analytic.py
      "wavesim": {"mesh": {"cells_across": [16, 24, ..], "axis": "x"},
                  "geometries": ["staircase", "conformal"],
-                 "method": "auto", "rtol": 1e-10, "face_subsamples": 16}}
+                 "method": "auto", "rtol": 1e-10, "face_subsamples": 16,
+                 "eps_smoothing": "subpixel"|"none", "eps_oversample": 4}}
 
 ``SHAPE`` is one of::
 

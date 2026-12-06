@@ -195,6 +195,18 @@ machine-local paths.
   points within 2 cells of a **dielectric interface**, where normal E is
   discontinuous. Before this change even CST missed the analytic E by 13% RMS
   there.
+- **ES-1b-ns** is ES-1b with the dielectric placed by cell centre
+  (`eps_smoothing: "none"`), against the same CST reference. It is **worse**,
+  and erratic:
+  - Conformal C error by level: +2.43, +0.93, +0.41, +0.58, +0.36% (finest).
+    With subpixel smoothing the same levels give +0.83, +0.68, +0.46, +0.37,
+    +0.25%.
+  - So subpixel smoothing helps, but a residual error of about first order
+    from the dielectric interface remains on both paths. The order is
+    limited by the interface itself, not only by the smoothing.
+  - Open decision before ES-2: either accept dielectric cases judged at the
+    finest mesh, or improve how ε enters the ES operator (per-edge ε
+    placement) and re-run ES-1b.
 
 ## 5. ES cases
 

@@ -2,8 +2,9 @@
 
 Each conductor becomes a named PEC part (staircase: the cells whose centre is
 inside it) and, for the conformal path, contributes to the six Dey-Mittra open
-fractions. Dielectrics are placed with subpixel smoothing on both paths, so the
-staircase/conformal switch changes only the conductors.
+fractions. Dielectrics are placed with subpixel smoothing on both paths
+(``wavesim.eps_smoothing = "subpixel"``, the default) or by cell centre
+(``"none"``), so the staircase/conformal switch changes only the conductors.
 
 Open fractions are computed from exact chords. Every primitive's intersection
 with an axis-parallel line is one closed-form interval, so an edge's covered
@@ -233,7 +234,18 @@ def build_grid(case, h, geometry="conformal"):
             arr[...] = eps_bg
 
     oversample = int(case["wavesim"].get("eps_oversample", 4))
-    for d in case.get("dielectrics", []):
+    smoothing = case["wavesim"].get("eps_smoothing", "subpixel")
+    if smoothing not in ("subpixel", "none"):
+        raise ValueError(f"eps_smoothing must be subpixel|none, got {smoothing!r}")
+    if smoothing == "none" and case.get("dielectrics"):
+        # Staircase permittivity: each cell takes the eps_r of whatever holds its centre.
+        xc, yc, zc = cell_centres(grid, case)
+        X, Y, Z = np.meshgrid(xc, yc, zc, indexing="ij")
+        for d in case["dielectrics"]:
+            m = inside(d["shape"], X, Y, Z)
+            for arr in (grid.eps_x, grid.eps_y, grid.eps_z):
+                arr[m] = float(d["eps_r"])
+    for d in case.get("dielectrics", []) if smoothing == "subpixel" else []:
         s = d["shape"]
         blo, bhi = bbox(s)
         blo, bhi = blo - lo, bhi - lo
