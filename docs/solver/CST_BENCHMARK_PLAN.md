@@ -1,6 +1,6 @@
 # Benchmarking the Wavesim solver against CST Studio Suite 2026
 
-Status: **plan**. Nothing below has been executed yet.
+Status: **Phase 0 done** (setup + ES-1 dry run); ES-2 to ES-5 not started.
 Branch: `CST-benchmark`.
 
 ## 1. Goal and scope
@@ -163,6 +163,39 @@ machine-local paths.
 
 0.8 **Pipeline dry run.** Run ES-1 end to end before writing the other cases.
 
+### Phase 0 outcome
+
+- **Interpreters.** Solver side: `C:\Program Files\Python314\python.exe`; the
+  baseline `solver\tests` gave 569 passed. CST side: the Python 3.12 bundled
+  with CST 2026, which imports `cst` directly. The API findings are in the
+  workdir's `cst\scripts\README.txt`.
+- **ES-1 was split** into ES-1a (vacuum) and ES-1b (ε_r = 4 shell from 10 to
+  15 mm). Wavesim sweeps 32, 48, 72, 108 and 162 cells across the 44 mm box
+  (ratio 1.5, so Richardson extrapolation applies). The finest level has
+  1.46 M unknowns and takes 25–40 s. CST runs 4–5 adaptive passes, about
+  10–13 k second-order tetrahedra, about 15 s per solve.
+- **CST is a valid reference.** C is +0.012% from analytic (ES-1a) and
+  +0.009% (ES-1b). φ along lines is within 0.13% RMS, and E within about 1% RMS.
+- **ES-1a passes.**
+  - Conformal: C −0.007% at the finest mesh, +0.004% extrapolated, observed
+    order 1.7.
+  - Staircase: +3.1% at the finest mesh.
+- **ES-1b fails on a real solver limitation.**
+  - Conformal C is +0.25% at the finest mesh. That is within the 2× finest
+    tolerance, but the error falls at an irregular order of about 0.75, so it
+    can't be extrapolated and fails the order ≥ 1 check.
+  - The source is the subpixel dielectric. ES-1a, with the same conductors,
+    reaches 0.007%. Raising `eps_oversample` from 4 to 8 changes the error
+    only from 0.367% to 0.357% at 108 cells across.
+  - `wavesim_solver/subpixel.py` documents the approximation: a
+    diagonal-only tensor, with all three components at the **cell centre**
+    rather than on their Yee edges, which the ES operator reads. This
+    needs a decision before ES-2, which also has a dielectric.
+- **Method change found by the dry run:** E-line checks also leave out
+  points within 2 cells of a **dielectric interface**, where normal E is
+  discontinuous. Before this change even CST missed the analytic E by 13% RMS
+  there.
+
 ## 5. ES cases
 
 All cases use vacuum unless stated, potentials of 1 V, and **Wavesim sweeps of
@@ -180,7 +213,8 @@ during Phase 0. The numbers below are starting values.
 
 Notes:
 - **Edge singularities.** Line comparisons leave out points within 2 cells
-  (Wavesim) or 2 tetrahedron edges (CST) of a metal edge or corner.
+  (Wavesim) or 2 tetrahedron edges (CST) of a metal edge or corner. E lines
+  also leave out points within 2 cells of a dielectric interface.
 - **Maxwell matrix convention.** Both sides report the Maxwell (short-circuit)
   matrix, with positive diagonal terms and negative off-diagonal terms.
   `schema.py` converts if CST returns the mutual form.
