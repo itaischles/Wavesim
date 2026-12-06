@@ -1,8 +1,10 @@
 # Breakdown-margin post-processor: design and implementation plan
 
-Status: **plan only**. No solver or workbench code has been changed. Every
-number marked **UNVERIFIED** must be checked against the cited source before it
-ships as a default.
+Status: **plan approved, ready for implementation** (decisions recorded in §9,
+2026-12-06). Numbers marked **UNVERIFIED** ship as defaults with
+`verified: false` and a visible `UNVERIFIED_CONSTANT` flag on every result that
+uses them. Each should still be checked against its cited source and the flag
+cleared once verified.
 
 ## 1. Summary and scope
 
