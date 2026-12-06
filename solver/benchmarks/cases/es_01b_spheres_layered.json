@@ -1,0 +1,45 @@
+{
+ "schema": "wavesim-bench-case/1",
+ "id": "es_01b_spheres_layered",
+ "title": "ES-1b Concentric spheres, two-layer dielectric",
+ "physics": "electrostatic",
+ "description": "ES-1a with an eps_r = 4 shell filling 10 mm < r < 15 mm and vacuum from 15 to 20 mm. Adds a curved dielectric interface normal to the field (subpixel smoothing); closed-form C from the series layer formula.",
+ "domain": {
+  "min": [-0.022, -0.022, -0.022],
+  "max": [0.022, 0.022, 0.022],
+  "boundary": {"xmin": "ground", "xmax": "ground", "ymin": "ground",
+               "ymax": "ground", "zmin": "ground", "zmax": "ground"}
+ },
+ "background_eps_r": 1.0,
+ "dielectrics": [
+  {"name": "shell", "eps_r": 4.0,
+   "shape": {"type": "difference",
+             "base": {"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": 0.015},
+             "minus": [{"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": 0.010}]}}
+ ],
+ "conductors": [
+  {"name": "inner", "role": "terminal", "drive_V": 1.0,
+   "shape": {"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": 0.010}},
+  {"name": "outer", "role": "ground",
+   "shape": {"type": "difference",
+             "base": {"type": "box", "min": [-0.022, -0.022, -0.022], "max": [0.022, 0.022, 0.022]},
+             "minus": [{"type": "sphere", "center": [0.0, 0.0, 0.0], "radius": 0.020}]}}
+ ],
+ "outputs": {
+  "capacitance": true,
+  "energy": true,
+  "lines": [
+   {"name": "phi_x", "field": "phi", "start": [0.010, 0.0, 0.0], "end": [0.020, 0.0, 0.0], "n": 41},
+   {"name": "E_x", "field": "E", "start": [0.010, 0.0, 0.0], "end": [0.020, 0.0, 0.0], "n": 41},
+   {"name": "phi_diag", "field": "phi", "start": [0.0057735, 0.0057735, 0.0057735], "end": [0.0115470, 0.0115470, 0.0115470], "n": 41},
+   {"name": "E_diag", "field": "E", "start": [0.0057735, 0.0057735, 0.0057735], "end": [0.0115470, 0.0115470, 0.0115470], "n": 41}
+  ]
+ },
+ "analytic": {"model": "layered_spheres", "center": [0.0, 0.0, 0.0], "a": 0.010, "b": 0.020,
+              "layers": [{"r_out": 0.015, "eps_r": 4.0}, {"r_out": 0.020, "eps_r": 1.0}]},
+ "wavesim": {
+  "mesh": {"axis": "x", "cells_across": [32, 48, 72, 108, 162]},
+  "geometries": ["staircase", "conformal"],
+  "method": "auto", "rtol": 1e-10, "face_subsamples": 16, "eps_oversample": 4
+ }
+}
