@@ -56,8 +56,9 @@ API (hexahedral grid control, result names) are in the scratch folder's
 |---|---|---|---|
 | ES | ES-1 sphere in a shell with a dielectric layer | curved metal, curved dielectric boundary | done |
 | ES | ES-2 parallel plates with fringing | sharp edges, 2 × 2 capacitance matrix | done |
+| FDTD | FD-1 coax with a dielectric bead | TEM ports, S-parameters | done |
+| FDTD | FD-2 cavity with a dielectric sphere | resonant frequencies | done |
 | MS | 2–3 cases (e.g. coax current port, loop pair, μr core) | inductance, μr materials | next |
-| FDTD | 2–3 cases (e.g. coax with modal ports, cavity resonance) | S-parameters, resonances | next |
 
 MS needs its own CST driver script. Wavesim's magnetostatic solver
 gives external inductance only (PEC excludes the field), so the CST models must
@@ -75,4 +76,4 @@ use PEC conductors.
   grid); S21 agrees within 0.01. S11's phase is shifted by about one cell,
   which points to the same per-cell permittivity convention: a dielectric
   boundary normal to the field ends up about half a cell out of place.
-- Wavesim runs each case in under 20 s; CST takes 2?4 min.
+- Wavesim runs each case in under 20 s; CST takes 2–4 min.
