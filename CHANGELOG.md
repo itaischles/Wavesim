@@ -59,6 +59,14 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ### Fixed
 
+- Subpixel smoothing now treats permeability like permittivity. A cell cut by
+  a magnetic body's surface used to take the volume-weighted mean of μ in
+  every direction, which overstates μ for flux crossing the surface. On a
+  μr = 100 rod threaded by two coils this put the mutual inductance up to 20%
+  high. Flux crossing the surface now sees the harmonic mean and flux along it
+  the arithmetic one, in the solver and in the voxeliser. A body with μr = 1
+  now also clears a magnetic background under it, as snapped placement
+  already did.
 - Permittivity, permeability and conductivity now sit where the Yee grid
   uses them. Each E component's value is averaged over the box around its own
   edge, and each H component's over the box around its own face, rather than

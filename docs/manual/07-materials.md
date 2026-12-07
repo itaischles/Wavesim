@@ -120,9 +120,9 @@ boundaries that cut through cells:
   used. Faces that a conductor barely clips (below 10% open) are also clamped,
   at a threshold the run summary reports.
 - `Subpixel smoothing of dielectric interfaces`, **off** in a new simulation. A
-  cell cut by a dielectric boundary receives an averaged, direction-dependent
-  permittivity, so results vary smoothly as the geometry moves. PEC is
-  unaffected.
+  cell cut by a dielectric or magnetic boundary receives an averaged,
+  direction-dependent permittivity and permeability, so results vary smoothly
+  as the geometry moves. PEC is unaffected.
 
 Conformal PEC also restricts the run to the CPU ([Section 12.3](12-workbench-and-solver.md#123-compute-backends)).
 

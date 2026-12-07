@@ -1127,13 +1127,14 @@ def _smooth_dielectric_body(arrays, body_shape, eps_r, mu_r,
 
     The **background** inside the block is the current ``eps_x`` there, so bodies
     compose in placement order (mirrors the solver's repeated
-    ``smooth_shape_region`` calls). ``mu_r != 1`` and ``sigma_r`` are applied by
-    volume-fraction averaging -- Kottke's reduction is derived for a real
-    permittivity and has no conductivity analogue that is not
-    frequency-dependent (see :func:`voxelize_materials`); a dielectric that
-    majority-covers a cell clears a PEC background. ``on_layer()`` is called once
-    per fine Z sub-layer (progress + cancellation); a truthy return raises
-    :class:`VoxelizationCancelled`.
+    ``smooth_shape_region`` calls). ``mu_r`` is smoothed like eps, over each H
+    component's own box (harmonic for flux crossing the boundary, arithmetic
+    along it), and replaces the permeability underneath. ``sigma_r`` is applied
+    by volume-fraction averaging -- Kottke's reduction has no conductivity
+    analogue that is not frequency-dependent (see :func:`voxelize_materials`); a
+    dielectric that majority-covers a cell clears a PEC background. ``on_layer()``
+    is called once per fine Z sub-layer (progress + cancellation); a truthy
+    return raises :class:`VoxelizationCancelled`.
     """
     import numpy as np
 
@@ -1180,16 +1181,15 @@ def _smooth_dielectric_body(arrays, body_shape, eps_r, mu_r,
         sub = arrays[key][block]
         hit = f > 0
         sub[hit] = sp.kottke_blend(f[hit], n2[hit], float(eps_r), sub[hit])
-    if mu_r != 1.0:
-        for axis, key in enumerate(("mu_x", "mu_y", "mu_z")):
-            f, _ = sp.component_fill(inside_fine, os, widths, sp.H_DUAL[axis])
-            sub = arrays[key][block]
-            sub[...] = f * float(mu_r) + (1.0 - f) * sub
+    for axis, key in enumerate(("mu_x", "mu_y", "mu_z")):
+        f, n2 = sp.component_fill(inside_fine, os, widths, sp.H_DUAL[axis], axis)
+        sub = arrays[key][block]
+        hit = f > 0
+        sub[hit] = sp.kottke_blend(f[hit], n2[hit], float(mu_r), sub[hit])
     # Conductivity, when this run carries any. Unconditional once the arrays
-    # exist (not gated on ``sigma_r != 0`` the way mu is on ``mu_r != 1``): a
-    # lossless body must blend the background's conductivity *down* over its own
-    # boxes, and skipping the write would leave a lossy background standing
-    # inside it.
+    # exist, like mu: a lossless body must blend the background's conductivity
+    # *down* over its own boxes, and skipping the write would leave a lossy
+    # background standing inside it.
     if SIGMA_KEYS[0] in arrays:
         for axis, key in enumerate(SIGMA_KEYS):
             f, _ = sp.component_fill(inside_fine, os, widths, sp.E_DUAL[axis])

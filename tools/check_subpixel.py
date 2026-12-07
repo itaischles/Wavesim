@@ -83,7 +83,7 @@ check(all(np.array_equal(x, y) for x, y in zip(ea + ha, eb + hb)), "yee_fill_fra
 print("Solver smooth_shape_region against the workbench functions (graded grid)")
 nodes = [np.cumsum(np.r_[0.0, rng.uniform(0.4e-3, 0.7e-3, n)]) for n in (24, 22, 20)]
 grid = ws.set_vacuum(ws.create_grid_rectilinear(*nodes))
-c, r, er = np.array([5.1e-3, 6.2e-3, 5.3e-3]), 3.1e-3, 3.7
+c, r, er, mr = np.array([5.1e-3, 6.2e-3, 5.3e-3]), 3.1e-3, 3.7, 2.9
 
 
 def ball(X, Y, Z):
@@ -91,7 +91,7 @@ def ball(X, Y, Z):
 
 
 ref.smooth_shape_region(grid, ball, er, (c[0] - r, c[0] + r), (c[1] - r, c[1] + r),
-                        (c[2] - r, c[2] + r), oversample=4)
+                        (c[2] - r, c[2] + r), oversample=4, mu_r=mr)
 span = [ref._cell_span(n, cc - r, cc + r, len(n) - 1) for n, cc in zip(nodes, c)]
 os4 = port.even_triplet(4)
 w = [np.diff(port.lattice_nodes(n, a, b)) for n, (a, b) in zip(nodes, span)]
@@ -99,13 +99,15 @@ X, Y, Z = np.meshgrid(*(port.lattice_axis(n, o, a, b) for n, o, (a, b) in zip(no
                       indexing="ij")
 ins = ball(X, Y, Z)
 block = tuple(slice(a, b) for a, b in span)
-for axis, key in enumerate(("eps_x", "eps_y", "eps_z")):
-    mine = np.ones((grid.Nx, grid.Ny, grid.Nz))
-    f, n2 = port.component_fill(ins, os4, w, port.E_DUAL[axis], axis)
-    sub = mine[block]
-    hit = f > 0
-    sub[hit] = port.kottke_blend(f[hit], n2[hit], er, sub[hit])
-    check(np.array_equal(mine, getattr(grid, key)), f"{key} identical")
+for keys, dual, fill in ((("eps_x", "eps_y", "eps_z"), port.E_DUAL, er),
+                         (("mu_x", "mu_y", "mu_z"), port.H_DUAL, mr)):
+    for axis, key in enumerate(keys):
+        mine = np.ones((grid.Nx, grid.Ny, grid.Nz))
+        f, n2 = port.component_fill(ins, os4, w, dual[axis], axis)
+        sub = mine[block]
+        hit = f > 0
+        sub[hit] = port.kottke_blend(f[hit], n2[hit], fill, sub[hit])
+        check(np.array_equal(mine, getattr(grid, key)), f"{key} identical")
 
 print("Yee box positions, slab z in [4, 8] mm on a 0.5 mm grid")
 g = ws.set_vacuum(ws.create_grid(8, 8, 24, 0.5e-3))

@@ -250,7 +250,8 @@ def kottke_blend(f, n2, eps_fill, eps_bg):
     """Diagonal Kottke permittivity of a box ``f`` filled with ``eps_fill``.
 
     The rest of the box holds the component's existing value ``eps_bg``:
-    ``1/eps = <1/eps> n2 + (1 - n2)/<eps>``.
+    ``1/eps = <1/eps> n2 + (1 - n2)/<eps>``. The same blend serves the
+    permeability over the H boxes.
     """
     mean_eps = f * eps_fill + (1.0 - f) * eps_bg
     mean_inv = f / eps_fill + (1.0 - f) / eps_bg
