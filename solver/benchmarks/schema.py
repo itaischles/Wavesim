@@ -60,6 +60,18 @@ Result, schema ``wavesim-bench-result/1``::
      "reference_run": label | null}
 
 Quantities a case does not request are omitted.
+
+Full-wave cases (``"physics": "fullwave"``) carry no conductor roles and add::
+
+    "fullwave": {"kind": "sparams", "axis": "z", "fmin": .., "fmax": .., "n_freq": 96}
+        # two-port: port 1 (driven) on the axis-min face, port 2 on the axis-max
+        # face, each a TEM waveguide port referenced to its own line impedance
+    "fullwave": {"kind": "resonance", "fmin": .., "fmax": .., "n_modes": 4,
+                 "source": [x, y, z], "probe": [x, y, z], "duration_s": ..}
+        # closed metal box (the domain); resonant frequencies
+
+with result quantities ``{"freq_Hz": [..], "S11": [[re, im], ..], "S21": [..]}``
+or ``{"modes_Hz": [..]}``.
 """
 
 import datetime
@@ -76,6 +88,8 @@ FACES = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")
 BOUNDARIES = ("ground", "symmetry")
 ROLES = ("terminal", "ground", "floating")
 SHAPES = ("box", "sphere", "cylinder", "difference")
+PHYSICS = ("electrostatic", "fullwave")
+FULLWAVE_KINDS = ("sparams", "resonance")
 
 
 class SchemaError(ValueError):
@@ -122,8 +136,8 @@ def validate_case(case: dict) -> dict:
     _require(case.get("schema") == CASE_SCHEMA,
              f"case schema must be {CASE_SCHEMA!r}, got {case.get('schema')!r}")
     _require(isinstance(case.get("id"), str) and case["id"], "case.id missing")
-    _require(case.get("physics") == "electrostatic",
-             "only physics 'electrostatic' is defined so far")
+    _require(case.get("physics") in PHYSICS, f"physics must be one of {PHYSICS}")
+    es = case["physics"] == "electrostatic"
 
     dom = case.get("domain") or {}
     _vec3(dom.get("min"), "domain.min")
@@ -147,13 +161,24 @@ def validate_case(case: dict) -> dict:
             validate_shape(item.get("shape"), f"{what}.shape")
             if group == "dielectrics":
                 _require(item.get("eps_r", 0) >= 1.0, f"{what}.eps_r must be >= 1")
-            else:
+            elif es:
                 _require(item.get("role") in ROLES, f"{what}.role must be in {ROLES}")
                 if item["role"] == "terminal":
                     _require(isinstance(item.get("drive_V"), (int, float)),
                              f"{what}: a terminal needs drive_V")
-    _require(any(c["role"] == "terminal" for c in case.get("conductors", [])),
-             "a case needs at least one terminal conductor")
+    if es:
+        _require(any(c["role"] == "terminal" for c in case.get("conductors", [])),
+                 "an electrostatic case needs at least one terminal conductor")
+    else:
+        fw = case.get("fullwave") or {}
+        _require(fw.get("kind") in FULLWAVE_KINDS,
+                 f"fullwave.kind must be one of {FULLWAVE_KINDS}")
+        _require(0 <= fw.get("fmin", -1) < fw.get("fmax", 0), "fullwave needs 0 <= fmin < fmax")
+        if fw["kind"] == "sparams":
+            _require(fw.get("axis") in ("x", "y", "z"), "fullwave.axis must be x|y|z")
+        else:
+            _vec3(fw.get("source"), "fullwave.source")
+            _vec3(fw.get("probe"), "fullwave.probe")
 
     out = case.get("outputs") or {}
     for k, line in enumerate(out.get("lines", [])):

@@ -139,6 +139,13 @@ def run_case(case_id, geometries=None, max_levels=None, log=print):
         "name": "wavesim", "version": _git_rev(), "python": platform.python_version(),
         "numpy": np.__version__, "machine": platform.processor() or platform.machine()})
     log(f"{case['id']}: {len(hs)} levels x {geoms}")
+    if case["physics"] == "fullwave":
+        from . import fullwave
+        for h in hs:
+            res["runs"].append(fullwave.run_level(case, h, log))
+        path = schema.write_result(workdir.wavesim_result(case["id"]), res)
+        log(f"  -> {path}")
+        return res
     for geom in geoms:
         for h in hs:
             res["runs"].append(run_level(case, h, geom, log))
@@ -155,7 +162,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     ids = []
     for c in args.cases:
-        ids += workdir.all_case_ids("es_") if c == "all-es" else [c]
+        ids += workdir.all_case_ids(c[4:] + "_") if c.startswith("all-") else [c]
     for cid in ids:
         run_case(cid, args.geometry, args.max_levels)
     return 0

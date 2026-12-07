@@ -147,7 +147,7 @@ def mesh_spacings(case):
     return [L / n for n in sorted(mesh["cells_across"])]
 
 
-def _cells(case, h):
+def _cells(case, h, pad_lo=(0, 0, 0), pad_hi=(1, 1, 1)):
     lo, hi = case["domain"]["min"], case["domain"]["max"]
     out = []
     for a in range(3):
@@ -155,13 +155,13 @@ def _cells(case, h):
         if abs(n - round(n)) > 1e-6:
             raise ValueError(f"domain length along {AXES[a]} is not a whole "
                              f"number of cells at h = {h:g} m ({n:.6f})")
-        out.append(int(round(n)) + 1)
+        out.append(int(round(n)) + pad_lo[a] + pad_hi[a])
     return out
 
 
 def world_nodes(grid, case):
     """Node coordinates in the case frame, all N+1 per axis."""
-    lo = case["domain"]["min"]
+    lo = getattr(grid, "bench_origin", case["domain"]["min"])
     return tuple(np.asarray(getattr(grid, c)) + lo[a] for a, c in enumerate(AXES))
 
 
@@ -219,14 +219,21 @@ def cell_centres(grid, case):
     return tuple(0.5 * (n[:-1] + n[1:]) for n in nodes)
 
 
-def build_grid(case, h, geometry="conformal"):
+def build_grid(case, h, geometry="conformal", pad_lo=(0, 0, 0), pad_hi=(1, 1, 1)):
     """Grid for ``case`` at spacing ``h``: named conductors, dielectrics, and
-    (``geometry == 'conformal'``) the cut-cell fractions."""
+    (``geometry == 'conformal'``) the cut-cell fractions.
+
+    ``pad_lo``/``pad_hi`` add whole cells beyond the domain per axis. The
+    default suits the electrostatic solver (domain from node 0 to node N-1).
+    A full-wave grid spans the domain with nodes 0..N (``pad_hi=0``), and a
+    port face gets one extra cell on each side so the port plane, which sits
+    one cell inside the grid, lands on the domain face."""
     if geometry not in ("staircase", "conformal"):
         raise ValueError(f"geometry must be staircase|conformal, got {geometry!r}")
-    nx, ny, nz = _cells(case, h)
+    nx, ny, nz = _cells(case, h, pad_lo, pad_hi)
     grid = ws.set_vacuum(ws.create_grid(nx, ny, nz, h, h, h))
-    lo = np.asarray(case["domain"]["min"], float)
+    lo = np.asarray(case["domain"]["min"], float) - h * np.asarray(pad_lo, float)
+    grid.bench_origin = lo
 
     eps_bg = float(case.get("background_eps_r", 1.0))
     if eps_bg != 1.0:

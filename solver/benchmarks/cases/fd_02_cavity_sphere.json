@@ -1,0 +1,78 @@
+{
+ "schema": "wavesim-bench-case/1",
+ "id": "fd_02_cavity_sphere",
+ "title": "FD-2: Cavity with a dielectric sphere",
+ "short": "closed metal cavity, resonant frequencies, curved dielectric",
+ "physics": "fullwave",
+ "description": "A 24 × 20 × 16 mm metal cavity holding an off-centre εr = 4 sphere of radius 4 mm; resonant frequencies between 6 and 15 GHz.",
+ "domain": {
+  "min": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "max": [
+   0.024,
+   0.02,
+   0.016
+  ],
+  "boundary": {
+   "xmin": "ground",
+   "xmax": "ground",
+   "ymin": "ground",
+   "ymax": "ground",
+   "zmin": "ground",
+   "zmax": "ground"
+  }
+ },
+ "background_eps_r": 1.0,
+ "dielectrics": [
+  {
+   "name": "sphere",
+   "label": "sphere",
+   "eps_r": 4.0,
+   "shape": {
+    "type": "sphere",
+    "center": [
+     0.009,
+     0.008,
+     0.007
+    ],
+    "radius": 0.004
+   }
+  }
+ ],
+ "conductors": [],
+ "fullwave": {
+  "kind": "resonance",
+  "fmin": 6000000000.0,
+  "fmax": 15000000000.0,
+  "n_modes": 8,
+  "source": [
+   0.0043,
+   0.0151,
+   0.0037
+  ],
+  "probe": [
+   0.0192,
+   0.0053,
+   0.0124
+  ],
+  "duration_s": 2e-08
+ },
+ "outputs": {},
+ "wavesim": {
+  "mesh": {
+   "axis": "x",
+   "cells_across": [
+    24,
+    36,
+    54
+   ]
+  },
+  "geometries": [
+   "conformal"
+  ],
+  "eps_oversample": 4
+ }
+}

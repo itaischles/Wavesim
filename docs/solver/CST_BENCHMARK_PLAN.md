@@ -25,9 +25,12 @@ only with CST and gives no pass/fail verdicts.
 - **CST, hexahedral:** CST's Cartesian (hexahedral FIT with PBA) solver on
   exactly the same grids, with snapping, refinement and adaption switched off.
   The CST script checks that the grid is uniform.
-- **CST, tetrahedral:** an adaptive solve with second-order elements,
-  refined until the energy changes by less than 0.01%. This is the
-  **reference**.
+- **CST, tetrahedral:** the **reference**. Electrostatics uses an adaptive
+  second-order solve, refined until the energy changes by less than 0.1%.
+  S-parameters use the adaptive frequency-domain solver, and resonances the
+  eigenmode solver.
+- **CST, hexahedral solver for full-wave cases:** the time-domain solver for
+  S-parameters, the eigenmode solver for resonances.
 - **Report:** per case, capacitance error against the reference for every
   grid (one graph), and fields along a few lines on the finest grid (graphs
   with RMS differences).
@@ -36,8 +39,9 @@ only with CST and gives no pass/fail verdicts.
 
 ```powershell
 cd solver
-<solver-python> -m benchmarks.run_wavesim all-es           # seconds
-<cst-python> %USERPROFILE%\wavesim_cst_bench\cst\scripts\build_es_case.py <repo>\solver\benchmarks\cases\<case>.json
+<solver-python> -m benchmarks.run_wavesim all-es all-fd    # seconds
+<cst-python> %USERPROFILE%\wavesim_cst_bench\cst\scripts\build_es_case.py <repo>\solver\benchmarks\cases\es_<..>.json
+<cst-python> %USERPROFILE%\wavesim_cst_bench\cst\scripts\build_fd_case.py <repo>\solver\benchmarks\cases\fd_<..>.json
 <solver-python> -m benchmarks.compare                      # writes the results page
 ```
 
@@ -55,7 +59,7 @@ API (hexahedral grid control, result names) are in the scratch folder's
 | MS | 2–3 cases (e.g. coax current port, loop pair, μr core) | inductance, μr materials | next |
 | FDTD | 2–3 cases (e.g. coax with modal ports, cavity resonance) | S-parameters, resonances | next |
 
-MS and FDTD need their own CST driver scripts. Wavesim's magnetostatic solver
+MS needs its own CST driver script. Wavesim's magnetostatic solver
 gives external inductance only (PEC excludes the field), so the CST models must
 use PEC conductors.
 
@@ -67,3 +71,8 @@ use PEC conductors.
   solvers. Wavesim's subpixel smoothing puts ε at cell centres rather than on
   cell edges, which limits it to a few tenths of a percent at practical
   resolutions.
+- Full wave: resonances agree within 0.26% (better than CST hex on the same
+  grid); S21 agrees within 0.01. S11's phase is shifted by about one cell,
+  which points to the same per-cell permittivity convention: a dielectric
+  boundary normal to the field ends up about half a cell out of place.
+- Wavesim runs each case in under 20 s; CST takes 2?4 min.

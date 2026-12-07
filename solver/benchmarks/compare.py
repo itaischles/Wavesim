@@ -18,7 +18,7 @@ import numpy as np
 from . import geometry, schema, workdir
 
 EXCLUDE_CELLS = 2.0
-SECTIONS = {"electrostatic": "Electrostatics"}
+SECTIONS = {"electrostatic": "Electrostatics", "fullwave": "Full wave (FDTD)"}
 
 
 # ---------------------------------------------------------------------- #
@@ -168,6 +168,137 @@ def rows(case, wruns, hruns, tet, stale):
 
 
 # ---------------------------------------------------------------------- #
+# Full wave
+# ---------------------------------------------------------------------- #
+
+def _cplx(q, k):
+    return np.asarray(q[k], float) @ np.array([1, 1j])
+
+
+def match_modes(ref, got, fmin, fmax, tol=0.02):
+    """Nearest peak in ``got`` for every reference mode in band; a peak claimed
+    by two modes stays with the closer one (the other is "not resolved")."""
+    ref = [f for f in ref if fmin <= f <= fmax]
+    got = np.asarray(got, float)
+    pairs = {}
+    for i, f in enumerate(ref):
+        if got.size == 0:
+            continue
+        j = int(np.argmin(np.abs(got - f)))
+        if abs(got[j] / f - 1) <= tol and (j not in pairs or
+                                           abs(got[j] - f) < abs(got[j] - ref[pairs[j]])):
+            pairs[j] = i
+    out = [None] * len(ref)
+    for j, i in pairs.items():
+        out[i] = float(got[j])
+    return ref, out
+
+
+def fd_metric(case, run, ref):
+    """S-params: max |dS11|, |dS21| over the band. Resonances: max |df|/f (%)."""
+    fw = case["fullwave"]
+    if fw["kind"] == "sparams":
+        return {k: float(np.abs(_cplx(run, k) - _cplx(ref, k)).max()) for k in ("S11", "S21")}
+    r, g = match_modes(ref["modes_Hz"], run["modes_Hz"], fw["fmin"], fw["fmax"])
+    errs = [abs(x / f - 1) * 100 for f, x in zip(r, g) if x is not None]
+    return {"modes": max(errs) if errs else float("nan")}
+
+
+def fd_figure(case, wruns, hruns, tet, path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fw = case["fullwave"]
+    ref = (tet or hruns[-1])["quantities"]
+    hw, hc = wruns[-1]["quantities"], hruns[-1]["quantities"]
+    hmm = wruns[-1]["h_m"] * 1e3
+    fig, axes = plt.subplots(1, 3, figsize=(12.6, 3.4))
+    if fw["kind"] == "sparams":
+        f = np.asarray(ref["freq_Hz"]) / 1e9
+        ax = axes[0]
+        for k, col in (("S11", "C0"), ("S21", "C2")):
+            db = lambda q: 20 * np.log10(np.abs(_cplx(q, k)))
+            ax.plot(f, db(ref), "k-", lw=1.3, label="CST tetrahedral" if k == "S11" else None)
+            ax.plot(f, db(hc), "r--", lw=1, label=f"CST hex, {hmm:.3g} mm" if k == "S11" else None)
+            ax.plot(f, db(hw), "o", ms=2.5, color=col, label=f"Wavesim {k}, {hmm:.3g} mm")
+        ax.set_ylabel("|S| [dB]")
+        ax.set_title("|S11| and |S21|", fontsize=9)
+        ax = axes[1]
+        for k, col in (("S11", "C0"), ("S21", "C2")):
+            ax.plot(f, np.abs(_cplx(hw, k) - _cplx(ref, k)), "-", color=col, label=f"Wavesim {k}")
+            ax.plot(f, np.abs(_cplx(hc, k) - _cplx(ref, k)), "--", color=col, label=f"CST hex {k}")
+        ax.set_ylabel("|S - S_ref|")
+        ax.set_title(f"Complex error on the finest grid ({hmm:.3g} mm)", fontsize=9)
+        for ax in axes[:2]:
+            ax.set_xlabel("frequency [GHz]")
+        keys = ("S11", "S21")
+        ylab = "max |S - S_ref| over the band"
+    else:
+        r, gw = match_modes(ref["modes_Hz"], hw["modes_Hz"], fw["fmin"], fw["fmax"])
+        _, gc = match_modes(ref["modes_Hz"], hc["modes_Hz"], fw["fmin"], fw["fmax"])
+        x = np.asarray(r) / 1e9
+        ew = [np.nan if g is None else (g / f - 1) * 100 for f, g in zip(r, gw)]
+        ec = [np.nan if g is None else (g / f - 1) * 100 for f, g in zip(r, gc)]
+        ax = axes[0]
+        ax.axhline(0, color="k", lw=0.8)
+        ax.plot(x, ew, "o", color="C1", label=f"Wavesim, {hmm:.3g} mm")
+        ax.plot(x, ec, "^", color="r", label=f"CST hex, {hmm:.3g} mm")
+        for xi, e in zip(x, ew):
+            if np.isnan(e):
+                ax.annotate("not resolved", (xi, 0), fontsize=6, rotation=90, va="bottom")
+        ax.set_xlabel("CST tetrahedral resonance [GHz]")
+        ax.set_ylabel("frequency error [%]")
+        ax.set_title("Resonances on the finest grid", fontsize=9)
+        axes[1].axis("off")
+        lines = ["mode   CST tet    Wavesim     CST hex   [GHz]"]
+        for f, a_, b_ in zip(r, gw, gc):
+            lines.append(f"{f / 1e9:6.3f}  " + "  ".join(
+                "   --    " if v is None else f"{v / 1e9:8.4f}" for v in (a_, b_)))
+        axes[1].text(0, 1, "\n".join(lines), family="monospace", fontsize=7.5, va="top")
+        keys = ("modes",)
+        ylab = "max |frequency error| [%]"
+    ax = axes[2]
+    for k, col in zip(keys, ("C0", "C2")):
+        for runs, style, who in ((wruns, "o-", "Wavesim"), (hruns, "^--", "CST hex")):
+            h = [r["h_m"] * 1e3 for r in runs]
+            v = [fd_metric(case, r["quantities"], ref)[k] for r in runs]
+            ax.loglog(h, v, style, color=col if k != "modes" else ("C1" if who == "Wavesim" else "r"),
+                      label=f"{who}" + (f" {k}" if k != "modes" else ""))
+    hs = [r["h_m"] * 1e3 for r in wruns]
+    ax.set_xticks(hs)
+    ax.set_xticks([], minor=True)
+    ax.set_xticklabels([f"{h:.3g}" for h in hs])
+    ax.set_xlabel("cell size [mm]")
+    ax.set_ylabel(ylab)
+    ax.set_title("Error vs CST tetrahedral", fontsize=9)
+    for ax in axes:
+        ax.grid(True, which="both", alpha=0.3)
+        if ax.get_legend_handles_labels()[0]:
+            ax.legend(fontsize=6.5)
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=100)
+    plt.close(fig)
+
+
+def fd_rows(case, wruns, hruns, tet, stale):
+    fw = case["fullwave"]
+    ref = (tet or hruns[-1])["quantities"]
+    mw, mc = fd_metric(case, wruns[-1]["quantities"], ref), fd_metric(case, hruns[-1]["quantities"], ref)
+    band = f"{fw['fmin'] / 1e9:g}\u2013{fw['fmax'] / 1e9:g} GHz"
+    h = f"{wruns[-1]['h_m'] * 1e3:.3g} mm"
+    tag = " (out of date)" if stale else ""
+    test = case["title"].split(":")[0]
+    if fw["kind"] == "sparams":
+        return [f"| {test} | {k}: max complex error, {band} | {h} | {mw[k]:.3f} | {mc[k]:.3f}{tag} |"
+                for k in ("S11", "S21")]
+    n = len([f for f in ref["modes_Hz"] if fw["fmin"] <= f <= fw["fmax"]])
+    return [f"| {test} | {n} resonances, {band}: max frequency error | {h} | "
+            f"{mw['modes']:.2f}% | {mc['modes']:.2f}%{tag} |"]
+
+
+# ---------------------------------------------------------------------- #
 # Page
 # ---------------------------------------------------------------------- #
 
@@ -191,16 +322,26 @@ def main(argv=None):
         cases = [d for d in data if d[0]["physics"] == physics]
         if not cases:
             continue
-        out += [f"## {title}", "",
-                "Capacitance error against CST tetrahedral, on each test's finest grid.", "",
-                "| test | quantity | CST tetrahedral | finest cell | Wavesim | CST hex, same grid |",
-                "|---|---|---|---|---|---|"]
-        for d in cases:
-            out += rows(*d)
+        if physics == "electrostatic":
+            out += [f"## {title}", "",
+                    "Capacitance error against CST tetrahedral, on each test's finest grid.", "",
+                    "| test | quantity | CST tetrahedral | finest cell | Wavesim | CST hex, same grid |",
+                    "|---|---|---|---|---|---|"]
+            for d in cases:
+                out += rows(*d)
+        else:
+            out += [f"## {title}", "",
+                    "Error against CST's tetrahedral reference (frequency-domain solver for "
+                    "S-parameters, eigenmode solver for resonances), on each test's finest grid. "
+                    "CST hex is CST's time-domain or eigenmode solver on the same grid.", "",
+                    "| test | quantity | finest cell | Wavesim | CST hex, same grid |",
+                    "|---|---|---|---|---|"]
+            for d in cases:
+                out += fd_rows(*d)
         out.append("")
         for case, wruns, hruns, tet, stale in cases:
             f = img / f"{case['id']}.png"
-            figure(case, wruns, hruns, tet, f)
+            (figure if physics == "electrostatic" else fd_figure)(case, wruns, hruns, tet, f)
             wt = sum(r["wall_s"] for r in wruns)
             ct = sum(r["wall_s"] for r in hruns) + (tet["wall_s"] if tet else 0)
             out += [f"### {case['title']}", "",
@@ -209,8 +350,9 @@ def main(argv=None):
                     "", f"![{case['title']}](img/{f.name})", ""]
             if case.get("notes"):
                 out += [case["notes"], ""]
-    out += ["Grey bands on the line plots: points within two cells of metal (or, for the "
-            "electric field, of a dielectric boundary), left out of the RMS difference.", ""]
+    if any(d[0]["physics"] == "electrostatic" for d in data):
+        out += ["Grey bands on the line plots: points within two cells of metal (or, for the "
+                "electric field, of a dielectric boundary), left out of the RMS difference.", ""]
     path = workdir.REPORTS_DIR / "README.md"
     path.write_text("\n".join(out), encoding="utf-8")
     print(f"{len(data)} cases -> {path}")
