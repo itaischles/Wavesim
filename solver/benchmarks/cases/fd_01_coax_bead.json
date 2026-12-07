@@ -1,0 +1,138 @@
+{
+ "schema": "wavesim-bench-case/1",
+ "id": "fd_01_coax_bead",
+ "title": "FD-1: Coax with a dielectric bead",
+ "short": "TEM ports, S-parameters, curved metal, dielectric",
+ "physics": "fullwave",
+ "description": "A 30 mm air coax (inner radius 2 mm, outer 5 mm) with a 10 mm long εr = 4 bead filling the gap in the middle; TEM ports at both ends, S-parameters referenced to the line impedance, 0.5–10 GHz.",
+ "domain": {
+  "min": [
+   -0.006,
+   -0.006,
+   0.0
+  ],
+  "max": [
+   0.006,
+   0.006,
+   0.03
+  ],
+  "boundary": {
+   "xmin": "ground",
+   "xmax": "ground",
+   "ymin": "ground",
+   "ymax": "ground",
+   "zmin": "ground",
+   "zmax": "ground"
+  }
+ },
+ "background_eps_r": 1.0,
+ "dielectrics": [
+  {
+   "name": "bead",
+   "label": "bead",
+   "eps_r": 4.0,
+   "shape": {
+    "type": "difference",
+    "base": {
+     "type": "cylinder",
+     "axis": "z",
+     "center": [
+      0.0,
+      0.0,
+      0.015
+     ],
+     "radius": 0.005,
+     "length": 0.01
+    },
+    "minus": [
+     {
+      "type": "cylinder",
+      "axis": "z",
+      "center": [
+       0.0,
+       0.0,
+       0.015
+      ],
+      "radius": 0.002,
+      "length": 0.01
+     }
+    ]
+   }
+  }
+ ],
+ "conductors": [
+  {
+   "name": "inner",
+   "label": "inner conductor",
+   "shape": {
+    "type": "cylinder",
+    "axis": "z",
+    "center": [
+     0.0,
+     0.0,
+     0.015
+    ],
+    "radius": 0.002,
+    "length": 0.034
+   }
+  },
+  {
+   "name": "outer",
+   "label": "outer conductor",
+   "shape": {
+    "type": "difference",
+    "base": {
+     "type": "box",
+     "min": [
+      -0.008,
+      -0.008,
+      -0.002
+     ],
+     "max": [
+      0.008,
+      0.008,
+      0.032
+     ]
+    },
+    "minus": [
+     {
+      "type": "cylinder",
+      "axis": "z",
+      "center": [
+       0.0,
+       0.0,
+       0.015
+      ],
+      "radius": 0.005,
+      "length": 0.034
+     }
+    ]
+   }
+  }
+ ],
+ "fullwave": {
+  "kind": "sparams",
+  "axis": "z",
+  "fmin": 500000000.0,
+  "fmax": 10000000000.0,
+  "n_freq": 96,
+  "decay_db": -60
+ },
+ "outputs": {},
+ "wavesim": {
+  "mesh": {
+   "axis": "x",
+   "cells_across": [
+    24,
+    36,
+    54
+   ]
+  },
+  "geometries": [
+   "conformal"
+  ],
+  "face_subsamples": 16,
+  "eps_oversample": 4
+ },
+ "notes": "Wavesim and CST's Cartesian solver now agree with the tetrahedral reference to about 0.002 on every grid. Getting there took three Wavesim fixes, each found through this case: ε placed at each field component's own position (the bead's boundaries had sat half a cell off), the TEM ports measuring current on the same plane as voltage (a false reflection of k·h/4), and conformal cut cells no longer clamped at 40% of a face (which made the wave run about 1% slow along the round conductors). Before them the S11 error was 0.035 on the finest grid."
+}

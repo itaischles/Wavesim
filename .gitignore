@@ -20,6 +20,13 @@ Resources/excitation.png
 tools/*.txt
 tools/static_modes_baseline.json
 
+# CST benchmark: no CST file may enter the repository (projects, result
+# folders, exports, driver scripts). They live in %USERPROFILE%\wavesim_cst_bench.
+*.cst
+*.cst.json
+cst_scripts/
+wavesim_cst_bench/
+
 # User manual examples: only the saved documents, not FreeCAD's backups
 docs/manual/examples/*
 !docs/manual/examples/*.FCStd

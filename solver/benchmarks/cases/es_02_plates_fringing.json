@@ -1,0 +1,126 @@
+{
+ "schema": "wavesim-bench-case/1",
+ "id": "es_02_plates_fringing",
+ "title": "ES-2: Parallel plates with fringing",
+ "short": "sharp metal edges, fringing field, 2 × 2 capacitance matrix",
+ "physics": "electrostatic",
+ "description": "Two 20 × 20 × 1 mm plates with a 2 mm gap in a grounded 32 mm box; each plate is driven in turn for the capacitance matrix, and the top plate at 1 V for the fields.",
+ "domain": {
+  "min": [
+   -0.016,
+   -0.016,
+   -0.016
+  ],
+  "max": [
+   0.016,
+   0.016,
+   0.016
+  ],
+  "boundary": {
+   "xmin": "ground",
+   "xmax": "ground",
+   "ymin": "ground",
+   "ymax": "ground",
+   "zmin": "ground",
+   "zmax": "ground"
+  }
+ },
+ "background_eps_r": 1.0,
+ "dielectrics": [],
+ "conductors": [
+  {
+   "name": "top",
+   "label": "top plate",
+   "role": "terminal",
+   "drive_V": 1.0,
+   "shape": {
+    "type": "box",
+    "min": [
+     -0.01,
+     -0.01,
+     0.001
+    ],
+    "max": [
+     0.01,
+     0.01,
+     0.002
+    ]
+   }
+  },
+  {
+   "name": "bottom",
+   "label": "bottom plate",
+   "role": "terminal",
+   "drive_V": 0.0,
+   "shape": {
+    "type": "box",
+    "min": [
+     -0.01,
+     -0.01,
+     -0.002
+    ],
+    "max": [
+     0.01,
+     0.01,
+     -0.001
+    ]
+   }
+  }
+ ],
+ "outputs": {
+  "capacitance": true,
+  "energy": true,
+  "lines": [
+   {
+    "name": "phi_mid",
+    "label": "potential in the mid-plane, across the plate edge (edge at 10 mm)",
+    "field": "phi",
+    "start": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "end": [
+     0.015,
+     0.0,
+     0.0
+    ],
+    "n": 46
+   },
+   {
+    "name": "phi_side",
+    "label": "potential on a vertical line 2 mm outside the plate edge",
+    "field": "phi",
+    "start": [
+     0.012,
+     0.0,
+     -0.008
+    ],
+    "end": [
+     0.012,
+     0.0,
+     0.008
+    ],
+    "n": 41
+   }
+  ]
+ },
+ "wavesim": {
+  "mesh": {
+   "axis": "x",
+   "cells_across": [
+    32,
+    48,
+    72
+   ]
+  },
+  "geometries": [
+   "conformal"
+  ],
+  "method": "auto",
+  "rtol": 1e-10,
+  "face_subsamples": 16,
+  "eps_oversample": 4
+ },
+ "notes": "The plate faces sit at a different position within the cells on each grid (on a grid line, half-way, a quarter of the way), so neither Cartesian solver converges smoothly here. On the finest grid Wavesim and CST's hexahedral solver agree to about 1e-7: for box-shaped metal at that position the two cut-cell schemes reduce to the same equations."
+}
