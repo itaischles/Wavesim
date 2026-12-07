@@ -103,7 +103,10 @@ CPU ([Section 12.3](12-workbench-and-solver.md#123-compute-backends)).
 
 A body's surface rarely coincides with cell faces. Without correction, each
 cell is assigned wholly to one material or the other, which renders the surface
-as a staircase. Two options on the Simulation panel reduce the resulting error:
+as a staircase. Each field component then takes its material from the cells
+around its own position on the grid, so a boundary that lies on a cell face is
+placed exactly. Two options on the Simulation panel reduce the error of
+boundaries that cut through cells:
 
 - `Conformal (cut-cell) PEC conductors`, **on** in a new simulation. A cell
   face partly covered by a conductor is integrated over its open area, rather

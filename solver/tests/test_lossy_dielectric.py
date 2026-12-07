@@ -328,13 +328,17 @@ def test_set_vacuum_clears_conductivity():
 
 
 def test_placing_lossless_material_clears_a_lossy_region():
-    """sigma=0 over a lossy region must actually zero it, not leave it behind."""
+    """sigma=0 over a lossy region must actually zero it, not leave it behind.
+
+    The Ez edges on the interface plane x = 4 mm are shared by both regions and
+    take the mean of the cells around them."""
     grid = create_grid(8, 8, 1, 1e-3)
     ws.set_vacuum(grid)
     ws.set_box(grid, 0.0, 8e-3, 0.0, 8e-3, 0.0, 1e-3, eps_r=4.0, sigma=0.5)
     ws.set_box(grid, 0.0, 4e-3, 0.0, 8e-3, 0.0, 1e-3, eps_r=2.0)
     assert np.all(grid.sigma_z[:4] == 0.0)
-    assert np.all(grid.sigma_z[4:] == 0.5)
+    assert np.all(grid.sigma_z[4] == 0.25)
+    assert np.all(grid.sigma_z[5:] == 0.5)
 
 
 # ====================================================================== #
