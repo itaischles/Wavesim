@@ -181,8 +181,9 @@ def nodes_transverse():
 # --------------------------------------------------------------------------- #
 # Mirror conventions
 # --------------------------------------------------------------------------- #
-# A cell-centred array (pec_mask, eps_*) mirrors as a plain reversal. A Yee
-# fraction array mirrors per axis according to what that axis indexes: an axis
+# A cell-centred array (pec_mask) mirrors as a plain reversal. A Yee-placed
+# array (eps_*/sigma_* on E edges, mu_* on H faces, the conformal fractions)
+# mirrors per axis according to what that axis indexes: an axis
 # the quantity *spans* (an Ex edge along x, an Hz face across x) reverses; an
 # axis it sits *on* a node of maps node i <-> node N, so index 0 has no partner
 # and the comparison starts at 1.
@@ -201,6 +202,11 @@ _FRACTION_AXES = {
     "pec_face_open_y": ("span", "node", "span"),
     "pec_face_open_z": ("span", "span", "node"),
 }
+for _a, _axes in (("x", ("span", "node", "node")), ("y", ("node", "span", "node")),
+                  ("z", ("node", "node", "span"))):
+    _FRACTION_AXES["eps_" + _a] = _FRACTION_AXES["sigma_" + _a] = _axes
+    _FRACTION_AXES["mu_" + _a] = tuple("node" if k == "span" else "span"
+                                       for k in _axes)
 
 
 # ``pec_mask`` is boolean and must mirror *exactly*; the float arrays cannot,

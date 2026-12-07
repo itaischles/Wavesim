@@ -31,7 +31,7 @@ carries no part arrays. See :mod:`wavesim_solver.parts`.
 import numpy as np
 from wavesim_solver.grid import FDTDGrid
 from wavesim_solver.parts import name_pec_region
-from wavesim_solver.subpixel import smooth_shape_region
+from wavesim_solver.subpixel import smooth_shape_region, yee_fill_fractions_cells
 
 
 # ======================================================================= #
@@ -49,6 +49,7 @@ def set_vacuum(grid: FDTDGrid) -> FDTDGrid:
     grid.mu_x[:]  = 1.0
     grid.mu_y[:]  = 1.0
     grid.mu_z[:]  = 1.0
+    _forget_cell_record(grid)
     _clear_sigma(grid)
     return grid
 
@@ -73,6 +74,7 @@ def set_dielectric(grid: FDTDGrid,
     grid.mu_x[:]  = 1.0
     grid.mu_y[:]  = 1.0
     grid.mu_z[:]  = 1.0
+    _forget_cell_record(grid)
     if sigma:
         for arr in _sigma_arrays(grid):
             arr[:] = sigma
@@ -228,10 +230,13 @@ def _place_pec(grid: FDTDGrid, mask: np.ndarray, name) -> None:
     """
     if name is not None:
         name_pec_region(grid, mask, name)
-        return
-    if grid.pec_mask is None:
-        grid.pec_mask = np.zeros((grid.Nx, grid.Ny, grid.Nz), dtype=bool)
-    grid.pec_mask |= mask
+    else:
+        if grid.pec_mask is None:
+            grid.pec_mask = np.zeros((grid.Nx, grid.Ny, grid.Nz), dtype=bool)
+        grid.pec_mask |= mask
+    # Metal drops out of the snapped averages around it (see _refresh_cell_edges).
+    if getattr(grid, '_cell_materials', None) is not None:
+        _refresh_cell_edges(grid, np.asarray(mask, dtype=bool))
 
 
 _CONFORMAL_KEYS = ('pec_edge_open_x', 'pec_edge_open_y', 'pec_edge_open_z',
@@ -334,6 +339,7 @@ def set_material_arrays(grid: FDTDGrid,
         grid._loss_cache = None
     else:
         _clear_sigma(grid)
+    _forget_cell_record(grid)
 
     if pec_mask is not None:
         if pec_mask.shape != shape:
@@ -381,6 +387,99 @@ def _metre_to_cell(x: float, cell_size: float) -> int:
     """Convert a physical coordinate (metres) to the nearest cell index."""
     return int(round(x / cell_size))
 
+
+# --------------------------------------------------------------------------- #
+# Snapped (whole-cell) placement onto the Yee components
+# --------------------------------------------------------------------------- #
+
+def _cell_record(grid: FDTDGrid) -> dict:
+    """Per-cell record of the snapped materials, created on first use.
+
+    The Yee components are averages over neighbouring cells, so they cannot be
+    written cell by cell: placing one body changes edges shared with its
+    neighbours, and metal placed later must drop out of the averages around it.
+    The record keeps the per-cell values those averages are recomputed from. It
+    starts from the current ``eps_x``/``mu_x``/``sigma_x`` (uniform after
+    :func:`set_vacuum`/:func:`set_dielectric`) and is discarded by anything that
+    writes the component arrays wholesale.
+    """
+    rec = getattr(grid, '_cell_materials', None)
+    if rec is None:
+        rec = {'eps': np.array(grid.eps_x, dtype=np.float64),
+               'mu': np.array(grid.mu_x, dtype=np.float64),
+               'sigma': (np.array(grid.sigma_x, dtype=np.float64)
+                         if grid.is_lossy else None)}
+        grid._cell_materials = rec
+    return rec
+
+
+def _forget_cell_record(grid: FDTDGrid) -> None:
+    grid._cell_materials = None
+
+
+def _refresh_cell_edges(grid: FDTDGrid, changed: np.ndarray) -> None:
+    """Recompute every Yee component whose stencil touches a ``changed`` cell.
+
+    ε and σ on an E edge are the width-weighted mean of the four cells around
+    it, μ on an H face the harmonic mean of the two cells across it, in both
+    cases **leaving out metal cells**: what a voxeliser leaves inside a
+    conductor is not a material property, and an edge beside the metal must
+    carry the dielectric's value (see :func:`wavesim_solver.pec.outward_edge_eps`,
+    which relies on it). An element with only metal around it keeps the value
+    of the cell it is indexed by, which is where a conformal fill puts the
+    neighbouring medium.
+    """
+    rec = grid._cell_materials
+    widths = (grid.dxp, grid.dyp, grid.dzp)
+    shape = (grid.Nx, grid.Ny, grid.Nz)
+    free = (np.ones(shape) if grid.pec_mask is None
+            else (~np.asarray(grid.pec_mask, dtype=bool)).astype(np.float64))
+    touched_E, touched_H = yee_fill_fractions_cells(changed, widths)
+    w_E, w_H = yee_fill_fractions_cells(free, widths)
+
+    def edge_mean(vals):
+        num, _ = yee_fill_fractions_cells(vals * free, widths)
+        return [np.where(w > 0, n / np.where(w > 0, w, 1.0), vals)
+                for n, w in zip(num, w_E)]
+
+    for d, (eps, val) in enumerate(zip((grid.eps_x, grid.eps_y, grid.eps_z),
+                                       edge_mean(rec['eps']))):
+        hit = touched_E[d] > 0
+        eps[hit] = val[hit]
+    if rec['sigma'] is not None:
+        for d, (sig, val) in enumerate(zip(_sigma_arrays(grid), edge_mean(rec['sigma']))):
+            hit = touched_E[d] > 0
+            sig[hit] = val[hit]
+    _, num = yee_fill_fractions_cells(free / rec['mu'], widths)
+    for d, mu in enumerate((grid.mu_x, grid.mu_y, grid.mu_z)):
+        hit = touched_H[d] > 0
+        inv = np.where(w_H[d] > 0, num[d] / np.where(w_H[d] > 0, w_H[d], 1.0),
+                       1.0 / rec['mu'])
+        mu[hit] = 1.0 / inv[hit]
+
+
+def _place_cells(grid: FDTDGrid, mask: np.ndarray, eps_r: float, mu_r: float,
+                 sigma: float) -> None:
+    """Write a material over the whole cells of ``mask`` (snapped placement).
+
+    The cells go into the per-cell record (:func:`_cell_record`) and the Yee
+    components around them are recomputed from it, so each component sees the
+    material around its own position rather than the cell's. Writing per cell
+    instead would put every component's boundary half a cell off along its
+    transverse axes, because ``eps_x[i,j,k]`` belongs to the edge at
+    ``(xc[i], y[j], z[k])``, not to the cell centre; see
+    :mod:`wavesim_solver.subpixel`.
+    """
+    mask = np.asarray(mask, dtype=bool)
+    rec = _cell_record(grid)
+    rec['eps'][mask] = eps_r
+    rec['mu'][mask] = mu_r
+    if sigma or grid.is_lossy or rec['sigma'] is not None:
+        if rec['sigma'] is None:
+            rec['sigma'] = np.zeros((grid.Nx, grid.Ny, grid.Nz))
+        _sigma_arrays(grid)
+        rec['sigma'][mask] = sigma
+    _refresh_cell_edges(grid, mask)
 
 def set_box(grid: FDTDGrid,
             x0: float, x1: float,
@@ -459,17 +558,9 @@ def set_box(grid: FDTDGrid,
         mask[sl] = True
         _place_pec(grid, mask, name)
     else:
-        grid.eps_x[sl] = eps_r
-        grid.eps_y[sl] = eps_r
-        grid.eps_z[sl] = eps_r
-        grid.mu_x[sl]  = mu_r
-        grid.mu_y[sl]  = mu_r
-        grid.mu_z[sl]  = mu_r
-        if sigma or grid.is_lossy:
-            # Write zeros too once the grid is lossy, so re-placing a lossless
-            # material over a lossy region actually clears it.
-            for arr in _sigma_arrays(grid):
-                arr[sl] = sigma
+        mask = np.zeros((grid.Nx, grid.Ny, grid.Nz), dtype=bool)
+        mask[sl] = True
+        _place_cells(grid, mask, eps_r, mu_r, sigma)
 
     return grid
 
@@ -547,17 +638,9 @@ def set_cylinder(grid: FDTDGrid,
         mask[:, :, k0:k1] = mask_2d[:, :, np.newaxis]
         _place_pec(grid, mask, name)
     else:
-        # Apply material to all z slices in range
-        sigmas = _sigma_arrays(grid) if (sigma or grid.is_lossy) else ()
-        for k in range(k0, k1):
-            grid.eps_x[:, :, k] = np.where(mask_2d, eps_r, grid.eps_x[:, :, k])
-            grid.eps_y[:, :, k] = np.where(mask_2d, eps_r, grid.eps_y[:, :, k])
-            grid.eps_z[:, :, k] = np.where(mask_2d, eps_r, grid.eps_z[:, :, k])
-            grid.mu_x[:, :, k]  = np.where(mask_2d, mu_r,  grid.mu_x[:, :, k])
-            grid.mu_y[:, :, k]  = np.where(mask_2d, mu_r,  grid.mu_y[:, :, k])
-            grid.mu_z[:, :, k]  = np.where(mask_2d, mu_r,  grid.mu_z[:, :, k])
-            for arr in sigmas:
-                arr[:, :, k] = np.where(mask_2d, sigma, arr[:, :, k])
+        mask = np.zeros((grid.Nx, grid.Ny, grid.Nz), dtype=bool)
+        mask[:, :, k0:k1] = mask_2d[:, :, np.newaxis]
+        _place_cells(grid, mask, eps_r, mu_r, sigma)
 
     return grid
 

@@ -34,9 +34,19 @@ component-wise ``E = ε⁻¹ D`` update:
 The two physically exact limits (field purely tangential / purely normal to the
 interface) are reproduced regardless; only obliquely-cut cells — where the exact
 answer is a genuinely non-diagonal tensor no diagonal solver can represent — are
-approximated. The three components are co-located at the cell centre rather than
-shifted to each Yee point; that sub-cell shift is a secondary refinement omitted
-here (documented approximation appropriate to a diagonal engine).
+approximated.
+
+Each component is averaged over **its own Yee box**, not over the cell.
+``eps_x[i,j,k]`` belongs to the edge ``Ex[i,j,k]`` at ``(xc[i], y[j], z[k])``, so
+its box spans the cell along x and the dual interval around the node along y
+and z (``[yc[j-1], yc[j]]``, ``[zc[k-1], zc[k]]``); ``eps_y``/``eps_z`` likewise.
+``mu_x[i,j,k]`` belongs to the face ``Hx[i,j,k]`` at ``(x[i], yc[j], zc[k])``,
+so its box is dual along x and primary along y and z. Averaging every
+component over the cell instead would place each one half a cell off along
+its transverse axes, which moves a dielectric boundary normal to the field by
+half a cell and costs first-order accuracy (measured as a one-cell shift of
+the S11 phase of a coax with a dielectric bead). Dual intervals at the domain
+edge extend half a cell beyond it, like a mirror image of the first cell.
 
 The interface normal is estimated from the gradient of the finely-sampled
 permittivity, averaged over the cell (∇ε points across the interface). Where the
@@ -215,15 +225,16 @@ def smooth_from_function(grid, eps_func, oversample=4, write=True):
     FDTDGrid or (eps_x, eps_y, eps_z)
         The grid (``write=True``) or the smoothed arrays (``write=False``).
     """
-    ox, oy, oz = _as_triplet(oversample)
-    xf = _fine_axis(grid.x, grid.dxp, ox)
-    yf = _fine_axis(grid.y, grid.dyp, oy)
-    zf = _fine_axis(grid.z, grid.dzp, oz)
-    X, Y, Z = np.meshgrid(xf, yf, zf, indexing='ij')
-    eps_fine = np.asarray(eps_func(X, Y, Z), dtype=np.float64)
-    if eps_fine.shape != X.shape:
-        eps_fine = np.broadcast_to(eps_fine, X.shape)
-    eps_x, eps_y, eps_z = reduce_fine_eps(eps_fine, (ox, oy, oz))
+    os = _as_triplet(oversample)
+    span = ((0, grid.Nx), (0, grid.Ny), (0, grid.Nz))
+    out = []
+    for axis in range(3):
+        X, Y, Z = _component_mesh(grid, os, span, E_DUAL[axis])
+        eps_fine = np.asarray(eps_func(X, Y, Z), dtype=np.float64)
+        if eps_fine.shape != X.shape:
+            eps_fine = np.broadcast_to(eps_fine, X.shape)
+        out.append(reduce_component(eps_fine, os, axis))
+    eps_x, eps_y, eps_z = out
 
     if not write:
         return eps_x, eps_y, eps_z
@@ -231,6 +242,184 @@ def smooth_from_function(grid, eps_func, oversample=4, write=True):
     grid.eps_y[:] = eps_y
     grid.eps_z[:] = eps_z
     return grid
+
+
+# --------------------------------------------------------------------------- #
+# Yee component boxes
+#
+# Shared with the FreeCAD voxeliser (``wavesim_workbench.subpixel``), which
+# carries a verbatim copy of everything from here to "Shape-local smoothing";
+# ``tools/check_subpixel.py`` compares the two.
+# --------------------------------------------------------------------------- #
+# Which axes of each component's averaging box are dual (centred on a node)
+# rather than primary (the cell). E components live on edges, H on faces.
+E_DUAL = ((False, True, True), (True, False, True), (True, True, False))
+H_DUAL = ((True, False, False), (False, True, False), (False, False, True))
+
+
+def even_triplet(oversample):
+    """``oversample`` as an ``(ox, oy, oz)`` tuple of even counts (>= 2).
+
+    A dual box is the upper half of one cell plus the lower half of the next,
+    so each cell's samples must split evenly in two; odd counts round up.
+    """
+    return tuple(o + (o % 2) for o in _as_triplet(oversample))
+
+
+def lattice_nodes(nodes, a, b):
+    """Node coordinates of cells ``a-1 .. b-1`` (one extra cell below ``a``).
+
+    Below the domain (``a == 0``) the extra cell mirrors the width of cell 0.
+    """
+    nodes = np.asarray(nodes, dtype=np.float64)
+    if a > 0:
+        return nodes[a - 1:b + 1]
+    return np.concatenate([[nodes[0] - (nodes[1] - nodes[0])], nodes[:b + 1]])
+
+
+def lattice_axis(nodes, os, a, b):
+    """Fine sub-centres of cells ``a-1 .. b-1``: ``os`` per cell, equally spaced.
+
+    Samples below the domain are reflected into cell 0, so the domain face acts
+    as a mirror: a body that reaches it is treated as continuing past it, and
+    the box of node 0 sees no false interface there.
+    """
+    ext = lattice_nodes(nodes, a, b)
+    frac = (np.arange(os) + 0.5) / os
+    pts = (ext[:-1, None] + frac[None, :] * np.diff(ext)[:, None]).ravel()
+    x0 = float(np.asarray(nodes, dtype=np.float64)[0])
+    return np.where(pts < x0, 2.0 * x0 - pts, pts)
+
+
+def box_mean(fine, os, dual, widths):
+    """Mean of ``fine`` over the Yee boxes of one component.
+
+    ``fine`` is sampled on the lattice of :func:`lattice_axis` (cells ``a-1 ..
+    b-1`` per axis, ``os[ax]`` samples each) and ``widths[ax]`` holds those
+    cells' widths. The result covers cells/nodes ``a .. b-1``. Along a primary
+    axis the box is cell ``i``; along a dual axis it is the upper half of cell
+    ``i-1`` and the lower half of cell ``i``, each half weighted by its width.
+    """
+    out = np.asarray(fine, dtype=np.float64)
+    for ax in range(3):
+        o = os[ax]
+        w = np.asarray(widths[ax], dtype=np.float64)
+        n = w.size - 1
+        a = np.moveaxis(out, ax, 0)
+        rest = a.shape[1:]
+        if not dual[ax]:
+            blk = a[o:].reshape((n, o) + rest)
+            m = blk.mean(axis=1)
+        else:
+            h = o // 2
+            blk = a[h:h + n * o].reshape((n, o) + rest)
+            wl = w[:-1].reshape((n,) + (1,) * len(rest))
+            wr = w[1:].reshape((n,) + (1,) * len(rest))
+            m = (wl * blk[:, :h].mean(axis=1) + wr * blk[:, h:].mean(axis=1)) / (wl + wr)
+        out = np.moveaxis(m, 0, ax)
+    return out
+
+
+def component_fill(inside, os, widths, dual, axis=None):
+    """Filled fraction and squared normal component over one component's boxes.
+
+    ``inside`` is the body's boolean indicator on the fine lattice. Returns
+    ``(f, n2)``: the width-weighted covered fraction of each box and, when
+    ``axis`` is given, the squared ``axis`` component of the unit interface
+    normal (from the box-averaged index-space gradient of ``inside``; 0 where
+    the box is homogeneous).
+    """
+    ind = np.asarray(inside, dtype=np.float64)
+    f = box_mean(ind, os, dual, widths)
+    if axis is None:
+        return f, None
+    g = _fine_gradient(ind)
+    n = [box_mean(gc, os, dual, widths) for gc in g]
+    norm2 = n[0] ** 2 + n[1] ** 2 + n[2] ** 2
+    n2 = np.where(norm2 > 0.0, n[axis] ** 2 / np.where(norm2 > 0.0, norm2, 1.0), 0.0)
+    return f, n2
+
+
+def kottke_blend(f, n2, eps_fill, eps_bg):
+    """Diagonal Kottke permittivity of a box ``f`` filled with ``eps_fill``.
+
+    The rest of the box holds the component's existing value ``eps_bg``:
+    ``1/eps = <1/eps> n2 + (1 - n2)/<eps>``.
+    """
+    mean_eps = f * eps_fill + (1.0 - f) * eps_bg
+    mean_inv = f / eps_fill + (1.0 - f) / eps_bg
+    return 1.0 / (mean_inv * n2 + (1.0 - n2) / mean_eps)
+
+
+def yee_fill_fractions_cells(mask, widths):
+    """Per-component fill fractions of a whole-cell ``mask`` (snapped placement).
+
+    ``E[d]``: width-weighted fraction of the four cells around each ``E_d``
+    edge; ``H[d]``: of the two cells either side of each ``H_d`` face. Node 0
+    of an axis sees only cell 0.
+    """
+    def pair(a, w, ax):
+        a = np.moveaxis(a, ax, 0)
+        w = np.asarray(w, dtype=np.float64)
+        out = a.copy()
+        shp = (-1,) + (1,) * (a.ndim - 1)
+        wl, wr = w[:-1].reshape(shp), w[1:].reshape(shp)
+        out[1:] = (wl * a[:-1] + wr * a[1:]) / (wl + wr)
+        return np.moveaxis(out, 0, ax)
+
+    m = np.asarray(mask, dtype=np.float64)
+    E, H = [], []
+    for d in range(3):
+        e = m
+        for ax in range(3):
+            if ax != d:
+                e = pair(e, widths[ax], ax)
+        E.append(e)
+        H.append(pair(m, widths[d], d))
+    return tuple(E), tuple(H)
+
+
+# The general-function path (``smooth_from_function``) samples each component
+# over its own boxes directly; it has no FreeCAD counterpart.
+def _dual_bounds(nodes, i0, i1):
+    nodes = np.asarray(nodes, dtype=np.float64)
+    mid = 0.5 * (nodes[:-1] + nodes[1:])
+    lo_mid = np.concatenate([[nodes[0] - 0.5 * (nodes[1] - nodes[0])], mid])
+    return lo_mid[i0:i1], mid[i0:i1]
+
+
+def _fine_axis_box(nodes, widths, os, i0, i1, dual):
+    if not dual:
+        return _fine_axis(nodes, widths, os, i0, i1)
+    lo, hi = _dual_bounds(nodes, i0, i1)
+    frac = (np.arange(os) + 0.5) / os
+    pts = (lo[:, None] + frac[None, :] * (hi - lo)[:, None]).ravel()
+    x0 = float(np.asarray(nodes, dtype=np.float64)[0])
+    return np.where(pts < x0, 2.0 * x0 - pts, pts)
+
+
+def _component_mesh(grid, os, span, dual):
+    axes = []
+    for ax, (nodes, widths) in enumerate(((grid.x, grid.dxp), (grid.y, grid.dyp),
+                                          (grid.z, grid.dzp))):
+        a, b = span[ax]
+        axes.append(_fine_axis_box(nodes, widths, os[ax], a, b, dual[ax]))
+    return np.meshgrid(*axes, indexing='ij')
+
+
+def reduce_component(eps_fine, oversample, axis):
+    """Kottke-reduce a fine ε field sampled over one component's own boxes."""
+    os = _as_triplet(oversample)
+    eps_fine = np.asarray(eps_fine, dtype=np.float64)
+    if np.any(eps_fine <= 0):
+        raise ValueError("eps_fine must be strictly positive")
+    mean_eps = _block_mean(eps_fine, os)
+    mean_inv = _block_mean(1.0 / eps_fine, os)
+    g = _fine_gradient(eps_fine)
+    n = [_block_mean(gc, os) for gc in g]
+    norm2 = n[0] ** 2 + n[1] ** 2 + n[2] ** 2
+    n2 = np.where(norm2 > 0.0, n[axis] ** 2 / np.where(norm2 > 0.0, norm2, 1.0), 0.0)
+    return 1.0 / (mean_inv * n2 + (1.0 - n2) / mean_eps)
 
 
 # --------------------------------------------------------------------------- #
@@ -270,37 +459,27 @@ def smooth_shape_region(grid, inside_fn, eps_r,
     ``mu_r`` (if != 1) is applied by simple volume-fraction (arithmetic) averaging
     of the fill; permeability interfaces are rare and not tensor-smoothed here.
     """
-    ox, oy, oz = _as_triplet(oversample)
+    os = even_triplet(oversample)
+    nodes = (grid.x, grid.y, grid.z)
+    span = (_cell_span(grid.x, *x_range, grid.Nx),
+            _cell_span(grid.y, *y_range, grid.Ny),
+            _cell_span(grid.z, *z_range, grid.Nz))
+    block = tuple(slice(a, b) for a, b in span)
+    widths = [np.diff(lattice_nodes(nodes[ax], *span[ax])) for ax in range(3)]
+    X, Y, Z = np.meshgrid(*(lattice_axis(nodes[ax], os[ax], *span[ax]) for ax in range(3)),
+                          indexing='ij')
+    inside = np.broadcast_to(np.asarray(inside_fn(X, Y, Z), dtype=bool), X.shape)
 
-    ia, ib = _cell_span(grid.x, *x_range, grid.Nx)
-    ja, jb = _cell_span(grid.y, *y_range, grid.Ny)
-    ka, kb = _cell_span(grid.z, *z_range, grid.Nz)
-
-    xf = _fine_axis(grid.x, grid.dxp, ox, ia, ib)
-    yf = _fine_axis(grid.y, grid.dyp, oy, ja, jb)
-    zf = _fine_axis(grid.z, grid.dzp, oz, ka, kb)
-    X, Y, Z = np.meshgrid(xf, yf, zf, indexing='ij')
-
-    inside = np.asarray(inside_fn(X, Y, Z), dtype=bool)
-    inside = np.broadcast_to(inside, X.shape)
-
-    # Background sampled per coarse cell from the existing eps_x, tiled to fine.
-    bg = grid.eps_x[ia:ib, ja:jb, ka:kb]
-    bg_fine = np.repeat(np.repeat(np.repeat(bg, ox, axis=0), oy, axis=1), oz, axis=2)
-
-    eps_fine = np.where(inside, float(eps_r), bg_fine)
-    ex, ey, ez = reduce_fine_eps(eps_fine, (ox, oy, oz))
-
-    grid.eps_x[ia:ib, ja:jb, ka:kb] = ex
-    grid.eps_y[ia:ib, ja:jb, ka:kb] = ey
-    grid.eps_z[ia:ib, ja:jb, ka:kb] = ez
+    for axis, eps in enumerate((grid.eps_x, grid.eps_y, grid.eps_z)):
+        f, n2 = component_fill(inside, os, widths, E_DUAL[axis], axis)
+        hit = f > 0
+        sub = eps[block]
+        sub[hit] = kottke_blend(f[hit], n2[hit], float(eps_r), sub[hit])
 
     if mu_r != 1.0:
-        frac = _block_mean(inside.astype(np.float64), (ox, oy, oz))
-        mu_bg = grid.mu_x[ia:ib, ja:jb, ka:kb]
-        mu_eff = frac * float(mu_r) + (1.0 - frac) * mu_bg
-        grid.mu_x[ia:ib, ja:jb, ka:kb] = mu_eff
-        grid.mu_y[ia:ib, ja:jb, ka:kb] = mu_eff
-        grid.mu_z[ia:ib, ja:jb, ka:kb] = mu_eff
+        for axis, mu in enumerate((grid.mu_x, grid.mu_y, grid.mu_z)):
+            f, _ = component_fill(inside, os, widths, H_DUAL[axis])
+            sub = mu[block]
+            sub[...] = f * float(mu_r) + (1.0 - f) * sub
 
     return grid
