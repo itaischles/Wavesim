@@ -57,6 +57,19 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
   only ever did so to log the solver version.
 - The agent no longer looks for the old `Mod\wavesim-workbench` folder.
 
+### Fixed
+
+- Conformal PEC no longer slows waves along curved conductors. Cut faces too
+  small for a stable run used to be enlarged to 40% of a full face, which acts
+  as extra inductance: on a round coax the wave ran 0.6–1.2% slow and the line
+  no longer matched its ports. Only faces below 10% are enlarged now, and the
+  solver shortens the time step where a run would otherwise be unstable
+  (typically to 70–85%, so runs take longer). It raises the threshold instead
+  only if the step would have to drop below half. The run summary reports the
+  step used, `dt_requested` holds the original, and the run keeps its
+  simulated time and snapshot spacing. Documents saved earlier keep their
+  stored threshold of 0.4 until it is changed in the property editor.
+
 ## [0.3.0]
 
 ### Added
