@@ -57,6 +57,14 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
   only ever did so to log the solver version.
 - The agent no longer looks for the old `Mod\wavesim-workbench` folder.
 
+### Fixed
+
+- Modal (TEM) ports now measure their current on the same plane as their
+  voltage. The current was read half a cell inside the port, which made every
+  port report a reflection of about k·h/4 that was not there (about −32 dB at
+  10 GHz with 0.5 mm cells) and shifted S21's phase by half a cell. On a line
+  the grid represents exactly, |S11| now falls from 0.026 to 0.001 at 0.5 mm.
+
 ## [0.3.0]
 
 ### Added

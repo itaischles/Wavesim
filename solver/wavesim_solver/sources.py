@@ -1379,11 +1379,15 @@ class ModalPort:
     unaddressed here.
 
     **Port record.** Each step appends to ``times``, ``voltages`` and
-    ``currents``, all co-timed at step ``n``. ``V`` is the ε-weighted modal
-    projection of the plane E (``Eⁿ``); ``I`` is the modal projection of the H
-    plane **one cell inside** the ghost plane, signed **positive into the
-    domain**, so ``V·I`` is the power the port delivers inward. Its quadrature is
-    the Poynting pairing
+    ``currents``, all co-timed at step ``n`` and **co-located on the mode
+    plane**. ``V`` is the ε-weighted modal projection of the plane E (``Eⁿ``).
+    No H plane passes through that E plane: the ghost plane and the first
+    interior plane sit half a cell either side of it. ``I`` is therefore the
+    modal projection of both, interpolated linearly to the E plane, and signed
+    **positive into the domain**, so ``V·I`` is the power the port delivers
+    inward. (Reading the interior plane alone puts ``I`` half a cell away from
+    ``V``, which shows up as a false reflection of ``k·h/4`` and an S21 phase
+    offset of half a cell.) Each plane's quadrature is the Poynting pairing
 
         ``I = ±Σ_c ê_c · H_c · dA_open,c``
 
@@ -1400,7 +1404,10 @@ class ModalPort:
     the record needs no ``Z₀`` — it works on a mode solved with
     ``compute_params=False``. ``H`` is stored at ``n±½``, so ``I`` is the average
     of the two half-step projections straddling ``n`` (the first step averages
-    against zero, where the fields are ~0).
+    against zero, where the fields are ~0). The ghost plane holds its final
+    value, summed over co-planar ports, only once every port has written it, so
+    the current is read in :meth:`apply_post_E`; a hand-written loop must call
+    both hooks each step.
 
     ``reference_impedance`` is the impedance the ``(V, I)`` pair is
     self-consistent against, ``Z_ref = 1/(s·G)``: the sheet writes
@@ -1551,10 +1558,9 @@ class ModalPort:
             self._scale = self.mode.numerical_admittance_scale(grid)
 
         # Modal current read-back (see "Port record" in the class docstring).
-        # The H plane read is the one a cell *inside* the ghost plane — the
-        # ghost plane's own H is written by this port every step and would only
-        # play back the sheet law. High face: ghost at k, interior at k-1; low
-        # face: ghost at k-1, interior at k. Both are ``_h_k − sign``.
+        # The two H planes either side of the mode's E plane: the ghost plane
+        # and the one a cell inside it. High face: ghost at k, interior at k-1;
+        # low face: ghost at k-1, interior at k (interior = ``_h_k − sign``).
         self._i_k = self._h_k - int(self._sign)
         if not 0 <= self._i_k < n_along:
             raise ValueError(
@@ -1577,6 +1583,7 @@ class ModalPort:
         pair = {cfg['E'][0]: (cfg['H'][1], cfg['h_sign'][1]),
                 cfg['E'][1]: (cfg['H'][0], cfg['h_sign'][0])}
         self._i_edges = {}
+        self._g_edges = {}
         G = 0.0
         for e_comp, ehat2d in E_stag.items():
             a, b = np.nonzero(ehat2d)
@@ -1588,6 +1595,8 @@ class ModalPort:
             area = dA_c[a, b]
             ii, jj, kk = _plane_to_grid(normal, self._i_k, a, b)
             self._i_edges[h_comp] = (ii, jj, kk, s_h * ehat * area)
+            ii, jj, kk = _plane_to_grid(normal, self._h_k, a, b)
+            self._g_edges[h_comp] = (ii, jj, kk, s_h * ehat * area)
             i2, j2, k2 = _plane_to_grid(normal, k, a, b)
             epsr = eps_of[e_comp][i2, j2, k2]
             eta = ETA0 * np.sqrt(mu_p[a, b] / np.where(epsr > 0, epsr, 1.0))
@@ -1602,6 +1611,11 @@ class ModalPort:
         # falls out of. They are the same number whenever s was derived.
         self.reference_impedance = 1.0 / (self._scale * G)
         self._i_prev = 0.0        # previous half-step current, for centring
+        # Linear interpolation of the two H planes (cell centres) to the E
+        # plane (the node between them): each weighted by the other's distance.
+        widths = _normal_width(grid, normal)
+        d_g, d_i = 0.5 * float(widths[self._h_k]), 0.5 * float(widths[self._i_k])
+        self._w_ghost, self._w_inner = d_i / (d_g + d_i), d_g / (d_g + d_i)
 
         # Read-back time-shift. The ghost H written here is consumed by the E
         # update as H^{n+½}, so the matched modal voltage must be sampled at
@@ -1627,19 +1641,6 @@ class ModalPort:
         V = 0.0
         for comp, (ii, jj, kk, w, coef) in self._edges.items():
             V += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
-        # Modal current on the interior H plane. This hook runs between the H
-        # and E updates, so ``grid.H`` holds H^{n+½} and the projection is the
-        # half-step current; averaging it with the previous half step lands I at
-        # n, alongside V. Read before the ghost write below — a different plane,
-        # so only for clarity. The face sign makes I positive *into* the domain:
-        # the raw quadrature is positive along +normal, which leaves the domain
-        # through a high face and enters it through a low one.
-        i_raw = 0.0
-        for comp, (ii, jj, kk, w) in self._i_edges.items():
-            i_raw += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
-        i_half = -self._sign * i_raw
-        i_port = 0.5 * (i_half + self._i_prev)
-        self._i_prev = i_half
         # Modal voltage sampled at n + read_tau (read_tau ≤ 0), by linear
         # interpolation over the recent history (newest sample = V^n). Reading a
         # past instant needs only stored samples — no extrapolation. Startup
@@ -1660,7 +1661,24 @@ class ModalPort:
         self._write_ghost_h(grid, t, amp)
         self.times.append(t)
         self.voltages.append(V)
-        self.currents.append(i_port)
+
+    def _read_current(self, grid: FDTDGrid) -> None:
+        """Append ``Iⁿ`` on the mode plane (see "Port record" above).
+
+        Runs after every port has written the ghost plane and before the next H
+        update, so both planes hold ``H^{n+½}``; averaging with the previous
+        half step lands ``I`` at ``n``, alongside ``V``. The face sign makes
+        ``I`` positive *into* the domain: the raw quadrature is positive along
+        +normal, which leaves the domain through a high face and enters it
+        through a low one.
+        """
+        def plane(edges):
+            return sum(float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
+                       for comp, (ii, jj, kk, w) in edges.items())
+        i_raw = self._w_ghost * plane(self._g_edges) + self._w_inner * plane(self._i_edges)
+        i_half = -self._sign * i_raw
+        self.currents.append(0.5 * (i_half + self._i_prev))
+        self._i_prev = i_half
 
     def _write_ghost_h(self, grid: FDTDGrid, t: float, amp: float) -> None:
         """Put this port's sheet on the ghost plane, summed with any co-planar
@@ -1751,11 +1769,16 @@ class ModalPort:
         (~60 V/m on that case) alive for the monitors and for the next H update.
         This hook runs after the E update and after the PEC masking, so the plane
         is clean when anything reads it.
+
+        The hook also reads the port current (:meth:`_read_current`), which needs
+        the ghost plane after every co-planar port has written it.
         """
-        if self._pin is None:
+        if not self._ready:
             return
-        comp, ii, jj, kk = self._pin
-        getattr(grid, comp)[ii, jj, kk] = 0.0
+        if self._pin is not None:
+            comp, ii, jj, kk = self._pin
+            getattr(grid, comp)[ii, jj, kk] = 0.0
+        self._read_current(grid)
 
 
 class SpicePort(LineSource):
