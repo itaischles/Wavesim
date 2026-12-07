@@ -19,13 +19,13 @@ Capacitance error against CST tetrahedral, on each test's finest grid.
 
 ### ES-1: Sphere in a shell with a dielectric layer
 
-A 10 mm sphere at 1 V inside a grounded shell of inner radius 20 mm; the inner half of the gap is a dielectric with εr = 4. *Exercises:* curved metal, curved dielectric boundary. Finest cell 0.611 mm; run time Wavesim 5 s, CST 193 s.
+A 10 mm sphere at 1 V inside a grounded shell of inner radius 20 mm; the inner half of the gap is a dielectric with εr = 4. *Exercises:* curved metal, curved dielectric boundary. Finest cell 0.611 mm; run time Wavesim 7 s, CST 193 s.
 
 ![ES-1: Sphere in a shell with a dielectric layer](img/es_01_sphere_dielectric.png)
 
 ### ES-2: Parallel plates with fringing
 
-Two 20 × 20 × 1 mm plates with a 2 mm gap in a grounded 32 mm box; each plate is driven in turn for the capacitance matrix, and the top plate at 1 V for the fields. *Exercises:* sharp metal edges, fringing field, 2 × 2 capacitance matrix. Finest cell 0.444 mm; run time Wavesim 7 s, CST 161 s.
+Two 20 × 20 × 1 mm plates with a 2 mm gap in a grounded 32 mm box; each plate is driven in turn for the capacitance matrix, and the top plate at 1 V for the fields. *Exercises:* sharp metal edges, fringing field, 2 × 2 capacitance matrix. Finest cell 0.444 mm; run time Wavesim 9 s, CST 161 s.
 
 ![ES-2: Parallel plates with fringing](img/es_02_plates_fringing.png)
 
@@ -37,21 +37,21 @@ Error against CST's tetrahedral reference (frequency-domain solver for S-paramet
 
 | test | quantity | finest cell | Wavesim | CST hex, same grid |
 |---|---|---|---|---|
-| FD-1 | S11: max complex error, 0.5–10 GHz | 0.222 mm | 0.023 | 0.002 |
-| FD-1 | S21: max complex error, 0.5–10 GHz | 0.222 mm | 0.022 | 0.002 |
+| FD-1 | S11: max complex error, 0.5–10 GHz | 0.222 mm | 0.002 | 0.002 |
+| FD-1 | S21: max complex error, 0.5–10 GHz | 0.222 mm | 0.003 | 0.002 |
 | FD-2 | 7 resonances, 6–15 GHz: max frequency error | 0.444 mm | 0.15% | 0.34% |
 
 ### FD-1: Coax with a dielectric bead
 
-A 30 mm air coax (inner radius 2 mm, outer 5 mm) with a 10 mm long εr = 4 bead filling the gap in the middle; TEM ports at both ends, S-parameters referenced to the line impedance, 0.5–10 GHz. *Exercises:* TEM ports, S-parameters, curved metal, dielectric. Finest cell 0.222 mm; run time Wavesim 21 s, CST 239 s.
+A 30 mm air coax (inner radius 2 mm, outer 5 mm) with a 10 mm long εr = 4 bead filling the gap in the middle; TEM ports at both ends, S-parameters referenced to the line impedance, 0.5–10 GHz. *Exercises:* TEM ports, S-parameters, curved metal, dielectric. Finest cell 0.222 mm; run time Wavesim 27 s, CST 239 s.
 
 ![FD-1: Coax with a dielectric bead](img/fd_01_coax_bead.png)
 
-On the finest grid S11 and S21 are both within about 0.02 of CST's tetrahedral result. Most of that comes from Wavesim's TEM ports, not the bead: the same line without the bead already shows |S11| ≈ 0.013 and an S21 phase offset equal to about 0.06 mm of line. Before Wavesim placed ε at each field component's own position, the bead's boundaries sat half a cell off, which shifted S11's phase by about 0.9 cells and happened to cancel the port's S21 offset.
+Wavesim and CST's Cartesian solver now agree with the tetrahedral reference to about 0.002 on every grid. Getting there took three Wavesim fixes, each found through this case: ε placed at each field component's own position (the bead's boundaries had sat half a cell off), the TEM ports measuring current on the same plane as voltage (a false reflection of k·h/4), and conformal cut cells no longer clamped at 40% of a face (which made the wave run about 1% slow along the round conductors). Before them the S11 error was 0.035 on the finest grid.
 
 ### FD-2: Cavity with a dielectric sphere
 
-A 24 × 20 × 16 mm metal cavity holding an off-centre εr = 4 sphere of radius 4 mm; resonant frequencies between 6 and 15 GHz. *Exercises:* closed metal cavity, resonant frequencies, curved dielectric. Finest cell 0.444 mm; run time Wavesim 18 s, CST 110 s.
+A 24 × 20 × 16 mm metal cavity holding an off-centre εr = 4 sphere of radius 4 mm; resonant frequencies between 6 and 15 GHz. *Exercises:* closed metal cavity, resonant frequencies, curved dielectric. Finest cell 0.444 mm; run time Wavesim 22 s, CST 110 s.
 
 ![FD-2: Cavity with a dielectric sphere](img/fd_02_cavity_sphere.png)
 

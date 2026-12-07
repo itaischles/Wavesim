@@ -134,5 +134,5 @@
   "face_subsamples": 16,
   "eps_oversample": 4
  },
- "notes": "On the finest grid S11 and S21 are both within about 0.02 of CST's tetrahedral result. Most of that comes from Wavesim's TEM ports, not the bead: the same line without the bead already shows |S11| ≈ 0.013 and an S21 phase offset equal to about 0.06 mm of line. Before Wavesim placed ε at each field component's own position, the bead's boundaries sat half a cell off, which shifted S11's phase by about 0.9 cells and happened to cancel the port's S21 offset."
+ "notes": "Wavesim and CST's Cartesian solver now agree with the tetrahedral reference to about 0.002 on every grid. Getting there took three Wavesim fixes, each found through this case: ε placed at each field component's own position (the bead's boundaries had sat half a cell off), the TEM ports measuring current on the same plane as voltage (a false reflection of k·h/4), and conformal cut cells no longer clamped at 40% of a face (which made the wave run about 1% slow along the round conductors). Before them the S11 error was 0.035 on the finest grid."
 }

@@ -70,13 +70,19 @@ use PEC conductors.
   hexahedral solver at every grid size tried.
 - A curved dielectric boundary converges at roughly first order in both
   solvers.
-- The benchmark exposed a Wavesim bug: ε was set per cell, so every
-  dielectric boundary sat half a cell off for the field components that
-  cross it. Fixed on `fix/permittivity` (each component now averages over
-  its own Yee box). Effect here: FD-2 resonances 0.26% → 0.15% from CST,
-  FD-1 S11 0.035 → 0.023 (phase error at 10 GHz 3.7° → 0.2°).
-- FD-1 S21 moved from 0.008 to 0.022 because the old bead shift had been
-  cancelling an offset in Wavesim's TEM ports. An air line alone shows
-  |S11| ≈ 0.013 and an S21 phase offset of about 0.06 mm. That port
-  error is the largest one left in the full-wave tests.
+- The benchmark exposed three Wavesim bugs, all fixed and merged into
+  `master`:
+  - ε was set per cell, so dielectric boundaries sat half a cell off for
+    the field components crossing them. Each component now averages over
+    its own Yee box.
+  - TEM ports read current half a cell from voltage, a false reflection
+    of k·h/4 and a half-cell S21 phase shift.
+  - Conformal cut faces were clamped at 40% of a face for stability, which
+    made waves along round conductors run ~1% slow. The clamp is now 10%
+    and the solver shortens the time step instead (runs take ~1.2–1.4×
+    the steps).
+- Effect: FD-1 S11 error 0.035 → 0.002 and S21 0.008 → 0.003 (CST hex
+  0.002 on the same grids); FD-2 resonances 0.26% → 0.15% from CST.
+- Open: merging sliver cut cells into their neighbours would remove the
+  need for both the clamp and the shorter step. Not done yet.
 - Wavesim runs each case in under 20 s; CST takes 2–4 min.
