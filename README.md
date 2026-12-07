@@ -46,6 +46,18 @@ Models can be built interactively, through a parametric
 [AI agent](agent/README.md) through the local
 [Agent bridge](docs/workbench/AGENT_BRIDGE.md).
 
+## Accuracy
+
+Wavesim's three solvers are mature. On a set of electrostatic, magnetostatic
+and full-wave problems compared with the industry-standard CST Studio Suite
+2026, Wavesim's capacitances, inductances, resonant frequencies and
+S-parameters typically agree with CST to a few tenths of a percent. On the
+same mesh Wavesim is as accurate as CST's own Cartesian solver, and in most
+cases more accurate, and it solves each problem in seconds where CST takes
+minutes. The
+[comparison report](docs/solver/cst_benchmark/CST_COMPARISON.md) has the
+details.
+
 ## Requirements
 
 - **FreeCAD 1.1**. Wavesim is developed and tested on Windows.
