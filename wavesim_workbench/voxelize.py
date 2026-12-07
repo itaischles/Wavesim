@@ -1071,6 +1071,48 @@ def _conformal_span(nodes_mm, lo, hi):
 _SUBPIXEL_CHORD_FRACTION = 0.0025
 
 
+def _cells_to_yee(arrays, pec_mask, nodes_mm, lossy):
+    """Turn snapped per-cell materials into per-component Yee values, in place.
+
+    The sweep writes each dielectric body per cell, ``eps_x == eps_y == eps_z``.
+    But ``eps_x[i,j,k]`` belongs to the edge at ``(xc[i], y[j], z[k])``, not to
+    the cell centre, so a per-cell write puts every component's boundary half a
+    cell off along its transverse axes. Here each E-edge component becomes the
+    width-weighted mean of the four cells around its edge (eps and sigma) and
+    each H-face component the harmonic mean of the two cells across its face
+    (mu), **leaving metal cells out** -- what they hold is not a material
+    property. An element with only metal around it keeps the value of the cell
+    it is indexed by, which is where ``_fill_pec_materials`` puts the
+    neighbouring medium on a conformal run. Same rule as the solver's snapped
+    placement (``wavesim_solver.materials``).
+    """
+    import numpy as np
+
+    from wavesim_workbench import subpixel as sp
+
+    widths = [np.diff(np.asarray(n, dtype=np.float64)) for n in nodes_mm]
+    free = (~np.asarray(pec_mask, dtype=bool)).astype(np.float64)
+    w_E, w_H = sp.yee_fill_fractions_cells(free, widths)
+
+    def edge_mean(vals):
+        num, _ = sp.yee_fill_fractions_cells(vals * free, widths)
+        return [np.where(w > 0, n_ / np.where(w > 0, w, 1.0), vals)
+                for n_, w in zip(num, w_E)]
+
+    for key, val in zip(("eps_x", "eps_y", "eps_z"),
+                        edge_mean(np.array(arrays["eps_x"], dtype=np.float64))):
+        arrays[key] = val
+    if lossy:
+        for key, val in zip(SIGMA_KEYS,
+                            edge_mean(np.array(arrays[SIGMA_KEYS[0]], dtype=np.float64))):
+            arrays[key] = val
+    inv_mu = 1.0 / np.array(arrays["mu_x"], dtype=np.float64)
+    _, num = sp.yee_fill_fractions_cells(free * inv_mu, widths)
+    for d, key in enumerate(("mu_x", "mu_y", "mu_z")):
+        arrays[key] = 1.0 / np.where(w_H[d] > 0, num[d] / np.where(w_H[d] > 0, w_H[d], 1.0),
+                                     inv_mu)
+
+
 def _smooth_dielectric_body(arrays, body_shape, eps_r, mu_r,
                             nodes_mm, span, oversample, on_layer=None,
                             sigma_r=0.0, pool=None):
@@ -1099,19 +1141,21 @@ def _smooth_dielectric_body(arrays, body_shape, eps_r, mu_r,
 
     nx_mm, ny_mm, nz_mm = nodes_mm
     (ia, ib), (ja, jb), (ka, kb) = span
-    ox, oy, oz = sp.as_triplet(oversample)
+    os = sp.even_triplet(oversample)
+    ox, oy, oz = os
 
-    xf = sp.fine_axis(nx_mm, ox, ia, ib)
-    yf = sp.fine_axis(ny_mm, oy, ja, jb)
-    zf = sp.fine_axis(nz_mm, oz, ka, kb)
+    # One fine lattice of sub-cell centres over cells ia-1 .. ib-1 (one extra
+    # cell below the block): every component's Yee box -- primary or dual along
+    # each axis, see wavesim_workbench.subpixel -- is read out of it.
+    xf = sp.lattice_axis(nx_mm, ox, ia, ib)
+    yf = sp.lattice_axis(ny_mm, oy, ja, jb)
+    zf = sp.lattice_axis(nz_mm, oz, ka, kb)
+    widths = [np.diff(sp.lattice_nodes(n, a_, b_))
+              for n, (a_, b_) in zip(nodes_mm, span)]
 
     # Chord tolerance for the fine section polygons, as a fraction of the
     # smallest fine sub-cell width (:data:`_SUBPIXEL_CHORD_FRACTION`).
-    def _min_sub(nodes, o, a, b):
-        w = np.diff(nodes[a:b + 1])
-        return (float(w.min()) / o) if w.size else 1.0
-
-    df = min(_min_sub(nx_mm, ox, ia, ib), _min_sub(ny_mm, oy, ja, jb))
+    df = min(float(widths[0].min()) / ox, float(widths[1].min()) / oy)
     deflection = max(_SUBPIXEL_CHORD_FRACTION * df, df * 1.0e-6)
 
     Z_AXIS = FreeCAD.Vector(0.0, 0.0, 1.0)
@@ -1128,35 +1172,31 @@ def _smooth_dielectric_body(arrays, body_shape, eps_r, mu_r,
             if not prefetched and on_layer is not None and on_layer():
                 raise VoxelizationCancelled()
 
-    # Fine permittivity field: the body's eps where inside, else the existing
-    # (background) eps of the covering coarse cell, tiled to the sub-grid.
-    bg = arrays["eps_x"][ia:ib, ja:jb, ka:kb]
-    bg_fine = np.repeat(np.repeat(np.repeat(bg, ox, axis=0), oy, axis=1),
-                        oz, axis=2)
-    eps_fine = np.where(inside_fine, float(eps_r), bg_fine)
-    ex, ey, ez = sp.reduce_fine_eps(eps_fine, (ox, oy, oz))
-    arrays["eps_x"][ia:ib, ja:jb, ka:kb] = ex
-    arrays["eps_y"][ia:ib, ja:jb, ka:kb] = ey
-    arrays["eps_z"][ia:ib, ja:jb, ka:kb] = ez
-
-    frac = sp.block_mean(inside_fine.astype(np.float64), (ox, oy, oz))
+    block = (slice(ia, ib), slice(ja, jb), slice(ka, kb))
+    # Each eps component: Kottke blend of the body against that component's
+    # own current value, over its own Yee box.
+    for axis, key in enumerate(("eps_x", "eps_y", "eps_z")):
+        f, n2 = sp.component_fill(inside_fine, os, widths, sp.E_DUAL[axis], axis)
+        sub = arrays[key][block]
+        hit = f > 0
+        sub[hit] = sp.kottke_blend(f[hit], n2[hit], float(eps_r), sub[hit])
     if mu_r != 1.0:
-        for key in ("mu_x", "mu_y", "mu_z"):
-            mu_bg = arrays[key][ia:ib, ja:jb, ka:kb]
-            arrays[key][ia:ib, ja:jb, ka:kb] = (
-                frac * float(mu_r) + (1.0 - frac) * mu_bg
-            )
+        for axis, key in enumerate(("mu_x", "mu_y", "mu_z")):
+            f, _ = sp.component_fill(inside_fine, os, widths, sp.H_DUAL[axis])
+            sub = arrays[key][block]
+            sub[...] = f * float(mu_r) + (1.0 - f) * sub
     # Conductivity, when this run carries any. Unconditional once the arrays
     # exist (not gated on ``sigma_r != 0`` the way mu is on ``mu_r != 1``): a
     # lossless body must blend the background's conductivity *down* over its own
-    # cells, and skipping the write would leave a lossy background standing
+    # boxes, and skipping the write would leave a lossy background standing
     # inside it.
     if SIGMA_KEYS[0] in arrays:
-        for key in SIGMA_KEYS:
-            sigma_bg = arrays[key][ia:ib, ja:jb, ka:kb]
-            arrays[key][ia:ib, ja:jb, ka:kb] = (
-                frac * float(sigma_r) + (1.0 - frac) * sigma_bg
-            )
+        for axis, key in enumerate(SIGMA_KEYS):
+            f, _ = sp.component_fill(inside_fine, os, widths, sp.E_DUAL[axis])
+            sub = arrays[key][block]
+            sub[...] = f * float(sigma_r) + (1.0 - f) * sub
+
+    frac, _ = sp.component_fill(inside_fine, os, widths, (False, False, False))
     # A dielectric body clears a PEC background where it majority-covers a cell
     # (matching the coarse centre-inside rule to within half a cell).
     covered = frac >= 0.5
@@ -1704,8 +1744,9 @@ def voxelize_materials(materials, cell_size_m,
         :func:`wavesim_workbench.subpixel.reduce_fine_eps` instead of being snapped to
         whole cells (anti-staircasing; ~2nd-order accuracy; smooth variation with
         geometry). PEC bodies are unaffected (a hard field constraint, not a
-        material average). When False (default) every body is snapped as before
-        and ``eps_x == eps_y == eps_z``.
+        material average). When False (default) every body is snapped to whole
+        cells, and each Yee component then takes the mean of the cells around its
+        own position (see :func:`_cells_to_yee`).
 
         A **lossy** body's conductivity is smoothed by plain volume fraction
         (``frac*sigma + (1-frac)*background``), the same rule ``mu_r`` already
@@ -2113,6 +2154,9 @@ def voxelize_materials(materials, cell_size_m,
             counts["min_open_face"] = (
                 float(min(f.min() for f in open_faces)) if open_faces else 1.0
             )
+
+    if not subpixel:
+        _cells_to_yee(arrays, pec_mask, nodes_mm, lossy)
 
     grid_dict = {
         "Nx": Nx, "Ny": Ny, "Nz": Nz,

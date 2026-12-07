@@ -30,7 +30,11 @@ entry worth editing by hand ([Section 12.4](12-workbench-and-solver.md#124-re-ru
 
 **`materials.npz`** holds one $N_x \times N_y \times N_z$ array per quantity
 and field component: `eps_x`, `eps_y`, `eps_z`, `mu_x`, `mu_y`, `mu_z` and
-`pec_mask`. A conformal run adds six open-fraction arrays (`pec_edge_open_*`,
+`pec_mask`. Index $(i,j,k)$ of a material component is that component's Yee
+position, not the cell centre: `eps_x[i,j,k]` belongs to the $E_x$ edge at the
+centre of cell $i$ along $x$ and on nodes $j$, $k$, and `mu_x[i,j,k]` to the
+$H_x$ face on node $i$. `pec_mask` is per cell. A conformal run adds six
+open-fraction arrays (`pec_edge_open_*`,
 `pec_face_open_*`), a lossy run `sigma_x/y/z`, and an electrostatic or
 magnetostatic run `pec_id`, one label per conductor. A magnetostatic run also
 adds `ms_conductor`, true in the cells whose material carries current. The

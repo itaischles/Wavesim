@@ -300,8 +300,9 @@ def check_pec_material_fill(cell, nodes_m, ovr):
     the background value *is* the right answer and the bug is invisible). Two
     assertions, and the second is the regression pin:
 
-    * conformal **off** -- the conductor cells still read the background, so a
-      staircase ``materials.npz`` is what it always was (V2);
+    * conformal **off** -- no conductor cell is filled, so a staircase
+      ``materials.npz`` gets no conformal fill (V2; edges beside the metal still
+      read the dielectric through the snapped per-edge average);
     * conformal **on** -- every PEC cell that still owns an open Yee edge or face
       reads the annulus permittivity.
     """
@@ -319,13 +320,13 @@ def check_pec_material_fill(cell, nodes_m, ovr):
     off = vox.voxelize_materials(mats, cell, nodes_m=nodes_m, subpixel=False)
     on = vox.voxelize_materials(mats, cell, nodes_m=nodes_m, subpixel=False,
                                 conformal=True, conformal_oversample=ovr)
-    a_off, a_on = off["arrays"], on["arrays"]
+    a_on = on["arrays"]
     pec = a_on["pec_mask"]
 
     emit()
     emit("PEC cells carry the neighbouring medium (eps_r = %.1f annulus)" % eps_fill)
-    off_bg = bool(np.all(a_off["eps_x"][pec] == 1.0))
-    emit("  conformal off: conductor cells still read the background : %s"
+    off_bg = int(off["counts"].get("pec_material_cells", 0)) == 0
+    emit("  conformal off: no conductor cell filled : %s"
          % ("yes" if off_bg else "NO"))
 
     readable = np.zeros(pec.shape, dtype=bool)

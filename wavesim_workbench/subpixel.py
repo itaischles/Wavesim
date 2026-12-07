@@ -27,8 +27,17 @@ cells (a genuinely non-diagonal tensor no diagonal solver can represent) are
 approximated. The interface normal is estimated from the gradient of the finely
 sampled permittivity, averaged over the cell.
 
-This is a **verbatim numeric port** of ``wavesim_solver.subpixel.reduce_fine_eps`` from
-the kernel. It lives here because the FreeCAD-side voxeliser (which owns the
+Each component is averaged over **its own Yee box**, not over the cell:
+``eps_x[i,j,k]`` belongs to the edge ``Ex[i,j,k]`` at ``(xc[i], y[j], z[k])``, so its
+box spans the cell along x and the dual interval around the node along y and z;
+``mu_x`` belongs to the face ``Hx`` at ``(x[i], yc[j], zc[k])``. Averaging over the
+cell instead would place every component half a cell off along its transverse
+axes (first-order error; a one-cell shift of a coax bead's S11 phase).
+
+The block from ``E_DUAL`` down is a **verbatim copy** of the same block in
+``wavesim_solver.subpixel`` (``tools/check_subpixel.py`` compares the two), as is
+``reduce_fine_eps`` above it, kept for callers of the old cell-centred reducer.
+The code lives here too because the FreeCAD-side voxeliser (which owns the
 CAD geometry and therefore the sub-cell sampling) is the only place that can build
 the fine permittivity field; the solver Python cannot import FreeCAD/``Part``.
 Keep the two reducers in step -- they share the physics, not the code (the same
@@ -143,3 +152,134 @@ def fine_axis(nodes, os, i0, i1):
     left = nodes[i0:i1]                                      # (n,)
     width = nodes[i0 + 1:i1 + 1] - left                     # (n,)
     return (left[:, None] + frac[None, :] * width[:, None]).ravel()
+
+
+# Names the copied block expects (the solver module's private spellings).
+_as_triplet = as_triplet
+
+
+# ---- verbatim copy of wavesim_solver.subpixel (E_DUAL .. yee_fill_fractions_cells) ----
+E_DUAL = ((False, True, True), (True, False, True), (True, True, False))
+H_DUAL = ((True, False, False), (False, True, False), (False, False, True))
+
+
+def even_triplet(oversample):
+    """``oversample`` as an ``(ox, oy, oz)`` tuple of even counts (>= 2).
+
+    A dual box is the upper half of one cell plus the lower half of the next,
+    so each cell's samples must split evenly in two; odd counts round up.
+    """
+    return tuple(o + (o % 2) for o in _as_triplet(oversample))
+
+
+def lattice_nodes(nodes, a, b):
+    """Node coordinates of cells ``a-1 .. b-1`` (one extra cell below ``a``).
+
+    Below the domain (``a == 0``) the extra cell mirrors the width of cell 0.
+    """
+    nodes = np.asarray(nodes, dtype=np.float64)
+    if a > 0:
+        return nodes[a - 1:b + 1]
+    return np.concatenate([[nodes[0] - (nodes[1] - nodes[0])], nodes[:b + 1]])
+
+
+def lattice_axis(nodes, os, a, b):
+    """Fine sub-centres of cells ``a-1 .. b-1``: ``os`` per cell, equally spaced.
+
+    Samples below the domain are reflected into cell 0, so the domain face acts
+    as a mirror: a body that reaches it is treated as continuing past it, and
+    the box of node 0 sees no false interface there.
+    """
+    ext = lattice_nodes(nodes, a, b)
+    frac = (np.arange(os) + 0.5) / os
+    pts = (ext[:-1, None] + frac[None, :] * np.diff(ext)[:, None]).ravel()
+    x0 = float(np.asarray(nodes, dtype=np.float64)[0])
+    return np.where(pts < x0, 2.0 * x0 - pts, pts)
+
+
+def box_mean(fine, os, dual, widths):
+    """Mean of ``fine`` over the Yee boxes of one component.
+
+    ``fine`` is sampled on the lattice of :func:`lattice_axis` (cells ``a-1 ..
+    b-1`` per axis, ``os[ax]`` samples each) and ``widths[ax]`` holds those
+    cells' widths. The result covers cells/nodes ``a .. b-1``. Along a primary
+    axis the box is cell ``i``; along a dual axis it is the upper half of cell
+    ``i-1`` and the lower half of cell ``i``, each half weighted by its width.
+    """
+    out = np.asarray(fine, dtype=np.float64)
+    for ax in range(3):
+        o = os[ax]
+        w = np.asarray(widths[ax], dtype=np.float64)
+        n = w.size - 1
+        a = np.moveaxis(out, ax, 0)
+        rest = a.shape[1:]
+        if not dual[ax]:
+            blk = a[o:].reshape((n, o) + rest)
+            m = blk.mean(axis=1)
+        else:
+            h = o // 2
+            blk = a[h:h + n * o].reshape((n, o) + rest)
+            wl = w[:-1].reshape((n,) + (1,) * len(rest))
+            wr = w[1:].reshape((n,) + (1,) * len(rest))
+            m = (wl * blk[:, :h].mean(axis=1) + wr * blk[:, h:].mean(axis=1)) / (wl + wr)
+        out = np.moveaxis(m, 0, ax)
+    return out
+
+
+def component_fill(inside, os, widths, dual, axis=None):
+    """Filled fraction and squared normal component over one component's boxes.
+
+    ``inside`` is the body's boolean indicator on the fine lattice. Returns
+    ``(f, n2)``: the width-weighted covered fraction of each box and, when
+    ``axis`` is given, the squared ``axis`` component of the unit interface
+    normal (from the box-averaged index-space gradient of ``inside``; 0 where
+    the box is homogeneous).
+    """
+    ind = np.asarray(inside, dtype=np.float64)
+    f = box_mean(ind, os, dual, widths)
+    if axis is None:
+        return f, None
+    g = _fine_gradient(ind)
+    n = [box_mean(gc, os, dual, widths) for gc in g]
+    norm2 = n[0] ** 2 + n[1] ** 2 + n[2] ** 2
+    n2 = np.where(norm2 > 0.0, n[axis] ** 2 / np.where(norm2 > 0.0, norm2, 1.0), 0.0)
+    return f, n2
+
+
+def kottke_blend(f, n2, eps_fill, eps_bg):
+    """Diagonal Kottke permittivity of a box ``f`` filled with ``eps_fill``.
+
+    The rest of the box holds the component's existing value ``eps_bg``:
+    ``1/eps = <1/eps> n2 + (1 - n2)/<eps>``.
+    """
+    mean_eps = f * eps_fill + (1.0 - f) * eps_bg
+    mean_inv = f / eps_fill + (1.0 - f) / eps_bg
+    return 1.0 / (mean_inv * n2 + (1.0 - n2) / mean_eps)
+
+
+def yee_fill_fractions_cells(mask, widths):
+    """Per-component fill fractions of a whole-cell ``mask`` (snapped placement).
+
+    ``E[d]``: width-weighted fraction of the four cells around each ``E_d``
+    edge; ``H[d]``: of the two cells either side of each ``H_d`` face. Node 0
+    of an axis sees only cell 0.
+    """
+    def pair(a, w, ax):
+        a = np.moveaxis(a, ax, 0)
+        w = np.asarray(w, dtype=np.float64)
+        out = a.copy()
+        shp = (-1,) + (1,) * (a.ndim - 1)
+        wl, wr = w[:-1].reshape(shp), w[1:].reshape(shp)
+        out[1:] = (wl * a[:-1] + wr * a[1:]) / (wl + wr)
+        return np.moveaxis(out, 0, ax)
+
+    m = np.asarray(mask, dtype=np.float64)
+    E, H = [], []
+    for d in range(3):
+        e = m
+        for ax in range(3):
+            if ax != d:
+                e = pair(e, widths[ax], ax)
+        E.append(e)
+        H.append(pair(m, widths[d], d))
+    return tuple(E), tuple(H)

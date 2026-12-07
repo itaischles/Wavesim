@@ -57,6 +57,18 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
   only ever did so to log the solver version.
 - The agent no longer looks for the old `Mod\wavesim-workbench` folder.
 
+### Fixed
+
+- Permittivity, permeability and conductivity now sit where the Yee grid
+  uses them. Each E component's value is averaged over the box around its own
+  edge, and each H component's over the box around its own face, rather than
+  every component taking the value of one cell. Before, a dielectric boundary
+  sat half a cell off for the components that cross it, which shifted
+  resonances and port phases by a fraction of a cell. Both snapped and
+  subpixel materials are affected, in the solver and in the voxeliser. Metal
+  cells are left out of the snapped averages, so edges beside a conductor keep
+  the dielectric's value.
+
 ## [0.3.0]
 
 ### Added
