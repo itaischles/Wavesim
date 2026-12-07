@@ -1,0 +1,163 @@
+{
+ "schema": "wavesim-bench-case/1",
+ "id": "es_01_sphere_dielectric",
+ "title": "ES-1: Sphere in a shell with a dielectric layer",
+ "short": "curved metal, curved dielectric boundary",
+ "physics": "electrostatic",
+ "description": "A 10 mm sphere at 1 V inside a grounded shell of inner radius 20 mm; the inner half of the gap is a dielectric with εr = 4.",
+ "domain": {
+  "min": [
+   -0.022,
+   -0.022,
+   -0.022
+  ],
+  "max": [
+   0.022,
+   0.022,
+   0.022
+  ],
+  "boundary": {
+   "xmin": "ground",
+   "xmax": "ground",
+   "ymin": "ground",
+   "ymax": "ground",
+   "zmin": "ground",
+   "zmax": "ground"
+  }
+ },
+ "background_eps_r": 1.0,
+ "dielectrics": [
+  {
+   "name": "layer",
+   "label": "dielectric layer",
+   "eps_r": 4.0,
+   "shape": {
+    "type": "difference",
+    "base": {
+     "type": "sphere",
+     "center": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "radius": 0.015
+    },
+    "minus": [
+     {
+      "type": "sphere",
+      "center": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "radius": 0.01
+     }
+    ]
+   }
+  }
+ ],
+ "conductors": [
+  {
+   "name": "inner",
+   "label": "sphere",
+   "role": "terminal",
+   "drive_V": 1.0,
+   "shape": {
+    "type": "sphere",
+    "center": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "radius": 0.01
+   }
+  },
+  {
+   "name": "outer",
+   "label": "shell",
+   "role": "ground",
+   "shape": {
+    "type": "difference",
+    "base": {
+     "type": "box",
+     "min": [
+      -0.022,
+      -0.022,
+      -0.022
+     ],
+     "max": [
+      0.022,
+      0.022,
+      0.022
+     ]
+    },
+    "minus": [
+     {
+      "type": "sphere",
+      "center": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "radius": 0.02
+     }
+    ]
+   }
+  }
+ ],
+ "outputs": {
+  "capacitance": true,
+  "energy": true,
+  "lines": [
+   {
+    "name": "phi_diag",
+    "label": "potential along the diagonal x = y = z",
+    "field": "phi",
+    "start": [
+     0.0057735,
+     0.0057735,
+     0.0057735
+    ],
+    "end": [
+     0.011547,
+     0.011547,
+     0.011547
+    ],
+    "n": 41
+   },
+   {
+    "name": "E_x",
+    "label": "radial E along the x axis",
+    "field": "E",
+    "start": [
+     0.01,
+     0.0,
+     0.0
+    ],
+    "end": [
+     0.02,
+     0.0,
+     0.0
+    ],
+    "n": 41
+   }
+  ]
+ },
+ "wavesim": {
+  "mesh": {
+   "axis": "x",
+   "cells_across": [
+    32,
+    48,
+    72
+   ]
+  },
+  "geometries": [
+   "conformal"
+  ],
+  "method": "auto",
+  "rtol": 1e-10,
+  "face_subsamples": 16,
+  "eps_oversample": 4
+ }
+}

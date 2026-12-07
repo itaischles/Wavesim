@@ -9,7 +9,7 @@ import copy
 import numpy as np
 import pytest
 
-from benchmarks import analytic, geometry, schema
+from benchmarks import geometry, schema
 
 H = 1.0e-3
 
@@ -130,17 +130,3 @@ def test_schema_rejects_missing_boundary_face():
     del bad["domain"]["boundary"]["zmax"]
     with pytest.raises(schema.SchemaError, match="boundary"):
         schema.validate_case(bad)
-
-
-def test_layered_sphere_analytic_reduces_to_the_vacuum_formula():
-    from wavesim_solver.constants import EPS0
-    a, b = 0.01, 0.02
-    case = _case([{"name": "in", "role": "terminal", "drive_V": 2.0, "shape": _sphere(a)}],
-                 lo=-0.022, hi=0.022)
-    case["outputs"] = {"capacitance": True, "energy": True}
-    case["analytic"] = {"model": "layered_spheres", "center": [0, 0, 0], "a": a, "b": b,
-                        "layers": [{"r_out": 0.015, "eps_r": 1.0}, {"r_out": b, "eps_r": 1.0}]}
-    q = analytic.quantities(case)
-    C = 4 * np.pi * EPS0 * a * b / (b - a)
-    assert q["capacitance"]["maxwell_F"][0][0] == pytest.approx(C, rel=1e-12)
-    assert q["energy_J"] == pytest.approx(0.5 * C * 4.0, rel=1e-12)

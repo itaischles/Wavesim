@@ -24,7 +24,6 @@ Case, schema ``wavesim-bench-case/1``::
                  "floating_potentials": true,
                  "lines": [{"name": .., "label": .., "field": "phi"|"E",
                             "start": [x, y, z], "end": [x, y, z], "n": 41}]},
-     "analytic": null | {"model": .., ...},  # see analytic.py
      "wavesim": {"mesh": {"cells_across": [16, 24, ..], "axis": "x"},
                  "geometries": ["staircase", "conformal"],
                  "method": "auto", "rtol": 1e-10, "face_subsamples": 16,
@@ -58,7 +57,7 @@ Result, schema ``wavesim-bench-result/1``::
                    "energy_J": float,
                    "floating_V": {name: float},
                    "lines": {name: {"phi_V": [..]} | {"E_V_per_m": [[ex, ey, ez], ..]}}}}],
-     "reference_run": label | null}     # the run a reference solver vouches for
+     "reference_run": label | null}
 
 Quantities a case does not request are omitted.
 """
