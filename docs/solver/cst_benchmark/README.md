@@ -23,11 +23,15 @@ A 10 mm sphere at 1 V inside a grounded shell of inner radius 20 mm; the inner h
 
 ![ES-1: Sphere in a shell with a dielectric layer](img/es_01_sphere_dielectric.png)
 
+Grey bands on the line plots: points within two cells of metal (or, for the electric field, of a dielectric boundary), left out of the RMS difference.
+
 ### ES-2: Parallel plates with fringing
 
 Two 20 × 20 × 1 mm plates with a 2 mm gap in a grounded 32 mm box; each plate is driven in turn for the capacitance matrix, and the top plate at 1 V for the fields. *Exercises:* sharp metal edges, fringing field, 2 × 2 capacitance matrix. Finest cell 0.444 mm; run time Wavesim 9 s, CST 161 s.
 
 ![ES-2: Parallel plates with fringing](img/es_02_plates_fringing.png)
+
+Grey bands on the line plots: points within two cells of metal (or, for the electric field, of a dielectric boundary), left out of the RMS difference.
 
 The plate faces sit at a different position within the cells on each grid (on a grid line, half-way, a quarter of the way), so neither Cartesian solver converges smoothly here. On the finest grid Wavesim and CST's hexahedral solver agree to about 1e-7: for box-shaped metal at that position the two cut-cell schemes reduce to the same equations.
 
@@ -47,12 +51,10 @@ A 30 mm air coax (inner radius 2 mm, outer 5 mm) with a 10 mm long εr = 4 bead 
 
 ![FD-1: Coax with a dielectric bead](img/fd_01_coax_bead.png)
 
-Wavesim and CST's Cartesian solver now agree with the tetrahedral reference to about 0.002 on every grid. Getting there took three Wavesim fixes, each found through this case: ε placed at each field component's own position (the bead's boundaries had sat half a cell off), the TEM ports measuring current on the same plane as voltage (a false reflection of k·h/4), and conformal cut cells no longer clamped at 40% of a face (which made the wave run about 1% slow along the round conductors). Before them the S11 error was 0.035 on the finest grid.
+Wavesim's S11 and S21 are within 0.0035 of the tetrahedral reference on every grid; CST's Cartesian solver on the same grids is within 0.002 (finest) to 0.006 (coarsest). Both Cartesian solvers show a sharp S21 error peak near 6 GHz.
 
 ### FD-2: Cavity with a dielectric sphere
 
 A 24 × 20 × 16 mm metal cavity holding an off-centre εr = 4 sphere of radius 4 mm; resonant frequencies between 6 and 15 GHz. *Exercises:* closed metal cavity, resonant frequencies, curved dielectric. Finest cell 0.444 mm; run time Wavesim 22 s, CST 110 s.
 
 ![FD-2: Cavity with a dielectric sphere](img/fd_02_cavity_sphere.png)
-
-Grey bands on the line plots: points within two cells of metal (or, for the electric field, of a dielectric boundary), left out of the RMS difference.

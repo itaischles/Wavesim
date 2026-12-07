@@ -134,5 +134,5 @@
   "face_subsamples": 16,
   "eps_oversample": 4
  },
- "notes": "Wavesim and CST's Cartesian solver now agree with the tetrahedral reference to about 0.002 on every grid. Getting there took three Wavesim fixes, each found through this case: ε placed at each field component's own position (the bead's boundaries had sat half a cell off), the TEM ports measuring current on the same plane as voltage (a false reflection of k·h/4), and conformal cut cells no longer clamped at 40% of a face (which made the wave run about 1% slow along the round conductors). Before them the S11 error was 0.035 on the finest grid."
+ "notes": "Wavesim's S11 and S21 are within 0.0035 of the tetrahedral reference on every grid; CST's Cartesian solver on the same grids is within 0.002 (finest) to 0.006 (coarsest). Both Cartesian solvers show a sharp S21 error peak near 6 GHz."
 }
