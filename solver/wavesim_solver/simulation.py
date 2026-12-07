@@ -119,17 +119,21 @@ class Simulation:
         :func:`wavesim_solver.stability.probe_growth` seeds noise, steps this exact
         scheme with no sources, and reports the growth rate.
 
-        ``'auto'`` (default) raises ``grid.conformal_area_threshold`` in place
-        until the probe is quiet, and warns when it had to.
+        ``'auto'`` (default) shortens ``grid.dt`` in place until the probe is
+        quiet (:func:`wavesim_solver.stability.ensure_stable_timestep`), and
+        rebuilds ``cpml`` for the new step. Only if the step would have to drop
+        below half does it raise ``grid.conformal_area_threshold`` instead, and
+        warn. ``dt_factor`` records the ratio of the step it settled on to the
+        one the grid arrived with.
         ``'warn'`` measures and warns but changes nothing.
         ``'off'`` skips the measurement.
 
         **Only a conformal grid is ever probed**, so nothing that ran before
-        this existed pays for it, and a conformal grid whose threshold already
-        works is left untouched — the check costs a few seconds and changes
-        nothing. Read ``grid.conformal_area_threshold`` *after* construction
-        when recording what a run did; under ``'auto'`` it is no longer
-        necessarily the value that was asked for.
+        this existed pays for it, and a conformal grid that is already stable
+        is left untouched — the check costs a few seconds and changes
+        nothing. Read ``grid.dt`` and ``grid.conformal_area_threshold``
+        *after* construction when recording what a run did, and size the run
+        in steps from the ``dt`` read then.
 
     Notes
     -----
@@ -156,6 +160,7 @@ class Simulation:
         self._update_H, self._update_E, self._update_H_pml, self._update_E_pml = \
             _load_backend(backend)
         self.conformal_stability = conformal_stability
+        self.dt_factor = 1.0
         self._check_conformal_stability()
         for mon in self.monitors:
             self._autofill_region(mon)
@@ -171,6 +176,9 @@ class Simulation:
         The clamp threshold reaches nothing but ``inv_A`` in the H update — the
         mode solver reads the open *edge* fractions and never the clamped face
         areas — so raising it here cannot invalidate a port solved earlier.
+        Shortening ``dt`` is safe for the same reason: sources, ports and loss
+        coefficients read ``dt`` when they first step, and the CPML, which bakes
+        it in at construction, is rebuilt.
         """
         mode = self.conformal_stability
         if mode == 'off' or not self.grid.is_conformal:
@@ -180,23 +188,25 @@ class Simulation:
                 f"conformal_stability must be 'auto', 'warn' or 'off', got "
                 f"{mode!r}")
 
-        from wavesim_solver.stability import ensure_stable_threshold, probe_growth
+        from wavesim_solver.stability import ensure_stable_timestep, probe_growth
+
+        if mode == 'auto':
+            self.dt_factor = ensure_stable_timestep(
+                self.grid, cpml=self.cpml, pec_faces=self.pec_faces,
+                backend=self.backend)
+            return
 
         probe_kw = dict(pec_faces=self.pec_faces, cpml=self.cpml,
                         backend=self.backend)
-        if mode == 'auto':
-            ensure_stable_threshold(self.grid, **probe_kw)
-            return
-
         probe = probe_growth(self.grid, **probe_kw)
         if not probe.stable:
             warnings.warn(
                 f"conformal PEC: this grid diverges at clamp threshold "
                 f"{self.grid.conformal_area_threshold:.2f} — the seeded free "
                 f"run grows {probe.growth:.4g} per step, implying "
-                f"dt_max/dt = {probe.margin:.5f}. Raise "
+                f"dt_max/dt = {probe.margin:.5f}. Shorten grid.dt, raise "
                 f"conformal_area_threshold, or pass "
-                f"conformal_stability='auto' to have it raised for you.",
+                f"conformal_stability='auto' to have dt shortened for you.",
                 RuntimeWarning, stacklevel=3)
 
     # ------------------------------------------------------------------ #

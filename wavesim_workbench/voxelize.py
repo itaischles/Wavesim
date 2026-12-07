@@ -2279,10 +2279,11 @@ def _report_conformal(active, counts, threshold):
     value never reaches the H update, and the measured record bears that out
     (0.0044 stable, 0.0015 diverging, 0.0073 stable again on the same geometry
     at three cell sizes). Stability is measured by the solver instead: it probes
-    the assembled scheme when the ``Simulation`` is built, raises the threshold
-    if it has to, and records what actually ran in ``summary.json`` alongside
-    ``conformal_area_threshold_requested`` when the two differ (the runner
-    echoes the raise to the report view).
+    the assembled scheme when the ``Simulation`` is built, shortens the time
+    step if it has to (raising the threshold only as a last resort), and records
+    what actually ran in ``summary.json`` (``dt_requested`` and
+    ``conformal_area_threshold_requested`` when they differ from what ran; the
+    runner echoes either change to the report view).
 
     What the number *does* say is how much clamping the run will carry, which is
     an accuracy cost concentrated in H near the conductor -- so that is what the

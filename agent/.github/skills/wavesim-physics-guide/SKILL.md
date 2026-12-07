@@ -212,8 +212,9 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 
 - **Conformal (cut-cell) PEC** — on by default. Removes the first-order error in
   a line's impedance and the spurious higher-order mode a staircased conductor
-  launches at a modal port. Costs slower voxelisation; barely-clipped cells are
-  clamped for stability at a threshold the run summary reports. Restricts the
+  launches at a modal port. Costs slower voxelisation and a shorter time step
+  (more steps) where the smallest cut cells need it; barely-clipped cells are
+  clamped at a threshold the run summary reports. Restricts the
   run to the CPU (Manual §7.4, p. 30). Tools: `set_run_settings(conformal_pec=,
   conformal_area_threshold=)`.
 - Not in effect when conductors lie exactly on grid lines (the staircase is

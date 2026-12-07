@@ -20,7 +20,9 @@ suite; the numbers are recorded in the module docstring of ``wavesim_solver/stab
     0.2500 mm  thr 0.5    margin 1.01072   growth 1.000   stable
 
 and the auto-raise lands the 0.25 mm case on 0.5 — the same threshold the plan's
-re-baseline table had to pick by hand for that row.
+re-baseline table had to pick by hand for that row. ``Simulation`` no longer
+raises by default: it shortens the step instead (clamping slows waves along the
+conductor), and raises the threshold only if the step would fall below half.
 """
 
 import warnings
@@ -153,22 +155,53 @@ def test_safe_area_threshold_climbs_until_the_probe_is_quiet():
     assert ws.probe_growth(grid).stable
 
 
-def test_auto_raise_fixes_an_unstable_grid_and_says_so():
-    grid = _cut_grid(0.05, threshold=0.0)
+def test_auto_shortens_the_step_on_an_unstable_grid():
+    """The accurate remedy: the clamp is left where it was asked for and the
+    step shrinks to below the measured margin (0.698 for this sliver)."""
+    grid = _cut_grid(0.1, threshold=0.0)
+    dt0 = grid.dt
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")     # expected behaviour, not a warning
+        sim = ws.Simulation(grid)
+    assert grid.conformal_area_threshold == 0.0
+    assert 0.5 < sim.dt_factor < 0.698
+    assert grid.dt == pytest.approx(dt0 * sim.dt_factor, rel=1e-12)
+    assert ws.probe_growth(grid).stable
+
+
+def test_auto_rebuilds_the_cpml_for_the_new_step():
+    """CPML bakes dt into its coefficients at construction."""
+    grid = _cut_grid(0.1, threshold=0.0)
+    cpml = ws.init_cpml(grid, d_pml=4, faces=('z0', 'z1'))
+    before = cpml.bzE_s.copy()
+    ws.Simulation(grid, cpml=cpml)
+    fresh = ws.init_cpml(grid, d_pml=4, faces=('z0', 'z1'))
+    assert not np.allclose(cpml.bzE_s, before)
+    np.testing.assert_array_equal(cpml.bzE_s, fresh.bzE_s)
+    np.testing.assert_array_equal(cpml.czH_s, fresh.czH_s)
+
+
+def test_auto_raises_the_threshold_only_below_half_the_step():
+    """A 2% sliver needs dt_max/dt = 0.34; rather than run three times as long,
+    stop at half the step and clamp from there, and say so."""
+    grid = _cut_grid(0.02, threshold=0.0)
     with pytest.warns(RuntimeWarning, match="clamp threshold raised"):
-        ws.Simulation(grid)
+        sim = ws.Simulation(grid)
+    assert sim.dt_factor == pytest.approx(ws.stability.MIN_DT_FACTOR)
     assert grid.conformal_area_threshold > 0.0
     assert ws.probe_growth(grid).stable
 
 
-def test_auto_raise_is_a_no_op_when_the_threshold_already_works():
+def test_auto_is_a_no_op_when_the_grid_is_already_stable():
     """The check must be invisible to every run that was already fine — it may
     cost time, never accuracy."""
     grid = _cut_grid(0.05, threshold=0.4)
+    dt0 = grid.dt
     with warnings.catch_warnings():
         warnings.simplefilter("error")     # any warning here is a failure
-        ws.Simulation(grid)
+        sim = ws.Simulation(grid)
     assert grid.conformal_area_threshold == 0.4
+    assert grid.dt == dt0 and sim.dt_factor == 1.0
 
 
 def test_staircase_grids_are_never_probed(monkeypatch):
@@ -180,6 +213,7 @@ def test_staircase_grids_are_never_probed(monkeypatch):
 
     monkeypatch.setattr(stability, "probe_growth", explode)
     monkeypatch.setattr(stability, "ensure_stable_threshold", explode)
+    monkeypatch.setattr(stability, "ensure_stable_timestep", explode)
     ws.Simulation(_vacuum())
 
 

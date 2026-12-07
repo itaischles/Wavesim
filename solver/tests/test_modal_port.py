@@ -257,26 +257,65 @@ def _write_modal_h(g, mode, k, V):
 
 
 def test_current_readback_is_conductance_times_voltage():
-    """A pure +z mode of ``V`` volts on the interior H plane reads back exactly
-    ``I = ∓G·V``: the Poynting pairing against the same open-area quadrature the
-    admittance scale is built from, signed positive *into* the domain — so the
-    +z wave counts negative at a z1 face and positive at a z0 one. ``Z_ref`` is
-    ``1/(s·G)``, which with a derived ``s`` is the mode's ``Z₀`` identically."""
+    """A pure +z mode of ``V`` volts on both H planes around the mode plane
+    reads back exactly ``I = ∓G·V``: the Poynting pairing against the same
+    open-area quadrature the admittance scale is built from, signed positive
+    *into* the domain — so the +z wave counts negative at a z1 face and positive
+    at a z0 one. ``Z_ref`` is ``1/(s·G)``, which with a derived ``s`` is the
+    mode's ``Z₀`` identically."""
     V0 = 2.5
     for k_mode, inward in ((59, -1.0), (1, +1.0)):
         g, *_ = _coax(nz=60)
         m = _mode(g, k_mode)
         port = ws.ModalPort(m, amplitude=0.0)
-        port._setup(g)
-        _write_modal_h(g, m, port._i_k, V0)
-        port.apply(g, 0.0)          # I^{n+½}, centred against a zero history
-        port.apply(g, g.dt)         # both half-steps now hold the same field
+        for t in (0.0, g.dt):       # I^{n+½} twice: centred, both half-steps equal
+            port.apply(g, t)        # writes the ghost sheet; overwrite it below
+            _write_modal_h(g, m, port._h_k, V0)
+            _write_modal_h(g, m, port._i_k, V0)
+            port.apply_post_E(g, t)
         G = port.modal_conductance
         assert G > 0.0
         assert port.currents[-1] == pytest.approx(inward * G * V0, rel=1e-12), (
             f"modal current read-back off at z-index {k_mode}")
         assert port.reference_impedance == pytest.approx(m.impedance, rel=1e-12)
         assert len(port.currents) == len(port.voltages) == len(port.times)
+
+
+@pytest.mark.slow
+def test_port_record_has_no_half_cell_offset():
+    """On a line the grid represents exactly, the port record gives S11 ≈ 0 and
+    S21 = e^{-jkL} between the two mode planes. Reading the current on one H
+    plane only puts it half a cell from ``V``: |S11| ≈ k·dz/4 (0.06 at 6 GHz
+    with dz = 2 mm) and an S21 phase error of k·dz/2."""
+    g, *_ = _coax(nz=60)
+    sim = ws.Simulation(g, cpml=None, pec_faces=('x0', 'x1', 'y0', 'y1'),
+                        backend=BACKEND)
+    wf = ws.GaussianPulse.for_fmax(8e9)
+    k1, k2 = 1, g.Nz - 1
+    p1 = ws.ModalPort(_mode(g, k1), amplitude=1.0, waveform=wf, face='z0')
+    p2 = ws.ModalPort(_mode(g, k2), face='z1')
+    sim.add_boundary(p1)
+    sim.add_boundary(p2)
+    for _ in range(int(round(3e-9 / g.dt))):
+        sim.step()
+
+    f = np.linspace(0.5e9, 6e9, 23)
+    # The grid's own wavenumber for a TEM wave along z (1-D Yee dispersion).
+    k = (2 / g.dz) * np.arcsin(g.dz / (C.C0 * g.dt) * np.sin(np.pi * f * g.dt))
+
+    def spectra(p):
+        v, i, t = np.array(p.voltages), np.array(p.currents), np.array(p.times)
+        e = np.exp(-2j * np.pi * np.outer(f, t))
+        zi = p.reference_impedance * i
+        return e @ (0.5 * (v + zi)), e @ (0.5 * (v - zi))
+
+    a1, b1 = spectra(p1)
+    _, b2 = spectra(p2)
+    s11, s21 = b1 / a1, b2 / a1
+    phase_err = np.angle(s21 * np.exp(1j * k * (k2 - k1) * g.dz))
+    assert np.max(np.abs(s11)) < 0.01, f"|S11| up to {np.max(np.abs(s11)):.4f}"
+    assert np.max(np.abs(phase_err)) < 0.01, (
+        f"S21 phase off by up to {np.max(np.abs(phase_err)):.4f} rad")
 
 
 @pytest.mark.slow

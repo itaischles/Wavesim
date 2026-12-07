@@ -1,6 +1,26 @@
 """
 stability.py — will this conformal grid actually run? (conformal-PEC plan, S7)
 
+Current policy
+--------------
+The clamp threshold defaults to **0.1** and stability is bought with a shorter
+timestep (:func:`ensure_stable_timestep`, what
+:class:`~wavesim_solver.simulation.Simulation` runs by default). Raising the
+threshold instead (:func:`ensure_stable_threshold`, now only the fallback) is
+cheaper per run but not accurate: every clamped face acts as extra inductance,
+and on an air coax at 0.4 the TEM wave ran 1.2% / 0.7% / 0.57% slow at
+0.5 / 0.33 / 0.22 mm cells, giving |S11| of 0.006–0.012 against the port's
+own mode (found through the CST benchmark's coax case, FD-1). At 0.1 the error
+was ~0.04% and the step had to shrink to 0.71–0.85 of the CFL value.
+
+**Future work: cut-cell merging (BCK).** Merging each sliver cell into a
+neighbour removes the small-cut instability at its source, so neither the clamp
+nor the shorter step is needed. That is the intended fix; the shorter step is
+the interim one.
+
+Below, "the default of 0.4" refers to the earlier default this module was
+built and measured against.
+
 The Dey–Mittra small-cut threshold (S4, :func:`wavesim_solver.pec.build_conformal_geometry`)
 bounds the ``1/A_open`` coefficient, but the default of 0.4 is **not safe by
 itself**: the reference coax diverges at a transverse cell of 0.25 mm with
@@ -399,3 +419,65 @@ def ensure_stable_threshold(grid: FDTDGrid, **kwargs) -> float:
             f"would remove the sliver instead of clamping around it.",
             RuntimeWarning, stacklevel=2)
     return threshold
+
+
+# Shortest timestep ``ensure_stable_timestep`` will accept before it falls back
+# to clamping harder, as a fraction of the grid's CFL step. 0.1 needs 0.7–0.85
+# on the coaxes measured; a geometry that wants less than half is one for cell
+# merging, not for an ever-longer run.
+MIN_DT_FACTOR = 0.5
+DT_SAFETY = 0.98
+
+
+def ensure_stable_timestep(grid: FDTDGrid, *, cpml=None,
+                           min_factor: float = MIN_DT_FACTOR,
+                           safety: float = DT_SAFETY, **probe_kw) -> float:
+    """Shorten ``grid.dt`` in place until the conformal scheme is stable.
+
+    The accurate alternative to :func:`ensure_stable_threshold`: raising the
+    clamp threshold makes every clamped face too weak, which slows waves along
+    the conductor, while a shorter step changes nothing but the run length.
+    Each unstable probe reports the implied ``dt_max/dt`` (see
+    :class:`StabilityProbe`), so the step is cut straight to ``safety`` times
+    that and probed again.
+
+    If stability would need a step below ``min_factor`` of the original, the
+    step is set to that floor and the threshold is raised from there with
+    :func:`ensure_stable_threshold` (which warns).
+
+    ``cpml`` is rebuilt in place whenever ``dt`` changes, because its
+    coefficients are baked from ``dt`` (:func:`wavesim_solver.pml.init_cpml`).
+    Everything else reads ``dt`` when it first steps. Returns the factor
+    ``new dt / original dt`` (1.0 for a staircase or already stable grid).
+    """
+    if not grid.is_conformal:
+        return 1.0
+    dt0 = float(grid.dt)
+
+    def set_dt(dt):
+        grid.dt = dt
+        if cpml is not None:
+            _rebuild_cpml(grid, cpml)
+
+    for _ in range(8):
+        probe = probe_growth(grid, cpml=cpml, **probe_kw)
+        if probe.stable:
+            return grid.dt / dt0
+        new = grid.dt * min(probe.margin, 1.0) * safety
+        if new < min_factor * dt0:
+            break
+        set_dt(new)
+    set_dt(min_factor * dt0)
+    ensure_stable_threshold(grid, cpml=cpml, **probe_kw)
+    return grid.dt / dt0
+
+
+def _rebuild_cpml(grid: FDTDGrid, cpml) -> None:
+    """Recompute ``cpml``'s dt-dependent coefficients in place (ψ kept)."""
+    import dataclasses
+    from wavesim_solver.pml import init_cpml
+
+    fresh = init_cpml(grid, d_pml=cpml.d_pml, faces=cpml.faces)
+    for f in dataclasses.fields(cpml):
+        if not f.name.startswith('psi_'):
+            setattr(cpml, f.name, getattr(fresh, f.name))

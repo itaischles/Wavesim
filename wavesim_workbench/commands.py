@@ -248,7 +248,7 @@ def _drop_mode_convergence_props(obj):
 # Small-cut area threshold handed to the solver with conformal PEC. Matches
 # ``wavesim_solver.grid.FDTDGrid.conformal_area_threshold``; see below for why it is
 # not a panel control.
-CONFORMAL_AREA_THRESHOLD = 0.4
+CONFORMAL_AREA_THRESHOLD = 0.1
 
 
 def _ensure_conformal_props(obj, enabled=False):
@@ -285,12 +285,11 @@ def _ensure_conformal_props(obj, enabled=False):
             "App::PropertyFloat", "ConformalAreaThreshold", "Run",
             "Conformal PEC only: the smallest open area fraction an H face may "
             "have before it is clamped, which is what keeps a sliver cut cell "
-            "from destabilising the run at fixed dt. This is the value the run "
-            "starts from -- the solver measures the assembled scheme and raises "
-            "it by itself if the grid needs it, reporting what it used in the "
-            "run summary. Raising it here costs accuracy and buys nothing the "
-            "probe would not have done anyway; lowering it is the deliberate "
-            "trade in the other direction.",
+            "from destabilising the run. Clamping costs accuracy (waves along "
+            "a clamped conductor run slow), so the default is low and the "
+            "solver shortens the time step instead until the run is stable, "
+            "reporting what it used in the run summary. Raising it here trades "
+            "accuracy for a longer time step.",
         )
         obj.ConformalAreaThreshold = CONFORMAL_AREA_THRESHOLD
 
@@ -760,10 +759,11 @@ if _GUI_AVAILABLE:
                 "Fixes the first-order impedance error and the parasitic "
                 "higher-order mode a staircased conductor launches at a modal "
                 "port; a modal port's Z0 is then the conformal one.\n\n"
-                "Costs voxelisation time (conductor surfaces are fine-sampled). "
-                "Cells the conductor barely clips are clamped for stability, "
-                "which weakens H there; the solver measures the grid and "
-                "reports the clamp threshold it used in the run summary."
+                "Costs voxelisation time (conductor surfaces are fine-sampled) "
+                "and, where the smallest cuts need it, a shorter time step: the "
+                "solver measures the grid and reports the step it used in the "
+                "run summary. Faces the conductor barely clips are clamped, "
+                "which weakens H there."
             )
 
             # A property driven by an expression is re-evaluated on every

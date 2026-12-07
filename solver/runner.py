@@ -53,10 +53,12 @@ job.json schema
                                     # Read *before* materials.npz is opened,
                                     # because it steers the backend and so the
                                     # grid dtype.
-      "conformal_area_threshold": 0.4,  # optional; smallest open area fraction an
-                                    # H face may have before it is clamped, which
-                                    # is what keeps a sliver cut cell stable at
-                                    # fixed dt. Ignored without the arrays.
+      "conformal_area_threshold": 0.1,  # optional; smallest open area fraction an
+                                    # H face may have before it is clamped. The
+                                    # run shortens dt (and lengthens "steps" and
+                                    # every_N_steps to match) where the clamp
+                                    # alone does not keep it stable. Ignored
+                                    # without the arrays.
       "lossy": false,               # does materials.npz carry the three sigma_*
                                     # arrays? Same rule as conformal_pec: what
                                     # actually got voxelised, and read before the
@@ -243,11 +245,14 @@ power, which is the number to weigh against ``U(0) - U(t)``). It also echoes
 ``lossy`` and ``conformal_pec`` — both read off the *grid*, so they record what
 the materials actually were rather than what the job asked for — and, for
 a conformal run, ``cut_cells``, ``clamped_faces`` and the
-``conformal_area_threshold`` in force. That last one is likewise what *ran*:
-building the Simulation measures this grid's small-cut stability and raises the
-threshold when it has to, since 0.4 is not safe on real geometry and
-the failure is not monotone in resolution. When it was raised, the job's own
-value is kept alongside as ``conformal_area_threshold_requested`` and
+``conformal_area_threshold`` in force. Those are likewise what *ran*: building
+the Simulation measures this grid's small-cut stability and shortens ``dt``
+when it has to (the failure is not monotone in resolution, so it cannot be
+predicted). ``dt`` and ``steps`` in the summary are then the shortened step and
+the correspondingly longer count, covering the job's simulated time, and
+``dt_requested`` keeps the job's own step. Only if the step would have to fall
+below half is the threshold raised instead; then the job's own value is kept
+alongside as ``conformal_area_threshold_requested`` and
 ``clamped_faces`` counts the faces clamped at the threshold actually used. A snapshot stores one frame stack per recorded component (``snapshot_<idx>_<comp>_data``, e.g. ``snapshot_0_Ex_data``)
 plus the ``snapshot_<idx>_times`` and the two in-plane node/edge coordinate arrays
 (``snapshot_<idx>_edges0`` / ``_edges1``, metres, solver frame) they share; its
@@ -2675,6 +2680,7 @@ def run_job(workdir):
     # ``boundaries`` run between the H and E updates, unlike sources (after E).
     # A modal port sets the ghost tangential H that the very next E update
     # consumes, so a source hook would be clobbered before it was ever read.
+    dt_requested = float(grid.dt)
     sim = ws.Simulation(
         grid,
         cpml=cpml,
@@ -2686,13 +2692,13 @@ def run_job(workdir):
     )
 
     if grid.is_conformal:
-        # Only now is the clamp threshold settled. Constructing the Simulation
-        # probes this exact scheme for the small-cut instability and raises the
-        # threshold if it has to, because 0.4 is not safe on real
-        # geometry and stability is not monotone in resolution — the reference
-        # coax diverges at a 0.25 mm cell and runs at 0.1875 mm. What the run
-        # used is what belongs in the summary; what the job asked for is exactly
-        # the thing that can go unhonoured.
+        # Only now are the step and the clamp threshold settled. Constructing
+        # the Simulation probes this exact scheme for the small-cut instability
+        # and shortens dt until it is stable (raising the threshold only if dt
+        # would have to fall below half), because stability is not monotone in
+        # resolution — the reference coax diverges at a 0.25 mm cell and runs at
+        # 0.1875 mm. What the run used is what belongs in the summary; what the
+        # job asked for is exactly the thing that can go unhonoured.
         requested = voxel_summary["conformal_area_threshold"]
         used = float(grid.conformal_area_threshold)
         if used != requested:
@@ -2707,6 +2713,18 @@ def run_job(workdir):
                                          voxel_summary["clamped_faces"]))
 
     n_steps = int(job["steps"])
+    if float(grid.dt) != dt_requested:
+        # The job sized itself in steps of the CFL dt; keep its simulated time
+        # and its snapshot cadence in seconds, not in steps.
+        ratio = dt_requested / float(grid.dt)
+        n_steps = int(math.ceil(n_steps * ratio - 1e-9))
+        for mon in snapshot_solver_monitors:
+            mon.every_N_steps = max(1, int(round(mon.every_N_steps * ratio)))
+        voxel_summary["dt_requested"] = dt_requested
+        _emit_status(
+            "Conformal PEC: time step shortened to {:.0%} of the CFL limit for "
+            "stability; {:,} steps.".format(float(grid.dt) / dt_requested,
+                                             n_steps))
 
     # Throttle progress output: an update per ~1% of the run plus the final step
     # is plenty for a smooth bar without flooding the pipe on long runs.

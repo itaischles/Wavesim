@@ -216,9 +216,16 @@ class FDTDGrid:
     #
     # ``dt/(μ·A_open)`` diverges as a cut cell shrinks, so an H face whose open
     # *fraction* falls below this has its area clamped to ``threshold·A_full``.
-    # This keeps dt untouched — the alternative, reducing the timestep, would
-    # perturb every existing result — at the cost of a slightly too-weak update
-    # on the very smallest cuts.
+    # The clamp is not free: it weakens the H update on every clamped face,
+    # which acts as extra inductance along a conductor. On an air coax at 0.4
+    # the TEM wave ran 1.2% / 0.7% / 0.57% slow at 0.5 / 0.33 / 0.22 mm cells,
+    # against ~0.04% at 0.1. So the default is low, and the stability the
+    # clamp no longer buys is bought with a shorter timestep instead:
+    # :class:`~wavesim_solver.simulation.Simulation` measures the scheme and
+    # shortens ``dt`` until it is stable (typically to 0.7–0.85 of the CFL
+    # value at 0.1; see :func:`wavesim_solver.stability.ensure_stable_timestep`).
+    # The real fix is to merge sliver cells into their neighbours (BCK), which
+    # needs neither the clamp nor a shorter step; not implemented yet.
     #
     # Clamping, NOT killing the face. Freezing H on a sliver face leaves the four
     # edges of its contour still carrying E (they are shared with neighbouring
@@ -229,12 +236,10 @@ class FDTDGrid:
     # consistent.
     #
     # A fraction rather than an area, so the rule is the same on a graded mesh.
-    # Measured on a single isolated cut cell (cubic cells, CFL 0.99): stable at
-    # 0.35, diverges at 0.30, and the failure is abrupt rather than gradual.
-    # 0.4 is therefore the default with roughly 1.15x headroom; a dense band of
-    # cut cells may want more. Set 0.0 to disable (unstable on real geometry).
+    # Set 0.0 to disable clamping (then only a shorter timestep can stabilise
+    # the smallest cuts).
     # ------------------------------------------------------------------ #
-    conformal_area_threshold: float = 0.4
+    conformal_area_threshold: float = 0.1
 
     # ------------------------------------------------------------------ #
     # Simulation time

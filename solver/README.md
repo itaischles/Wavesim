@@ -44,7 +44,9 @@ The import package is named `wavesim_solver`.
 - **PEC** domain faces and interior conductors, staircased or **conformal**
   (Dey–Mittra cut cells, from open fractions given to `set_material_arrays`).
 - **Conformal stability check** — `Simulation` probes cut-cell grids for the
-  small-cut instability and by default raises the area threshold when needed.
+  small-cut instability and by default shortens the time step when needed
+  (raising the area threshold only as a last resort, since clamping costs
+  accuracy).
 - **Named PEC parts** — pass `name=` when placing a conductor, then list parts,
   check for shorts, and address them by name in the electrostatic solver.
 - **Waveforms** — `GaussianPulse`, `Sinusoid` (CW with a smooth turn-on), or any
