@@ -346,7 +346,8 @@ The sections appear in this order:
    - **Geometry and boundaries:** `conformal_pec`, `lossy`, `subpixel`,
      `pml_faces`, `pec_faces`, voxel counts (`pec_cells`, `dielectric_cells`,
      `lossy_cells`, `cut_cells`, `clamped_faces`,
-     `conformal_area_threshold[_requested]`).
+     `conformal_area_threshold[_requested]`, `dt_requested` when the solver
+     shortened the time step).
    - **Port matrix:** `drives`, `matrix_ports`.
    - **Electrostatic:** `es_energy_J`, `es_method`, `es_boundary`.
    - **Magnetostatic:** `ms_energy_J`, `ms_method`, `ms_boundary`,

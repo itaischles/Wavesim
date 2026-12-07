@@ -1473,7 +1473,7 @@ class Exporter(object):
         }
         for key in ("pec_cells", "dielectric_cells", "lossy_cells",
                     "cut_cells", "clamped_faces", "conformal_area_threshold",
-                    "conformal_area_threshold_requested"):
+                    "conformal_area_threshold_requested", "dt_requested"):
             if key in summary:
                 md[key] = summary[key]
         if self.kind == "port_matrix":

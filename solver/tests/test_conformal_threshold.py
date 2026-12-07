@@ -2,8 +2,10 @@
 
 ``dt/(μ·A_open)`` diverges as a cut cell shrinks, so a face whose open fraction
 falls below ``grid.conformal_area_threshold`` has its area clamped to
-``threshold·A_full``. The timestep is deliberately left alone: reducing dt would
-perturb every existing result and ``summary["dt"]``.
+``threshold·A_full``. Clamping by itself keeps dt; at the default 0.1 the
+remaining stability is bought with a shorter step (see
+``test_conformal_stability``), because clamping harder slows waves along the
+conductor.
 
 This is not a refinement — it is load-bearing. An analytic coax on a 32-cell
 transverse mesh produces open-area fractions down to 0.011, and the run
@@ -59,7 +61,7 @@ def _run_free(grid, steps=4000):
 # ---------------------------------------------------------------------- #
 
 def test_default_threshold_is_documented_value():
-    assert create_grid(4, 4, 4, 1e-3).conformal_area_threshold == 0.4
+    assert create_grid(4, 4, 4, 1e-3).conformal_area_threshold == 0.1
 
 
 def test_sliver_face_area_is_clamped_not_killed():

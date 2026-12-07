@@ -60,7 +60,7 @@ from wavesim_solver.magnetostatics import (
 )
 from wavesim_solver.stability import (
     StabilityProbe, probe_growth, max_stable_dt, stability_margin,
-    safe_area_threshold, ensure_stable_threshold,
+    safe_area_threshold, ensure_stable_threshold, ensure_stable_timestep,
 )
 from wavesim_solver.lumped import LumpedNetwork
 from wavesim_solver.sources import (
@@ -143,7 +143,7 @@ __all__ = [
     "InductanceMatrix", "inductance_matrix",
     # stability (conformal small-cut, plan S7)
     "StabilityProbe", "probe_growth", "max_stable_dt", "stability_margin",
-    "safe_area_threshold", "ensure_stable_threshold",
+    "safe_area_threshold", "ensure_stable_threshold", "ensure_stable_timestep",
     # sources
     "Waveform", "GaussianPulse", "Sinusoid",
     "Source", "PointSource", "ArraySource", "PlaneSource", "GaussianBeam",

@@ -242,6 +242,7 @@ def run_job(workdir, n_steps, parent=None, message="Running FDTD simulation...",
     state = {
         "stderr": "", "stdout_tail": "", "cancelled": False,
         "status": message, "step_t0": None, "step_done0": 0,
+        "total": n_steps,
     }
 
     # A busy (indeterminate) job uses a 0..0 range so Qt animates the bar; a
@@ -286,12 +287,19 @@ def run_job(workdir, n_steps, parent=None, message="Running FDTD simulation...",
                 progress.setLabelText(text)
             elif line.startswith("PROGRESS ") and not busy:
                 try:
-                    done = int(line.split()[1].split("/")[0])
+                    parts = line.split()[1].split("/")
+                    done = int(parts[0])
+                    total = int(parts[1]) if len(parts) > 1 else state["total"]
                 except (ValueError, IndexError):
                     continue
-                progress.setValue(min(done, n_steps))
+                # The solver may lengthen the run (a conformal grid that needs
+                # a shorter time step), so its total wins over the job's.
+                if total > 0 and total != state["total"]:
+                    state["total"] = total
+                    progress.setMaximum(total)
+                progress.setValue(min(done, state["total"]))
                 progress.setLabelText(
-                    _progress_label(state, done, n_steps, percent))
+                    _progress_label(state, done, state["total"], percent))
 
     def on_stderr():
         state["stderr"] += bytes(process.readAllStandardError()).decode(
