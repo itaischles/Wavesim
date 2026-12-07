@@ -138,5 +138,5 @@
   "face_subsamples": 16,
   "eps_oversample": 4
  },
- "notes": "Only the mutual inductance is compared: a zero-thickness loop's own inductance depends on the mesh. For the same reason CST's tetrahedral reference cannot refine to convergence (5 passes here), and its 4.87 nH is probably low: on finer grids (down to 0.33 mm) Wavesim gives 5.3–5.4 nH, and CST's hexahedral solver rises towards that. Wavesim averages μ at the rod's surface without regard to the field direction, which costs it accuracy here; smoothed by direction, as Wavesim already does for ε, it comes within 0.6% of CST's hexahedral result on the finest grid."
+ "notes": "Only the mutual inductance is compared: a zero-thickness loop's own inductance depends on the mesh. For the same reason CST's tetrahedral reference cannot refine to convergence (5 passes here), and its 4.87 nH is probably low: on finer grids (down to 0.33 mm) Wavesim settles near 5.25 nH, and CST's hexahedral solver rises towards that. On every grid Wavesim and CST's hexahedral solver agree to about 6%, and to 0.6% on the finest."
 }

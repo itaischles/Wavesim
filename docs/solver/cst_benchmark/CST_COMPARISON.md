@@ -39,18 +39,18 @@ Inductance error against CST tetrahedral, on each test's finest grid.
 
 | test | quantity | CST tetrahedral | finest cell | Wavesim | CST hex, same grid |
 |---|---|---|---|---|---|
-| MS-1 | M(coil 1, coil 2) | 4.8704 nH | 0.667 mm | +15.02% | +10.53% |
+| MS-1 | M(coil 1, coil 2) | 4.8704 nH | 0.667 mm | +9.85% | +10.53% |
 | MS-2 | L(port) | 33.024 nH | 0.667 mm | +0.39% | +0.52% |
 
 ### MS-1: Two coils on a magnetic rod
 
-Two 6 mm radius current loops, 12 mm apart on a common axis, threaded by a rod of radius 2.5 mm and length 18 mm with μr = 100; 36 mm box with flux walls. *Exercises:* current loops, mutual inductance, μr material. Finest cell 0.667 mm. Total run time for the three grids: Wavesim 7 s, CST 1798 s (including its tetrahedral reference).
+Two 6 mm radius current loops, 12 mm apart on a common axis, threaded by a rod of radius 2.5 mm and length 18 mm with μr = 100; 36 mm box with flux walls. *Exercises:* current loops, mutual inductance, μr material. Finest cell 0.667 mm. Total run time for the three grids: Wavesim 6 s, CST 1798 s (including its tetrahedral reference).
 
 ![MS-1: Two coils on a magnetic rod](img/ms_01_coils_core.png)
 
 Grey bands on the line plots: points within two cells of metal, a current loop or the surface of a magnetic body, left out of the RMS difference.
 
-Only the mutual inductance is compared: a zero-thickness loop's own inductance depends on the mesh. For the same reason CST's tetrahedral reference cannot refine to convergence (5 passes here), and its 4.87 nH is probably low: on finer grids (down to 0.33 mm) Wavesim gives 5.3–5.4 nH, and CST's hexahedral solver rises towards that. Wavesim averages μ at the rod's surface without regard to the field direction, which costs it accuracy here; smoothed by direction, as Wavesim already does for ε, it comes within 0.6% of CST's hexahedral result on the finest grid.
+Only the mutual inductance is compared: a zero-thickness loop's own inductance depends on the mesh. For the same reason CST's tetrahedral reference cannot refine to convergence (5 passes here), and its 4.87 nH is probably low: on finer grids (down to 0.33 mm) Wavesim settles near 5.25 nH, and CST's hexahedral solver rises towards that. On every grid Wavesim and CST's hexahedral solver agree to about 6%, and to 0.6% on the finest.
 
 ### MS-2: PEC loop driven by a current port
 

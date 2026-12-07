@@ -74,8 +74,8 @@ by all three grids.
   hexahedral solver at every grid size tried.
 - A curved dielectric boundary converges at roughly first order in both
   solvers.
-- The benchmark exposed three Wavesim bugs, all fixed and merged into
-  `master`:
+- The full-wave and electrostatic cases exposed three Wavesim bugs, all
+  fixed and merged into `master`:
   - ε was set per cell, so dielectric boundaries sat half a cell off for
     the field components crossing them. Each component now averages over
     its own Yee box.
@@ -90,10 +90,11 @@ by all three grids.
 - Open: merging sliver cut cells into their neighbours would remove the
   need for both the clamp and the shorter step. Not done yet.
 - Magnetostatics: a PEC loop's inductance agrees within 0.5% of the
-  reference for both grid solvers. The μr rod case shows a Wavesim
-  limitation: μ is averaged at a magnetic body's surface without regard to
-  the field direction (arithmetic over each H box). Smoothing it by
-  direction, as Wavesim does for ε (Kottke), cut the mutual-inductance
-  error several-fold in a side test. Open, not fixed yet. CST's tetrahedral
-  reference for wire loops cannot converge, so MS-1's reference is weak.
+  reference for both grid solvers. The μr rod case exposed a fourth
+  Wavesim issue, now fixed: subpixel smoothing averaged μ by volume in
+  every direction, which overstates it for flux crossing a magnetic
+  surface (mutual inductance up to 20% high). μ is now smoothed like ε
+  (Kottke); Wavesim and CST hex then agree within 0.6% on the finest grid.
+  CST's tetrahedral reference for wire loops cannot converge, so MS-1's
+  reference is weak.
 - Wavesim runs each case in under 30 s; CST takes 2–30 min.
