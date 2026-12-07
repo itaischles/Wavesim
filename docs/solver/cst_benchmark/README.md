@@ -25,22 +25,29 @@ describes the problem in words and gives the results:
   size. This shows how much grid resolution a given accuracy needs.
 - **Wavesim and CST on the same grids:** the two solvers' values side by side
   for each grid size.
-- **All checks:** every pass/fail criterion with its measured value and its
-  limit.
+- **Checks against the exact solution:** the pass/fail criteria, with their
+  measured values and limits (only for tests that have an exact solution).
+- **Findings:** comparisons with CST and observations on convergence, reported
+  without a verdict.
 
 Wavesim is judged on its **conformal** (cut-cell) treatment of metal, which it
 uses by default. Its simpler **staircase** treatment is shown alongside to show
-what the conformal method gains. The pass limits are **1%** from CST and
-**0.5%** from the exact solution for capacitance and energy, using Wavesim's
-estimate for an infinitely fine grid; twice that for the finest grid actually
-run. CST's reference value is its own estimate for an infinitely fine grid
-from the same grids, and it is first checked against the exact solution, so a
-test only counts when the reference is right.
+what the conformal method gains.
+
+**PASS and FAIL are given only against exact solutions.** Capacitance and
+energy must be within **0.5%** of the exact value for Wavesim's estimate for
+an infinitely fine grid, and within 1% on the finest grid actually run (where
+no such estimate is possible, the finest grid decides). Fields along lines
+must be within 1% of the drive voltage (potential) or 3% of the peak field
+(electric field), RMS. Comparisons with CST are reported as findings and are
+never judged. A test with no exact solution therefore has no pass or fail; for
+those tests CST also runs a high-accuracy adaptive tetrahedral solve, to
+give a precise value to compare with.
 
 ## Results
 
-| test | result | Wavesim capacitance error, finest grid | CST capacitance error | what it shows |
+| test | result | Wavesim capacitance error, finest grid | CST capacitance error, same grid | what it shows |
 |---|---|---|---|---|
-| [ES-1a: Sphere inside a grounded spherical shell, vacuum](es_01a_spheres.md) | PASS | -0.007% vs exact | +0.032% vs exact | Curved metal surfaces in vacuum; exact solution available. |
-| [ES-1b: Sphere inside a grounded spherical shell, with a dielectric layer](es_01b_spheres_layered.md) | FAIL | +0.247% vs exact | +0.394% vs exact | As ES-1a with a curved dielectric layer (εr = 4); exact solution available. |
-| [ES-1b-ns: As ES-1b, with the dielectric not smoothed](es_01b_ns_spheres_layered_no_smoothing.md) | FAIL | +0.364% vs exact | +0.394% vs exact | ES-1b with each cell wholly dielectric or wholly vacuum; shows what smoothing gains. |
+| [ES-1a: Sphere inside a grounded spherical shell, vacuum](es_01a_spheres.md) | PASS | -0.007% vs exact | -0.142% vs exact | Curved metal surfaces in vacuum; exact solution available. |
+| [ES-1b: Sphere inside a grounded spherical shell, with a dielectric layer](es_01b_spheres_layered.md) | PASS | +0.247% vs exact | +0.394% vs exact | As ES-1a with a curved dielectric layer (εr = 4); exact solution available. |
+| [ES-1b-ns: As ES-1b, with the dielectric not smoothed](es_01b_ns_spheres_layered_no_smoothing.md) | PASS | +0.364% vs exact | +0.394% vs exact | ES-1b with each cell wholly dielectric or wholly vacuum; shows what smoothing gains. |

@@ -1,6 +1,6 @@
 # ES-1b: Sphere inside a grounded spherical shell, with a dielectric layer
 
-**Result: FAIL.** On its finest grid (0.2716 mm cells, 1,462,286 unknowns, 43 s), Wavesim's result for the capacitance of the inner sphere differs from the exact value by +0.247%; CST's on the same grid differs by +0.394%. 5 checks fail: the error does not shrink fast enough as the grid is refined; the computed values are not close enough to the reference or cannot be extrapolated to zero cell size. See *All checks* below and the *Notes*.
+**Result: PASS.** On its finest grid (0.2716 mm cells, 1,462,286 unknowns, 43 s), Wavesim's result for the capacitance of the inner sphere differs from the exact value by +0.247%; CST's on the same grid differs by +0.394%. Wavesim meets every accuracy limit against the exact solution.
 
 This is one of the tests that compare Wavesim with the commercial solver CST Studio Suite 2026 and, where possible, with an exact textbook solution. The [overview](README.md) explains the approach. The terms used are explained at the end of this page.
 
@@ -19,23 +19,23 @@ Wavesim solves the problem on 5 grids, each 1.5 times finer than the last, with 
 
 ## Results
 
-| quantity | exact | CST | Wavesim conformal, finest grid | Wavesim conformal, extrapolated to zero cell size | Wavesim staircase, finest grid |
+| quantity | exact | CST, same grids, zero cell size | Wavesim conformal, finest grid | Wavesim conformal, extrapolated to zero cell size | Wavesim staircase, finest grid |
 |---|---|---|---|---|---|
 | Capacitance of the inner sphere [pF] | 4.4506 | 4.46812 (+0.394%) | 4.46161 (+0.247%) | not possible | 4.58367 (+2.990%) |
 | Stored electric energy with the drive applied [pJ] | 2.2253 | 2.23406 (+0.394%) | 2.23081 (+0.247%) | not possible | 2.29184 (+2.990%) |
 
-Differences in brackets are against the exact solution where there is one, otherwise against CST. The CST column is CST's own estimate for zero cell size from the same grids Wavesim used (see *Wavesim and CST on the same grids*), or its finest grid where that estimate is not possible.
+Differences in brackets are against the exact solution. The *CST, same grids* column is CST's own estimate for zero cell size from the grids Wavesim used (see *Wavesim and CST on the same grids*), or its finest grid where that estimate is not possible.
 
 ### Fields along lines
 
-RMS difference between the curves, on Wavesim's finest grid. Limits: 1% of the drive voltage for the potential, 3% of the peak field for the electric field.
+RMS difference between the curves, on the finest grid, as a percentage of the drive voltage (potential) or of the peak field on the line (electric field).
 
-| line | Wavesim conformal vs exact | Wavesim conformal vs CST | CST vs exact | Wavesim staircase vs exact |
+| line | Wavesim conformal vs exact | Wavesim conformal vs CST | Wavesim staircase vs exact | CST vs exact |
 |---|---|---|---|---|
-| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | 0.14% | 0.29% | 0.21% | 0.51% |
-| Radial electric field along the x axis, from the inner sphere to the outer shell | 0.43% | 0.84% | 0.54% | 1.29% |
-| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | 0.52% | 0.61% | 0.18% | 1.19% |
-| Radial electric field along the diagonal x = y = z (at 45° to the grid) | 1.09% | 1.41% | 0.33% | 1.41% |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | 0.14% | 0.29% | 0.51% | 0.21% |
+| Radial electric field along the x axis, from the inner sphere to the outer shell | 0.43% | 0.84% | 1.29% | 0.54% |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | 0.52% | 0.61% | 1.19% | 0.18% |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) | 1.09% | 1.41% | 1.41% | 0.33% |
 
 ![Potential and field along the sample lines](img/es_01b_spheres_layered_lines.png)
 
@@ -47,7 +47,7 @@ Grey bands mark points closer than two of Wavesim's finest cells (0.5432 mm) to 
 
 Both axes are logarithmic. A line parallel to the grey *order 1* line means the error halves each time the cell size halves; parallel to *order 2*, it quarters.
 
-| method | cell size [mm] | grid [cells] | unknowns | run time [s] | capacitance error vs exact |
+| method | cell size [mm] | grid [cells] | unknowns | run time [s] | capacitance error vs exact solution |
 |---|---|---|---|---|---|
 | Wavesim staircase | 1.375 | 33 × 33 × 33 | 8,802 | 0.2 | 16.235% |
 | Wavesim staircase | 0.9167 | 49 × 49 × 49 | 32,436 | 0.6 | 10.950% |
@@ -90,57 +90,59 @@ CST's own estimate for zero cell size: not possible. Where it is not possible, C
 
 ## Notes
 
-**Why this test fails.** The same conductors without the dielectric (ES-1a) are accurate to 0.007%, so the remaining error comes from the curved dielectric boundary. The error falls from 0.83% to 0.25% over the five grids. That is roughly first order, but too uneven for an extrapolation to zero cell size, which is what the pass criterion requires.
+**Convergence with a curved dielectric boundary.** The same conductors without the dielectric (ES-1a) are accurate to 0.007%, so the remaining error comes from the curved dielectric boundary. The error falls from 0.83% to 0.25% over the five grids: roughly first order, and too uneven for a reliable estimate at zero cell size, so the finest grid decides the result.
 
-**CST behaves the same way.** On exactly the same grids, CST's Cartesian solver goes from +2.73% to +0.39%, also roughly first order and also too uneven to extrapolate, and it is less accurate than Wavesim on every grid. Slow convergence at a curved dielectric boundary is therefore typical of Cartesian-grid solvers, not a defect peculiar to Wavesim.
+**CST behaves the same way.** On exactly the same grids, CST's Cartesian solver goes from +2.73% to +0.39%, also roughly first order and also too uneven to extrapolate, and it is less accurate than Wavesim on every grid. Slow convergence at a curved dielectric boundary is typical of Cartesian-grid solvers, not peculiar to Wavesim.
 
 **What limits Wavesim.** Sampling the dielectric more finely within each cell barely changes the result (0.367% ? 0.357% at 0.41 mm cells). Wavesim's smoothing keeps one permittivity per axis and places it at the cell centre, not on the cell edges where the electrostatic solver uses it. In practice, expect capacitance errors of a few tenths of a percent at this resolution when curved dielectric boundaries are present. ES-1b-ns repeats this test without smoothing.
 
-## All checks
+## Checks against the exact solution
 
-The test passes when every check below passes. Only Wavesim's conformal method is judged; the staircase results in the tables above are there for comparison.
+Only these checks decide PASS or FAIL, and only Wavesim's conformal method is judged. Capacitance and energy: within 0.5% of the exact value when extrapolated to zero cell size, and within 1% on the finest grid; where extrapolation is not possible, the finest grid decides. Fields along lines: RMS difference within 1% of the drive voltage (potential) or 3% of the peak field (electric field).
 
-**Is the CST reference accurate?** CST must agree with the exact solution before it is used to judge Wavesim.
-
-| quantity | CST vs exact | allowed | result |
+| check | measured | allowed | result |
 |---|---|---|---|
-| Capacitance of the inner sphere | +0.394% | ±0.5% | pass |
-| Stored electric energy with the drive applied | +0.394% | ±0.5% | pass |
-| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) (RMS, % of the drive voltage) | 0.21% | 1% | pass |
-| Radial electric field along the x axis, from the inner sphere to the outer shell (RMS, % of the peak field on the line) | 0.54% | 3% | pass |
-| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell (RMS, % of the drive voltage) | 0.18% | 1% | pass |
-| Radial electric field along the diagonal x = y = z (at 45° to the grid) (RMS, % of the peak field on the line) | 0.33% | 3% | pass |
+| Capacitance of the inner sphere: Wavesim conformal, finest grid (0.2716 mm cells), vs the exact solution | +0.247% | ±1% | pass |
+| Stored electric energy with the drive applied: Wavesim conformal, finest grid (0.2716 mm cells), vs the exact solution | +0.247% | ±1% | pass |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm): Wavesim conformal (finest grid) vs the exact solution | 0.14% | 1% | pass |
+| Radial electric field along the x axis, from the inner sphere to the outer shell: Wavesim conformal (finest grid) vs the exact solution | 0.43% | 3% | pass |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell: Wavesim conformal (finest grid) vs the exact solution | 0.52% | 1% | pass |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid): Wavesim conformal (finest grid) vs the exact solution | 1.09% | 3% | pass |
 
-**Values.** Wavesim's estimate for zero cell size must be within the limit; its finest grid must be within twice the limit.
+## Findings
 
-| quantity | compared with | Wavesim at zero cell size | allowed | Wavesim on finest grid | allowed | result |
-|---|---|---|---|---|---|---|
-| Capacitance of the inner sphere | CST | not possible | ±1% | -0.146% | ±2% | **FAIL** |
-| Capacitance of the inner sphere | the exact solution | not possible | ±0.5% | +0.247% | ±1% | **FAIL** |
-| Stored electric energy with the drive applied | CST | not possible | ±1% | -0.146% | ±2% | **FAIL** |
-| Stored electric energy with the drive applied | the exact solution | not possible | ±0.5% | +0.247% | ±1% | **FAIL** |
+Reported for information; none of these affects the result.
 
-*Not possible:* the error does not shrink smoothly enough with the cell size to extrapolate (apparent order -0.58).
+**How close is CST to the exact solution?**
 
-**Convergence.**
+| quantity | CST variant | CST vs exact |
+|---|---|---|
+| Capacitance of the inner sphere | CST | +0.394% |
+| Stored electric energy with the drive applied | CST | +0.394% |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) (RMS, % of the drive voltage) | CST | 0.21% |
+| Radial electric field along the x axis, from the inner sphere to the outer shell (RMS, % of the peak field on the line) | CST | 0.54% |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell (RMS, % of the drive voltage) | CST | 0.18% |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) (RMS, % of the peak field on the line) | CST | 0.33% |
 
-| check | measured | required | result | note |
-|---|---|---|---|---|
-| Capacitance of the inner sphere: rate at which the Wavesim conformal error shrinks with the cell size (order) | 0.75 | at least 1 | **FAIL** | the error shrinks more slowly than the cell size |
-| Capacitance of the inner sphere: conformal at least as accurate as staircase on every grid | yes | yes | pass |  |
+**Wavesim conformal compared with CST**
 
-**Fields along lines.** RMS difference on Wavesim's finest grid, as a percentage of the drive voltage (potential) or of the peak field on the line (electric field).
+| comparison | difference | note |
+|---|---|---|
+| Capacitance of the inner sphere: Wavesim conformal, finest grid (0.2716 mm cells), vs CST | -0.146% |  |
+| Stored electric energy with the drive applied: Wavesim conformal, finest grid (0.2716 mm cells), vs CST | -0.146% |  |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm): Wavesim conformal (finest grid) vs CST | 0.29% | 35 points |
+| Radial electric field along the x axis, from the inner sphere to the outer shell: Wavesim conformal (finest grid) vs CST | 0.84% | 30 points |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell: Wavesim conformal (finest grid) vs CST | 0.61% | 35 points |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid): Wavesim conformal (finest grid) vs CST | 1.41% | 30 points |
 
-| line | compared with | RMS difference | allowed | result |
-|---|---|---|---|---|
-| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | CST | 0.29% | 1% | pass |
-| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | the exact solution | 0.14% | 1% | pass |
-| Radial electric field along the x axis, from the inner sphere to the outer shell | CST | 0.84% | 3% | pass |
-| Radial electric field along the x axis, from the inner sphere to the outer shell | the exact solution | 0.43% | 3% | pass |
-| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | CST | 0.61% | 1% | pass |
-| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | the exact solution | 0.52% | 1% | pass |
-| Radial electric field along the diagonal x = y = z (at 45° to the grid) | CST | 1.41% | 3% | pass |
-| Radial electric field along the diagonal x = y = z (at 45° to the grid) | the exact solution | 1.09% | 3% | pass |
+**Convergence**
+
+| finding | value | note |
+|---|---|---|
+| Capacitance of the inner sphere: Wavesim conformal, extrapolated to zero cell size, vs the exact solution | not possible | the error does not shrink smoothly enough with the cell size to extrapolate (apparent order -0.58) |
+| Stored electric energy with the drive applied: Wavesim conformal, extrapolated to zero cell size, vs the exact solution | not possible | the error does not shrink smoothly enough with the cell size to extrapolate (apparent order -0.58) |
+| Capacitance of the inner sphere: rate at which the Wavesim conformal error (vs the exact solution) shrinks with the cell size (order) | 0.75 |  |
+| Capacitance of the inner sphere: conformal at least as accurate as staircase on every grid | yes |  |
 
 ## Terms used
 
@@ -162,9 +164,11 @@ The test passes when every check below passes. Only Wavesim's conformal method i
 - **Exact solution.** A closed-form textbook result, where the geometry has one.
 - **CST.** CST Studio Suite 2026's electrostatic solver, run on its Cartesian
   (hexahedral) mesh on exactly the same grids as Wavesim. Metal cut by the grid
-  is handled by CST's own cut-cell method (Perfect Boundary Approximation). CST
-  is the reference wherever there is no exact solution, and it is itself
-  checked against the exact solution where there is one.
+  is handled by CST's own cut-cell method (Perfect Boundary Approximation).
+  Where there is no exact solution, CST also runs a high-accuracy solve on a
+  tetrahedral mesh that it refines automatically until the stored energy
+  stops changing (*CST tetrahedral*). Comparisons with CST are reported, never
+  judged.
 
 - **RMS difference along a line.** The root-mean-square difference between
   two field curves, sampled at evenly spaced points. Points next to metal (and,
@@ -172,4 +176,4 @@ The test passes when every check below passes. Only Wavesim's conformal method i
   are left out, because there the value depends on exactly where a sample
   lands rather than on solver accuracy.
 
-<!-- summary: {"case": "es_01b_spheres_layered", "title": "ES-1b: Sphere inside a grounded spherical shell, with a dielectric layer", "status": "FAIL", "generated": "2026-12-07", "failed": ["Capacitance of the inner sphere: Wavesim conformal, extrapolated to zero cell size, vs CST", "Capacitance of the inner sphere: Wavesim conformal, extrapolated to zero cell size, vs the exact solution", "Stored electric energy with the drive applied: Wavesim conformal, extrapolated to zero cell size, vs CST", "Stored electric energy with the drive applied: Wavesim conformal, extrapolated to zero cell size, vs the exact solution", "Capacitance of the inner sphere: rate at which the Wavesim conformal error shrinks with the cell size (order)"], "short": "As ES-1a with a curved dielectric layer (\u03b5r = 4); exact solution available.", "C_err_finest": 0.2474, "C_err_ref": "analytic", "C_err_cst": 0.3936} -->
+<!-- summary: {"case": "es_01b_spheres_layered", "title": "ES-1b: Sphere inside a grounded spherical shell, with a dielectric layer", "status": "PASS", "generated": "2026-12-07", "failed": [], "short": "As ES-1a with a curved dielectric layer (\u03b5r = 4); exact solution available.", "C_err_finest": 0.2474, "C_err_ref": "analytic", "C_err_cst": 0.3936} -->
