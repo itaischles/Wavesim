@@ -33,6 +33,35 @@ Two 20 × 20 × 1 mm plates with a 2 mm gap in a grounded 32 mm box; each plate 
 
 The plate faces sit at a different position within the cells on each grid (on a grid line, half-way, a quarter of the way), so neither Cartesian solver converges smoothly here. On the finest grid Wavesim and CST's hexahedral solver agree to within one part in 10⁷: for box-shaped metal at that position the two cut-cell schemes reduce to the same equations.
 
+## Magnetostatics
+
+Inductance error against CST tetrahedral, on each test's finest grid.
+
+| test | quantity | CST tetrahedral | finest cell | Wavesim | CST hex, same grid |
+|---|---|---|---|---|---|
+| MS-1 | M(coil 1, coil 2) | 4.8704 nH | 0.667 mm | +15.02% | +10.53% |
+| MS-2 | L(port) | 33.024 nH | 0.667 mm | +0.39% | +0.52% |
+
+### MS-1: Two coils on a magnetic rod
+
+Two 6 mm radius current loops, 12 mm apart on a common axis, threaded by a rod of radius 2.5 mm and length 18 mm with μr = 100; 36 mm box with flux walls. *Exercises:* current loops, mutual inductance, μr material. Finest cell 0.667 mm. Total run time for the three grids: Wavesim 7 s, CST 1798 s (including its tetrahedral reference).
+
+![MS-1: Two coils on a magnetic rod](img/ms_01_coils_core.png)
+
+Grey bands on the line plots: points within two cells of metal, a current loop or the surface of a magnetic body, left out of the RMS difference.
+
+Only the mutual inductance is compared: a zero-thickness loop's own inductance depends on the mesh. For the same reason CST's tetrahedral reference cannot refine to convergence (5 passes here), and its 4.87 nH is probably low: on finer grids (down to 0.33 mm) Wavesim gives 5.3–5.4 nH, and CST's hexahedral solver rises towards that. Wavesim averages μ at the rod's surface without regard to the field direction, which costs it accuracy here; smoothed by direction, as Wavesim already does for ε, it comes within 0.6% of CST's hexahedral result on the finest grid.
+
+### MS-2: PEC loop driven by a current port
+
+A 24 mm square loop of 2 × 2 mm PEC bar with a 6 mm gap in one side; a current port fills the gap with 1 A, which returns around the loop; 36 mm box with flux walls. *Exercises:* current port, PEC (high-frequency) inductance, sharp metal. Finest cell 0.667 mm. Total run time for the three grids: Wavesim 5 s, CST 198 s (including its tetrahedral reference).
+
+![MS-2: PEC loop driven by a current port](img/ms_02_pec_loop_port.png)
+
+Grey bands on the line plots: points within two cells of metal, a current loop or the surface of a magnetic body, left out of the RMS difference.
+
+Neither Cartesian solver converges smoothly: each grid cuts the 2 mm bar differently (on the 1 mm grid every face lies on a grid line). On every grid Wavesim and CST's hexahedral solver agree to within 3%.
+
 ## Full wave (FDTD)
 
 Error against CST's tetrahedral reference (frequency-domain solver for S-parameters, eigenmode solver for resonances), on each test's finest grid. CST hex is CST's time-domain or eigenmode solver on the same grid.

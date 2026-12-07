@@ -72,6 +72,31 @@ Full-wave cases (``"physics": "fullwave"``) carry no conductor roles and add::
 
 with result quantities ``{"freq_Hz": [..], "S11": [[re, im], ..], "S21": [..]}``
 or ``{"modes_Hz": [..]}``.
+Magnetostatic cases (``"physics": "magnetostatic"``) carry no conductor roles
+(conductors are PEC, which expels flux), may list ``"magnetics": [{"name": ..,
+"label": .., "mu_r": .., "shape": SHAPE}]`` (disjoint from everything else),
+use ``"flux_wall"`` or ``"symmetry"`` box faces, and add::
+
+    "magnetostatic": {
+        "loops": [{"name": .., "label": .., "current_A": 1.0,
+                   "path": {"type": "circle", "axis": "z", "center": [..],
+                            "radius": r, "n": 360}}],
+            # a zero-thickness current loop; positive current runs
+            # anticlockwise seen from +axis
+        "ports": [{"name": .., "label": .., "current_A": 1.0,
+                   "gap": {"type": "box", ..}, "axis": "x"|"y"|"z"}]}
+            # a current source filling the gap (a box between two conductor
+            # faces normal to ``axis``), current uniform across it and flowing
+            # from the axis-min face to the axis-max face; it returns through
+            # the conductor
+
+with ``"outputs": {"inductance": true, "energy": true, "lines": [{.., "field":
+"B"}]}`` and result quantities ``{"inductance": {"names": [..], "L_H": [[..]]},
+"energy_J": .., "lines": {name: {"B_T": [[bx, by, bz], ..]}}}``. Inductances
+are over every source, in case order (loops, then ports). A loop's own
+self-inductance depends on the mesh (the field of a zero-thickness wire
+diverges), so ``"compare": ["mutual"]`` in ``outputs`` restricts the comparison
+to the off-diagonal entries.
 """
 
 import datetime
@@ -85,11 +110,12 @@ CASE_SCHEMA = "wavesim-bench-case/1"
 RESULT_SCHEMA = "wavesim-bench-result/1"
 
 FACES = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")
-BOUNDARIES = ("ground", "symmetry")
+BOUNDARIES = ("ground", "symmetry", "flux_wall")
 ROLES = ("terminal", "ground", "floating")
 SHAPES = ("box", "sphere", "cylinder", "difference")
-PHYSICS = ("electrostatic", "fullwave")
+PHYSICS = ("electrostatic", "fullwave", "magnetostatic")
 FULLWAVE_KINDS = ("sparams", "resonance")
+LINE_FIELDS = ("phi", "E", "B")
 
 
 class SchemaError(ValueError):
@@ -138,6 +164,7 @@ def validate_case(case: dict) -> dict:
     _require(isinstance(case.get("id"), str) and case["id"], "case.id missing")
     _require(case.get("physics") in PHYSICS, f"physics must be one of {PHYSICS}")
     es = case["physics"] == "electrostatic"
+    ms = case["physics"] == "magnetostatic"
 
     dom = case.get("domain") or {}
     _vec3(dom.get("min"), "domain.min")
@@ -148,9 +175,12 @@ def validate_case(case: dict) -> dict:
     _require(set(bnd) == set(FACES), f"domain.boundary needs exactly {FACES}")
     _require(all(v in BOUNDARIES for v in bnd.values()),
              f"domain.boundary values must be in {BOUNDARIES}")
+    if ms:
+        _require(all(v in ("flux_wall", "symmetry") for v in bnd.values()),
+                 "a magnetostatic case's box faces are flux_wall or symmetry")
 
     names = set()
-    for group in ("dielectrics", "conductors"):
+    for group in ("dielectrics", "magnetics", "conductors"):
         for k, item in enumerate(case.get(group, [])):
             what = f"{group}[{k}]"
             _require(isinstance(item.get("name"), str) and item["name"],
@@ -161,6 +191,8 @@ def validate_case(case: dict) -> dict:
             validate_shape(item.get("shape"), f"{what}.shape")
             if group == "dielectrics":
                 _require(item.get("eps_r", 0) >= 1.0, f"{what}.eps_r must be >= 1")
+            elif group == "magnetics":
+                _require(item.get("mu_r", 0) > 0.0, f"{what}.mu_r must be positive")
             elif es:
                 _require(item.get("role") in ROLES, f"{what}.role must be in {ROLES}")
                 if item["role"] == "terminal":
@@ -169,6 +201,23 @@ def validate_case(case: dict) -> dict:
     if es:
         _require(any(c["role"] == "terminal" for c in case.get("conductors", [])),
                  "an electrostatic case needs at least one terminal conductor")
+    elif ms:
+        src = case.get("magnetostatic") or {}
+        loops, ports = src.get("loops", []), src.get("ports", [])
+        _require(loops or ports, "a magnetostatic case needs a loop or a port")
+        for k, lp in enumerate(loops):
+            p = lp.get("path") or {}
+            _require(p.get("type") == "circle" and p.get("axis") in ("x", "y", "z")
+                     and p.get("radius", 0) > 0 and int(p.get("n", 0)) >= 8,
+                     f"magnetostatic.loops[{k}].path must be a circle with axis, radius, n >= 8")
+            _vec3(p.get("center"), f"magnetostatic.loops[{k}].path.center")
+        for k, pt in enumerate(ports):
+            validate_shape(pt.get("gap"), f"magnetostatic.ports[{k}].gap")
+            _require(pt["gap"]["type"] == "box", f"magnetostatic.ports[{k}].gap must be a box")
+            _require(pt.get("axis") in ("x", "y", "z"), f"magnetostatic.ports[{k}].axis must be x|y|z")
+        srcs = [s["name"] for s in loops + ports]
+        _require(len(set(srcs)) == len(srcs) and all(srcs),
+                 "magnetostatic sources need unique, non-empty names")
     else:
         fw = case.get("fullwave") or {}
         _require(fw.get("kind") in FULLWAVE_KINDS,
@@ -183,7 +232,7 @@ def validate_case(case: dict) -> dict:
     out = case.get("outputs") or {}
     for k, line in enumerate(out.get("lines", [])):
         what = f"outputs.lines[{k}]"
-        _require(line.get("field") in ("phi", "E"), f"{what}.field must be phi|E")
+        _require(line.get("field") in LINE_FIELDS, f"{what}.field must be one of {LINE_FIELDS}")
         _vec3(line.get("start"), f"{what}.start")
         _vec3(line.get("end"), f"{what}.end")
         _require(isinstance(line.get("n"), int) and line["n"] >= 2,
@@ -211,6 +260,28 @@ def line_points(line: dict):
     b = np.asarray(line["end"], float)
     t = np.linspace(0.0, 1.0, line["n"])
     return t * np.linalg.norm(b - a), a[None, :] + t[:, None] * (b - a)[None, :]
+
+
+def ms_sources(case: dict) -> list:
+    """Magnetostatic source names, loops first, in case order."""
+    src = case.get("magnetostatic") or {}
+    return [s["name"] for s in src.get("loops", []) + src.get("ports", [])]
+
+
+def loop_points(loop: dict):
+    """A loop's path as an ``(n, 3)`` polyline in metres (not repeating the
+    first point), anticlockwise seen from +axis. Both solvers use these
+    points, so the two loops are the same polygon."""
+    import numpy as np
+    p = loop["path"]
+    n = int(p["n"])
+    t = 2 * np.pi * np.arange(n) / n
+    a = "xyz".index(p["axis"])
+    u, v = (a + 1) % 3, (a + 2) % 3
+    pts = np.tile(np.asarray(p["center"], float), (n, 1))
+    pts[:, u] += p["radius"] * np.cos(t)
+    pts[:, v] += p["radius"] * np.sin(t)
+    return pts
 
 
 def case_path(case_id_or_path) -> pathlib.Path:
@@ -263,6 +334,11 @@ def validate_result(res: dict) -> dict:
             _require(len(cap["maxwell_F"]) == n
                      and all(len(row) == n for row in cap["maxwell_F"]),
                      f"run {r['label']!r}: capacitance must be {n}x{n}")
+        ind = q.get("inductance")
+        if ind is not None:
+            n = len(ind["names"])
+            _require(len(ind["L_H"]) == n and all(len(row) == n for row in ind["L_H"]),
+                     f"run {r['label']!r}: inductance must be {n}x{n}")
     ref = res.get("reference_run")
     _require(ref is None or ref in labels, "result.reference_run is not a run label")
     return res

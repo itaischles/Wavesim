@@ -18,7 +18,8 @@ import numpy as np
 from . import geometry, schema, workdir
 
 EXCLUDE_CELLS = 2.0
-SECTIONS = {"electrostatic": "Electrostatics", "fullwave": "Full wave (FDTD)"}
+SECTIONS = {"electrostatic": "Electrostatics", "magnetostatic": "Magnetostatics",
+            "fullwave": "Full wave (FDTD)"}
 
 
 # ---------------------------------------------------------------------- #
@@ -35,11 +36,32 @@ def capacitances(q):
             for i, a in enumerate(n) for j, b in enumerate(n) if j >= i}
 
 
+def inductances(case, q):
+    """``{(a, b): value}`` for the compared part of the inductance matrix's
+    upper triangle (only the mutuals when a loop's self term is mesh-bound)."""
+    ind = q.get("inductance")
+    if not ind:
+        return {}
+    n = ind["names"]
+    mutual_only = "mutual" in case.get("outputs", {}).get("compare", [])
+    return {(a, b): float(ind["L_H"][i][j])
+            for i, a in enumerate(n) for j, b in enumerate(n)
+            if j > i or (j == i and not mutual_only)}
+
+
+def matrix_entries(case, q):
+    return inductances(case, q) if case["physics"] == "magnetostatic" else capacitances(q)
+
+
 def label(case, name):
-    return next((c.get("label", name) for c in case["conductors"] if c["name"] == name), name)
+    src = case.get("magnetostatic") or {}
+    items = case["conductors"] + src.get("loops", []) + src.get("ports", [])
+    return next((c.get("label", name) for c in items if c["name"] == name), name)
 
 
 def cap_label(case, a, b):
+    if case["physics"] == "magnetostatic":
+        return f"L({label(case, a)})" if a == b else f"M({label(case, a)}, {label(case, b)})"
     if a == b:
         return f"C({label(case, a)})"
     return f"C({label(case, a)}, {label(case, b)})"
@@ -55,24 +77,32 @@ _DIRS /= np.linalg.norm(_DIRS, axis=1)[:, None]
 
 
 def line_mask(case, line, dist):
-    """Points away from metal (and, for E, from dielectric boundaries)."""
+    """Points away from metal (and, for E, from dielectric boundaries; for B,
+    from permeable-body boundaries and current loops)."""
     _, pts = line_points(line)
     probe = np.concatenate([pts[:, None, :], pts[:, None, :] + dist * _DIRS[None]], axis=1)
     near = np.zeros(len(pts), bool)
     for c in case["conductors"]:
         near |= geometry.inside(c["shape"], *probe.transpose(2, 0, 1)).any(axis=1)
-    if line["field"] == "E":
-        for d in case.get("dielectrics", []):
-            ins = geometry.inside(d["shape"], *probe.transpose(2, 0, 1))
-            near |= ins.any(axis=1) & ~ins.all(axis=1)
+    bodies = {"E": case.get("dielectrics", []), "B": case.get("magnetics", [])}.get(line["field"], [])
+    for d in bodies:
+        ins = geometry.inside(d["shape"], *probe.transpose(2, 0, 1))
+        near |= ins.any(axis=1) & ~ins.all(axis=1)
+    if line["field"] == "B":
+        for lp in (case.get("magnetostatic") or {}).get("loops", []):
+            wire = schema.loop_points(lp)
+            d = np.linalg.norm(pts[:, None, :] - wire[None], axis=2).min(axis=1)
+            near |= d < dist
     return ~near
 
 
 def line_values(line, q):
-    d = np.asarray(line["end"], float) - np.asarray(line["start"], float)
-    d /= np.linalg.norm(d)
     if line["field"] == "phi":
         return np.asarray(q["phi_V"], float)
+    if line["field"] == "B":
+        return np.linalg.norm(np.asarray(q["B_T"], float), axis=1) * 1e3      # |B| in mT
+    d = np.asarray(line["end"], float) - np.asarray(line["start"], float)
+    d /= np.linalg.norm(d)
     return np.asarray(q["E_V_per_m"], float) @ d
 
 
@@ -109,13 +139,13 @@ def figure(case, wruns, hruns, tet, path):
     fig, axes = plt.subplots(1, 1 + len(lines), figsize=(4.2 * (1 + len(lines)), 3.4),
                              squeeze=False)
     ax = axes[0, 0]
-    cref = capacitances(ref)
+    cref = matrix_entries(case, ref)
     for k, (key, c0) in enumerate(cref.items()):
         col = f"C{k}"
         for runs, style, who in ((wruns, "o-", "Wavesim"), (hruns, "^--", "CST hex")):
             if len(runs) != 0:
                 h = [r["h_m"] * 1e3 for r in runs]
-                e = [abs(capacitances(r["quantities"])[key] / c0 - 1) * 100 for r in runs]
+                e = [abs(matrix_entries(case, r["quantities"])[key] / c0 - 1) * 100 for r in runs]
                 ax.loglog(h, np.maximum(e, 1e-4), style, color=col,
                           label=f"{who}, {cap_label(case, *key)}")
     hs = [r["h_m"] * 1e3 for r in wruns]
@@ -124,7 +154,7 @@ def figure(case, wruns, hruns, tet, path):
     ax.set_xticklabels([f"{h:.3g}" for h in hs])
     ax.set_xlabel("cell size [mm]")
     ax.set_ylabel("|error| vs CST tetrahedral [%]")
-    ax.set_title("Capacitance", fontsize=9)
+    ax.set_title("Inductance" if case["physics"] == "magnetostatic" else "Capacitance", fontsize=9)
     ax.grid(True, which="both", alpha=0.3)
     ax.legend(fontsize=6.5)
 
@@ -147,7 +177,7 @@ def figure(case, wruns, hruns, tet, path):
                 color="C1", label=f"Wavesim, {h_fine * 1e3:.3g} mm, RMS diff "
                 f"{100 * rms(case, line, wruns[-1]['quantities']['lines'][name], ref['lines'][name], keep):.2f}%")
         ax.set_xlabel("distance along line [mm]")
-        ax.set_ylabel("potential [V]" if line["field"] == "phi" else "E along line [V/m]")
+        ax.set_ylabel({"phi": "potential [V]", "B": "|B| [mT]"}.get(line["field"], "E along line [V/m]"))
         ax.set_title(line.get("label", name), fontsize=8.5)
         ax.grid(True, alpha=0.3)
         ax.legend(fontsize=6.5)
@@ -159,12 +189,14 @@ def figure(case, wruns, hruns, tet, path):
 
 
 def rows(case, wruns, hruns, tet, stale):
-    ref = capacitances((tet or hruns[-1])["quantities"])
-    w, c = capacitances(wruns[-1]["quantities"]), capacitances(hruns[-1]["quantities"])
+    ref = matrix_entries(case, (tet or hruns[-1])["quantities"])
+    w = matrix_entries(case, wruns[-1]["quantities"])
+    c = matrix_entries(case, hruns[-1]["quantities"])
+    unit, scale = ("nH", 1e9) if case["physics"] == "magnetostatic" else ("pF", 1e12)
     out = []
     for key, r in ref.items():
         out.append(f"| {case['title'].split(':')[0]} | {cap_label(case, *key)} | "
-                   f"{r * 1e12:.5g} pF | {wruns[-1]['h_m'] * 1e3:.3g} mm | "
+                   f"{r * scale:.5g} {unit} | {wruns[-1]['h_m'] * 1e3:.3g} mm | "
                    f"{100 * (w[key] / r - 1):+.2f}% | {100 * (c[key] / r - 1):+.2f}%"
                    + (" (out of date)" if stale else "") + " |")
     return out
@@ -330,9 +362,10 @@ def main(argv=None):
         cases = [d for d in data if d[0]["physics"] == physics]
         if not cases:
             continue
-        if physics == "electrostatic":
+        if physics in ("electrostatic", "magnetostatic"):
+            what = "Capacitance" if physics == "electrostatic" else "Inductance"
             out += [f"## {title}", "",
-                    "Capacitance error against CST tetrahedral, on each test's finest grid.", "",
+                    f"{what} error against CST tetrahedral, on each test's finest grid.", "",
                     "| test | quantity | CST tetrahedral | finest cell | Wavesim | CST hex, same grid |",
                     "|---|---|---|---|---|---|"]
             for d in cases:
@@ -349,7 +382,7 @@ def main(argv=None):
         out.append("")
         for case, wruns, hruns, tet, stale in cases:
             f = img / f"{case['id']}.png"
-            banded = (figure if physics == "electrostatic" else fd_figure)(
+            banded = (fd_figure if physics == "fullwave" else figure)(
                 case, wruns, hruns, tet, f)
             wt = sum(r["wall_s"] for r in wruns)
             ct = sum(r["wall_s"] for r in hruns) + (tet["wall_s"] if tet else 0)
@@ -359,9 +392,12 @@ def main(argv=None):
                     f"Wavesim {wt:.0f} s, CST {ct:.0f} s (including its tetrahedral reference).",
                     "", f"![{case['title']}](img/{f.name})", ""]
             if banded:
-                out += ["Grey bands on the line plots: points within two cells of metal (or, "
-                        "for the electric field, of a dielectric boundary), left out of the "
-                        "RMS difference.", ""]
+                near = {"electrostatic": "metal (or, for the electric field, of a dielectric "
+                                         "boundary)",
+                        "magnetostatic": "metal, a current loop or the surface of a "
+                                         "magnetic body"}[physics]
+                out += [f"Grey bands on the line plots: points within two cells of {near}, "
+                        "left out of the RMS difference.", ""]
             if case.get("notes"):
                 out += [case["notes"], ""]
     path = workdir.REPORTS_DIR / "CST_COMPARISON.md"
