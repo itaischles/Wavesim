@@ -134,8 +134,4 @@ The test passes when every check below passes. Only Wavesim's conformal method i
   are left out, because there the value depends on exactly where a sample
   lands rather than on solver accuracy.
 
-## Reproducing
-
-Test id `es_01a_spheres`, defined in [solver/benchmarks/cases/es_01a_spheres.json](../../../solver/benchmarks/cases/es_01a_spheres.json). Wavesim git commit `23d8861`, run 2026-12-06T16:11:31+02:00; CST run 2026-12-06T16:14:11+02:00. See [CST_BENCHMARK_PLAN.md](../CST_BENCHMARK_PLAN.md) for how to re-run.
-
-<!-- summary: {"case": "es_01a_spheres", "title": "ES-1a: Sphere inside a grounded spherical shell, vacuum", "status": "PASS", "generated": "2026-12-06", "failed": [], "short": "Curved metal surfaces in vacuum; exact solution available.", "C_err_finest": -0.0066, "C_err_ref": "analytic", "C_err_cst": 0.0121} -->
+<!-- summary: {"case": "es_01a_spheres", "title": "ES-1a: Sphere inside a grounded spherical shell, vacuum", "status": "PASS", "generated": "2026-12-07", "failed": [], "short": "Curved metal surfaces in vacuum; exact solution available.", "C_err_finest": -0.0066, "C_err_ref": "analytic", "C_err_cst": 0.0121} -->

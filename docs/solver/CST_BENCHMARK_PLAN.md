@@ -161,8 +161,9 @@ with these sections:
 It also updates `docs/solver/cst_benchmark/README.md`. Reports carry no
 machine-local paths. They are written for a Wavesim user who has not seen the
 benchmark files: quantities, conductors and lines are named in words (the
-case's `label`, `short` and `notes` fields), every report explains its terms,
-and test ids and file names appear only in a "Reproducing" footer. Wording
+case's `label`, `short` and `notes` fields), and every report explains its
+terms. Reports contain no test ids, file names or paths, and nothing about
+where files are kept. Wording
 fields are left out of the case hash, so rewording a case does not make its
 stored results stale.
 
