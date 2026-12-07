@@ -12,7 +12,7 @@ only with CST and gives no pass/fail verdicts.
   `$WAVESIM_CST_BENCH`).
 - The repository keeps the case definitions (`solver/benchmarks/cases`), the
   Wavesim-side code (`solver/benchmarks`) and **one results page**
-  (`docs/solver/cst_benchmark/README.md`, plus one figure per case).
+  (`docs/solver/cst_benchmark/CST_COMPARISON.md`, plus one figure per case).
 - Wavesim runs through the solver API only, not through FreeCAD or `runner.py`.
 - Keep it fast: 3 grids per case and a few minutes of CST time per case.
 

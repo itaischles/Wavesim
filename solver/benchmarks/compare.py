@@ -4,7 +4,7 @@
 
 Run from ``solver/``. Reads ``<workdir>/wavesim/<id>.wavesim.json`` and
 ``<workdir>/refs/<id>.cst.json`` for each case and writes
-``docs/solver/cst_benchmark/README.md`` plus one figure per case in ``img/``.
+``docs/solver/cst_benchmark/CST_COMPARISON.md`` plus one figure per case in ``img/``.
 
 The reference is CST's adaptive tetrahedral solve. CST's hexahedral solver on
 exactly Wavesim's grids is shown alongside. Nothing is judged; the page reports
@@ -129,10 +129,12 @@ def figure(case, wruns, hruns, tet, path):
     ax.legend(fontsize=6.5)
 
     h_fine = wruns[-1]["h_m"]
+    banded = False
     for ax, line in zip(axes[0, 1:], lines):
         s, _ = line_points(line)
         s = s * 1e3
         keep = line_mask(case, line, EXCLUDE_CELLS * h_fine)
+        banded = banded or not keep.all()
         ds = 0.5 * (s[1] - s[0])
         for x in s[~keep]:
             ax.axvspan(x - ds, x + ds, color="0.9", lw=0)
@@ -153,6 +155,7 @@ def figure(case, wruns, hruns, tet, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=100)
     plt.close(fig)
+    return banded
 
 
 def rows(case, wruns, hruns, tet, stale):
@@ -244,17 +247,17 @@ def fd_figure(case, wruns, hruns, tet, path):
         ax.axhline(0, color="k", lw=0.8)
         ax.plot(x, ew, "o", color="C1", label=f"Wavesim, {hmm:.3g} mm")
         ax.plot(x, ec, "^", color="r", label=f"CST hex, {hmm:.3g} mm")
-        for xi, e in zip(x, ew):
-            if np.isnan(e):
-                ax.annotate("not resolved", (xi, 0), fontsize=6, rotation=90, va="bottom")
+        miss = [xi for xi, e in zip(x, ew) if np.isnan(e)]
+        if miss:
+            ax.plot(miss, [0.0] * len(miss), "x", color="C1", ms=7, label="Wavesim: not found")
         ax.set_xlabel("CST tetrahedral resonance [GHz]")
         ax.set_ylabel("frequency error [%]")
         ax.set_title("Resonances on the finest grid", fontsize=9)
         axes[1].axis("off")
-        lines = ["mode   CST tet    Wavesim     CST hex   [GHz]"]
+        lines = [f"{'CST tet':>7}  {'Wavesim':>8}  {'CST hex':>8}  [GHz]"]
         for f, a_, b_ in zip(r, gw, gc):
-            lines.append(f"{f / 1e9:6.3f}  " + "  ".join(
-                "   --    " if v is None else f"{v / 1e9:8.4f}" for v in (a_, b_)))
+            lines.append(f"{f / 1e9:7.3f}  " + "  ".join(
+                f"{'--':>8}" if v is None else f"{v / 1e9:8.4f}" for v in (a_, b_)))
         axes[1].text(0, 1, "\n".join(lines), family="monospace", fontsize=7.5, va="top")
         keys = ("modes",)
         ylab = "max |frequency error| [%]"
@@ -294,8 +297,13 @@ def fd_rows(case, wruns, hruns, tet, stale):
         return [f"| {test} | {k}: max complex error, {band} | {h} | {mw[k]:.3f} | {mc[k]:.3f}{tag} |"
                 for k in ("S11", "S21")]
     n = len([f for f in ref["modes_Hz"] if fw["fmin"] <= f <= fw["fmax"]])
+
+    def found(run):
+        _, g = match_modes(ref["modes_Hz"], run["quantities"]["modes_Hz"], fw["fmin"], fw["fmax"])
+        k = sum(x is not None for x in g)
+        return "" if k == n else f" ({k} of {n} found)"
     return [f"| {test} | {n} resonances, {band}: max frequency error | {h} | "
-            f"{mw['modes']:.2f}% | {mc['modes']:.2f}%{tag} |"]
+            f"{mw['modes']:.2f}%{found(wruns[-1])} | {mc['modes']:.2f}%{found(hruns[-1])}{tag} |"]
 
 
 # ---------------------------------------------------------------------- #
@@ -341,20 +349,22 @@ def main(argv=None):
         out.append("")
         for case, wruns, hruns, tet, stale in cases:
             f = img / f"{case['id']}.png"
-            (figure if physics == "electrostatic" else fd_figure)(case, wruns, hruns, tet, f)
+            banded = (figure if physics == "electrostatic" else fd_figure)(
+                case, wruns, hruns, tet, f)
             wt = sum(r["wall_s"] for r in wruns)
             ct = sum(r["wall_s"] for r in hruns) + (tet["wall_s"] if tet else 0)
             out += [f"### {case['title']}", "",
                     f"{case['description']} *Exercises:* {case['short']}. Finest cell "
-                    f"{wruns[-1]['h_m'] * 1e3:.3g} mm; run time Wavesim {wt:.0f} s, CST {ct:.0f} s.",
+                    f"{wruns[-1]['h_m'] * 1e3:.3g} mm. Total run time for the three grids: "
+                    f"Wavesim {wt:.0f} s, CST {ct:.0f} s (including its tetrahedral reference).",
                     "", f"![{case['title']}](img/{f.name})", ""]
-            if physics == "electrostatic" and case.get("outputs", {}).get("lines"):
+            if banded:
                 out += ["Grey bands on the line plots: points within two cells of metal (or, "
                         "for the electric field, of a dielectric boundary), left out of the "
                         "RMS difference.", ""]
             if case.get("notes"):
                 out += [case["notes"], ""]
-    path = workdir.REPORTS_DIR / "README.md"
+    path = workdir.REPORTS_DIR / "CST_COMPARISON.md"
     path.write_text("\n".join(out), encoding="utf-8")
     print(f"{len(data)} cases -> {path}")
     return 0
