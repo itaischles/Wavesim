@@ -348,11 +348,12 @@ def main(argv=None):
                     f"{case['description']} *Exercises:* {case['short']}. Finest cell "
                     f"{wruns[-1]['h_m'] * 1e3:.3g} mm; run time Wavesim {wt:.0f} s, CST {ct:.0f} s.",
                     "", f"![{case['title']}](img/{f.name})", ""]
+            if physics == "electrostatic" and case.get("outputs", {}).get("lines"):
+                out += ["Grey bands on the line plots: points within two cells of metal (or, "
+                        "for the electric field, of a dielectric boundary), left out of the "
+                        "RMS difference.", ""]
             if case.get("notes"):
                 out += [case["notes"], ""]
-    if any(d[0]["physics"] == "electrostatic" for d in data):
-        out += ["Grey bands on the line plots: points within two cells of metal (or, for the "
-                "electric field, of a dielectric boundary), left out of the RMS difference.", ""]
     path = workdir.REPORTS_DIR / "README.md"
     path.write_text("\n".join(out), encoding="utf-8")
     print(f"{len(data)} cases -> {path}")
