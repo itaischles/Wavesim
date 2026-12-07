@@ -1,6 +1,6 @@
 # ES-1a: Sphere inside a grounded spherical shell, vacuum
 
-**Result: PASS.** On its finest grid (0.2716 mm cells, 1,462,286 unknowns, 29 s), Wavesim's result for the capacitance of the inner sphere differs from the exact value by -0.007%; CST's differs by +0.012%. Every check passes.
+**Result: PASS.** On its finest grid (0.2716 mm cells, 1,462,286 unknowns, 29 s), Wavesim's result for the capacitance of the inner sphere differs from the exact value by -0.007%; CST's on the same grid differs by -0.142%. Every check passes.
 
 This is one of the tests that compare Wavesim with the commercial solver CST Studio Suite 2026 and, where possible, with an exact textbook solution. The [overview](README.md) explains the approach. The terms used are explained at the end of this page.
 
@@ -20,10 +20,10 @@ Wavesim solves the problem on 5 grids, each 1.5 times finer than the last, with 
 
 | quantity | exact | CST | Wavesim conformal, finest grid | Wavesim conformal, extrapolated to zero cell size | Wavesim staircase, finest grid |
 |---|---|---|---|---|---|
-| Capacitance of the inner sphere [pF] | 2.2253 | 2.22557 (+0.012%) | 2.22515 (-0.007%) | 2.22538 (+0.004%) | 2.29392 (+3.084%) |
-| Stored electric energy with the drive applied [pJ] | 1.11265 | 1.11279 (+0.012%) | 1.11258 (-0.007%) | 1.11269 (+0.004%) | 1.14696 (+3.084%) |
+| Capacitance of the inner sphere [pF] | 2.2253 | 2.22601 (+0.032%) | 2.22515 (-0.007%) | 2.22538 (+0.004%) | 2.29392 (+3.084%) |
+| Stored electric energy with the drive applied [pJ] | 1.11265 | 1.113 (+0.032%) | 1.11258 (-0.007%) | 1.11269 (+0.004%) | 1.14696 (+3.084%) |
 
-Differences in brackets are against the exact solution where there is one, otherwise against CST.
+Differences in brackets are against the exact solution where there is one, otherwise against CST. The CST column is CST's own estimate for zero cell size from the same grids Wavesim used (see *Wavesim and CST on the same grids*), or its finest grid where that estimate is not possible.
 
 ### Fields along lines
 
@@ -31,10 +31,10 @@ RMS difference between the curves, on Wavesim's finest grid. Limits: 1% of the d
 
 | line | Wavesim conformal vs exact | Wavesim conformal vs CST | CST vs exact | Wavesim staircase vs exact |
 |---|---|---|---|---|
-| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | 0.01% | 0.04% | 0.04% | 0.64% |
-| Radial electric field along the x axis, from the inner sphere to the outer shell | 0.01% | 0.92% | 0.92% | 1.10% |
-| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | 0.01% | 0.04% | 0.04% | 1.21% |
-| Radial electric field along the diagonal x = y = z (at 45° to the grid) | 0.01% | 0.88% | 0.89% | 3.06% |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | 0.01% | 0.11% | 0.11% | 0.64% |
+| Radial electric field along the x axis, from the inner sphere to the outer shell | 0.01% | 0.07% | 0.06% | 1.10% |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | 0.01% | 0.10% | 0.11% | 1.21% |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) | 0.01% | 0.09% | 0.10% | 3.06% |
 
 ![Potential and field along the sample lines](img/es_01a_spheres_lines.png)
 
@@ -59,7 +59,33 @@ Both axes are logarithmic. A line parallel to the grey *order 1* line means the 
 | Wavesim conformal | 0.4074 | 109 × 109 × 109 | 432,610 | 6.7 | 0.017% |
 | Wavesim conformal | 0.2716 | 163 × 163 × 163 | 1,462,286 | 28.8 | 0.007% |
 
-For comparison, CST refined its own tetrahedral mesh 6 times, stopping when the stored energy changed by less than 0.01% between refinements. It ended with 12,601 second-order tetrahedra and took 62 s including start-up.
+## Wavesim and CST on the same grids
+
+CST's electrostatic solver was run on its Cartesian (hexahedral) mesh, on exactly the same uniform grids as Wavesim: same cell size, same grid lines, no local refinement. CST treats cells cut by metal with its own cut-cell method (Perfect Boundary Approximation), so this compares the two solvers like for like at each resolution.
+
+**Capacitance of the inner sphere [pF]**
+
+| cell size [mm] | Wavesim conformal | CST | Wavesim − CST | Wavesim vs exact | CST vs exact | CST run time [s] |
+|---|---|---|---|---|---|---|
+| 1.375 | 2.22222 | 2.22098 | +0.056% | -0.139% | -0.194% | 37 |
+| 0.9167 | 2.22312 | 2.22159 | +0.069% | -0.098% | -0.167% | 41 |
+| 0.6111 | 2.22446 | 2.21798 | +0.292% | -0.038% | -0.329% | 72 |
+| 0.4074 | 2.22492 | 2.22044 | +0.202% | -0.017% | -0.218% | 124 |
+| 0.2716 | 2.22515 | 2.22215 | +0.135% | -0.007% | -0.142% | 271 |
+
+CST's own estimate for zero cell size: 2.22601 (+0.032%) (convergence order 0.90).
+
+**Stored electric energy with the drive applied [pJ]**
+
+| cell size [mm] | Wavesim conformal | CST | Wavesim − CST | Wavesim vs exact | CST vs exact | CST run time [s] |
+|---|---|---|---|---|---|---|
+| 1.375 | 1.11111 | 1.11049 | +0.056% | -0.139% | -0.194% | 37 |
+| 0.9167 | 1.11156 | 1.1108 | +0.069% | -0.098% | -0.167% | 41 |
+| 0.6111 | 1.11223 | 1.10899 | +0.292% | -0.038% | -0.329% | 72 |
+| 0.4074 | 1.11246 | 1.11022 | +0.202% | -0.017% | -0.218% | 124 |
+| 0.2716 | 1.11258 | 1.11107 | +0.135% | -0.007% | -0.142% | 271 |
+
+CST's own estimate for zero cell size: 1.113 (+0.032%) (convergence order 0.90).
 
 ## All checks
 
@@ -69,20 +95,20 @@ The test passes when every check below passes. Only Wavesim's conformal method i
 
 | quantity | CST vs exact | allowed | result |
 |---|---|---|---|
-| Capacitance of the inner sphere | +0.012% | ±0.5% | pass |
-| Stored electric energy with the drive applied | +0.012% | ±0.5% | pass |
-| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) (RMS, % of the drive voltage) | 0.04% | 1% | pass |
-| Radial electric field along the x axis, from the inner sphere to the outer shell (RMS, % of the peak field on the line) | 0.92% | 3% | pass |
-| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell (RMS, % of the drive voltage) | 0.04% | 1% | pass |
-| Radial electric field along the diagonal x = y = z (at 45° to the grid) (RMS, % of the peak field on the line) | 0.89% | 3% | pass |
+| Capacitance of the inner sphere | +0.032% | ±0.5% | pass |
+| Stored electric energy with the drive applied | +0.032% | ±0.5% | pass |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) (RMS, % of the drive voltage) | 0.11% | 1% | pass |
+| Radial electric field along the x axis, from the inner sphere to the outer shell (RMS, % of the peak field on the line) | 0.06% | 3% | pass |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell (RMS, % of the drive voltage) | 0.11% | 1% | pass |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) (RMS, % of the peak field on the line) | 0.10% | 3% | pass |
 
 **Values.** Wavesim's estimate for zero cell size must be within the limit; its finest grid must be within twice the limit.
 
 | quantity | compared with | Wavesim at zero cell size | allowed | Wavesim on finest grid | allowed | result |
 |---|---|---|---|---|---|---|
-| Capacitance of the inner sphere | CST | -0.009% | ±1% | -0.019% | ±2% | pass |
+| Capacitance of the inner sphere | CST | -0.028% | ±1% | -0.038% | ±2% | pass |
 | Capacitance of the inner sphere | the exact solution | +0.004% | ±0.5% | -0.007% | ±1% | pass |
-| Stored electric energy with the drive applied | CST | -0.009% | ±1% | -0.019% | ±2% | pass |
+| Stored electric energy with the drive applied | CST | -0.028% | ±1% | -0.038% | ±2% | pass |
 | Stored electric energy with the drive applied | the exact solution | +0.004% | ±0.5% | -0.007% | ±1% | pass |
 
 **Convergence.**
@@ -96,13 +122,13 @@ The test passes when every check below passes. Only Wavesim's conformal method i
 
 | line | compared with | RMS difference | allowed | result |
 |---|---|---|---|---|
-| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | CST | 0.04% | 1% | pass |
+| Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | CST | 0.11% | 1% | pass |
 | Potential along the x axis, from the inner sphere (r = 10 mm) to the outer shell (r = 20 mm) | the exact solution | 0.01% | 1% | pass |
-| Radial electric field along the x axis, from the inner sphere to the outer shell | CST | 0.92% | 3% | pass |
+| Radial electric field along the x axis, from the inner sphere to the outer shell | CST | 0.07% | 3% | pass |
 | Radial electric field along the x axis, from the inner sphere to the outer shell | the exact solution | 0.01% | 3% | pass |
-| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | CST | 0.04% | 1% | pass |
+| Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | CST | 0.10% | 1% | pass |
 | Potential along the diagonal x = y = z (at 45° to the grid), from the inner sphere to the outer shell | the exact solution | 0.01% | 1% | pass |
-| Radial electric field along the diagonal x = y = z (at 45° to the grid) | CST | 0.88% | 3% | pass |
+| Radial electric field along the diagonal x = y = z (at 45° to the grid) | CST | 0.09% | 3% | pass |
 | Radial electric field along the diagonal x = y = z (at 45° to the grid) | the exact solution | 0.01% | 3% | pass |
 
 ## Terms used
@@ -123,10 +149,11 @@ The test passes when every check below passes. Only Wavesim's conformal method i
   Order 1: halving the cell size halves the error (error ∝ h). Order 2:
   halving the cell size quarters it (error ∝ h²).
 - **Exact solution.** A closed-form textbook result, where the geometry has one.
-- **CST.** CST Studio Suite 2026's electrostatic solver on a tetrahedral mesh
-  that it refines automatically until the stored energy stops changing. It is
-  the reference wherever there is no exact solution, and it is itself checked
-  against the exact solution where there is one.
+- **CST.** CST Studio Suite 2026's electrostatic solver, run on its Cartesian
+  (hexahedral) mesh on exactly the same grids as Wavesim. Metal cut by the grid
+  is handled by CST's own cut-cell method (Perfect Boundary Approximation). CST
+  is the reference wherever there is no exact solution, and it is itself
+  checked against the exact solution where there is one.
 
 - **RMS difference along a line.** The root-mean-square difference between
   two field curves, sampled at evenly spaced points. Points next to metal (and,
@@ -134,4 +161,4 @@ The test passes when every check below passes. Only Wavesim's conformal method i
   are left out, because there the value depends on exactly where a sample
   lands rather than on solver accuracy.
 
-<!-- summary: {"case": "es_01a_spheres", "title": "ES-1a: Sphere inside a grounded spherical shell, vacuum", "status": "PASS", "generated": "2026-12-07", "failed": [], "short": "Curved metal surfaces in vacuum; exact solution available.", "C_err_finest": -0.0066, "C_err_ref": "analytic", "C_err_cst": 0.0121} -->
+<!-- summary: {"case": "es_01a_spheres", "title": "ES-1a: Sphere inside a grounded spherical shell, vacuum", "status": "PASS", "generated": "2026-12-07", "failed": [], "short": "Curved metal surfaces in vacuum; exact solution available.", "C_err_finest": -0.0066, "C_err_ref": "analytic", "C_err_cst": 0.0318} -->

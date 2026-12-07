@@ -113,7 +113,7 @@ so there is a single source of truth for every geometry parameter.
   (name, primitive, potential in V or `floating` with charge in C), box
   boundaries per face (`ground`/`symmetry`), requested outputs (C matrix,
   energy, line samples with point lists, floating potentials), the Wavesim mesh
-  sweep, and the CST adaptive-mesh tolerance.
+  sweep. CST uses the same sweep.
 
 0.4 **`geometry.py`.** Turns the analytic primitives into:
 - the staircase `pec_mask` with named parts (`parts.name_pec_region`);
@@ -141,11 +141,23 @@ Richardson-extrapolated estimate (the observed order is fitted from the three
 finest levels).
 
 0.6 **`build_es_case.py`** (workdir, CST side). Reads the case JSON, builds
-the model through the API, runs the ES solver with adaptive tetrahedral
-refinement until ΔC < 0.1% between passes, and writes
-`refs\<case>.cst.json` in the neutral schema, including mesh statistics and
-run time. If it's cheap, it also saves one fixed coarse-mesh run for
-information.
+the model through the API and runs the ES solver on CST's **hexahedral (FIT +
+PBA) mesh, once per Wavesim grid size, on the identical uniform grid**: lines
+from the domain minimum every h, no snapping to geometry, no local refinement,
+no adaption. The script checks that CST's minimum and maximum edge both equal
+h. It writes `refs\<case>.cst.json` with one run per grid. CST's reference
+value is its own Richardson estimate from those grids, using the same rule as
+Wavesim's, or its finest grid if that estimate isn't possible.
+
+How the uniform grid is set up (the `Mesh` object controls only the legacy
+mesher; the current hex mesher reads `MeshSettings`):
+- `Mesh.MeshType "HexahedralFIT"` and `Mesh.Automesh "False"`;
+- global `MeshSettings`: `StepsPerBoxNear/Far` = cells across the box,
+  `UseMaxStepAbsolute "1"`, `MaxStepNear/Far` = h, `UseRatioLimitGeometry "0"`;
+- for every solid, `ItemMeshSettings`: `UseForSnapping 0`,
+  `UseEdgeRefinement 0`, `Fixpoints 0`, `UseDielectrics 0`.
+
+`--mesh tet` still runs the original single adaptive tetrahedral solve.
 
 0.7 **`compare.py`.** Reads the Wavesim result, the CST result and the
 analytical value (if any) and writes `docs/solver/cst_benchmark/<case>.md`
@@ -214,6 +226,32 @@ stored results stale.
     finest mesh, or improve how ε enters the ES operator (per-edge ε
     placement) and re-run ES-1b.
 
+### Switch of the CST reference to the hexahedral mesh
+
+At the user's request CST now runs on its Cartesian (hexahedral FIT + PBA)
+mesh, on the same uniform grids as Wavesim (section 0.6), replacing the single
+adaptive tetrahedral solve. Each case takes about 10 min of CST time; the
+finest grid (4.25 M cells) takes about 4.5 min.
+
+Capacitance error against the exact value, per grid (1.375 → 0.272 mm):
+
+| case | CST hex | Wavesim conformal |
+|---|---|---|
+| ES-1a (vacuum) | −0.19, −0.17, −0.33, −0.22, −0.14% | −0.14, −0.10, −0.04, −0.02, −0.007% |
+| ES-1b (εr = 4 layer) | +2.73, +1.46, +0.84, +0.59, +0.39% | +0.83, +0.68, +0.46, +0.37, +0.25% |
+
+- **Wavesim is closer to the exact value than CST on every grid**, in both
+  cases.
+- In vacuum, CST's hex solver levels off at about 0.2% and does not converge
+  steadily. The adaptive tetrahedral solve reached 0.012%. CST's hex value is
+  therefore a weaker reference than its tetrahedral one, although it is still
+  well inside the 0.5% check against the exact value.
+- With the dielectric layer, CST converges at roughly first order and too
+  unevenly to extrapolate, just like Wavesim. Slow convergence at a curved
+  dielectric boundary is typical of Cartesian-grid solvers.
+- ES-1a passes. ES-1b and ES-1b-ns still fail only the extrapolation and order
+  checks, which CST's own series would fail too.
+
 ## 5. ES cases
 
 All cases use vacuum unless stated, potentials of 1 V, and **Wavesim sweeps of
@@ -231,8 +269,8 @@ during Phase 0. The numbers below are starting values.
 
 Notes:
 - **Edge singularities.** Line comparisons leave out points within 2 cells
-  (Wavesim) or 2 tetrahedron edges (CST) of a metal edge or corner. E lines
-  also leave out points within 2 cells of a dielectric interface.
+  (both solvers use the same grid) of a metal edge or corner. E lines also
+  leave out points within 2 cells of a dielectric interface.
 - **Maxwell matrix convention.** Both sides report the Maxwell (short-circuit)
   matrix, with positive diagonal terms and negative off-diagonal terms.
   `schema.py` converts if CST returns the mutual form.

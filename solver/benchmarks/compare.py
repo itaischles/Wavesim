@@ -69,10 +69,11 @@ TERMS = """\
   Order 1: halving the cell size halves the error (error ∝ h). Order 2:
   halving the cell size quarters it (error ∝ h²).
 - **Exact solution.** A closed-form textbook result, where the geometry has one.
-- **CST.** CST Studio Suite 2026's electrostatic solver on a tetrahedral mesh
-  that it refines automatically until the stored energy stops changing. It is
-  the reference wherever there is no exact solution, and it is itself checked
-  against the exact solution where there is one.
+- **CST.** CST Studio Suite 2026's electrostatic solver, run on its Cartesian
+  (hexahedral) mesh on exactly the same grids as Wavesim. Metal cut by the grid
+  is handled by CST's own cut-cell method (Perfect Boundary Approximation). CST
+  is the reference wherever there is no exact solution, and it is itself
+  checked against the exact solution where there is one.
 - **Capacitance matrix.** The *Maxwell* (short-circuit) form, as measured by
   field solvers: entry (A, A) is the charge on conductor A per volt on A with
   every other conductor at 0 V; entry (A, B) is the charge on A per volt on B,
@@ -314,10 +315,47 @@ class Check:
         self.qty, self.ref, self.stage = qty, ref, stage
 
 
+def _set_scalar(q, key, value):
+    k, a, b = parse_key(key)
+    if k == "C":
+        cap = q["capacitance"]
+        cap["maxwell_F"][cap["names"].index(a)][cap["names"].index(b)] = value
+    elif k == "V":
+        q["floating_V"][a] = value
+    elif key == "energy":
+        q["energy_J"] = value
+
+
+def cst_reference(cst):
+    """The CST reference quantities and, for a grid sweep, the per-grid series.
+
+    A sweep (several runs with a cell size) gives each scalar as CST's own
+    zero-cell-size extrapolation, or its finest grid where that is not
+    possible; fields along lines always come from the finest grid."""
+    import copy
+    sweep = sorted((r for r in cst["runs"] if r.get("h_m")), key=lambda r: -r["h_m"])
+    if len(sweep) < 2:
+        run = next(r for r in cst["runs"] if r["label"] == cst["reference_run"])
+        return run["quantities"], None
+    q = copy.deepcopy(sweep[-1]["quantities"])
+    hs = [r["h_m"] for r in sweep]
+    series = {}
+    for key, (kind, _) in scalars(q).items():
+        fs = [scalars(r["quantities"])[key][1] for r in sweep]
+        ext, p = richardson(hs, fs)
+        series[key] = {"kind": kind, "h": hs, "series": fs, "extrap": ext, "order": p,
+                       "finest": fs[-1], "wall": [r["wall_s"] for r in sweep],
+                       "cells": [r.get("mesh_cells") for r in sweep]}
+        if ext is not None:
+            _set_scalar(q, key, ext)
+    return q, series
+
+
 def analyse(case, ws, cst, ana):
     refs = {}
+    cst_series = None
     if cst is not None:
-        refs["CST"] = next(r for r in cst["runs"] if r["label"] == cst["reference_run"])["quantities"]
+        refs["CST"], cst_series = cst_reference(cst)
     if ana is not None:
         refs["analytic"] = ana
     vdrive = drive_scale(case)
@@ -452,7 +490,7 @@ def analyse(case, ws, cst, ana):
                                     qty=line_label(line), ref=name, stage=line["field"]))
         lines.append(row)
     return {"refs": refs, "groups": groups, "table": table, "checks": checks, "conv": conv,
-            "best": best, "h_fine": h_fine, "lines": lines}
+            "best": best, "h_fine": h_fine, "lines": lines, "cst_series": cst_series}
 
 
 # ---------------------------------------------------------------------- #
@@ -477,20 +515,26 @@ def plots(case, A, img_dir):
                           label=GEOM_NAME[geom] + tag)
             if A["best"] == "analytic" and "CST" in A["table"][key]:
                 ref = A["table"][key]["analytic"]
-                ax.axhline(abs(A["table"][key]["CST"] - ref) / abs(ref) * 100, color="r",
-                           ls=":", label="CST (its own adaptive mesh)" + tag)
+                cs = (A["cst_series"] or {}).get(key)
+                if cs:
+                    ax.loglog(np.asarray(cs["h"]) * 1e3,
+                              np.maximum(np.abs(np.asarray(cs["series"]) - ref) / abs(ref), 1e-7) * 100,
+                              "r^:", label="CST, same grids" + tag)
+                else:
+                    ax.axhline(abs(A["table"][key]["CST"] - ref) / abs(ref) * 100, color="r",
+                               ls=":", label="CST" + tag)
         if GATE in A["groups"]:
             h = np.asarray(sorted(r["h_m"] for r in A["groups"][GATE])) * 1e3
             ax.loglog(h, 1.0 * (h / h[0]), color="0.6", lw=0.8,
                       label="slope of order 1 (error ∝ h)")
             ax.loglog(h, 1.0 * (h / h[0]) ** 2, color="0.6", lw=0.8, ls="--",
                       label="slope of order 2 (error ∝ h²)")
-        ax.set_xlabel("Wavesim cell size h [mm]")
+        ax.set_xlabel("cell size h [mm]")
         ax.set_ylabel("capacitance error vs "
                       + ("exact solution" if A["best"] == "analytic" else "CST") + " [%]")
         ax.grid(True, which="both", alpha=0.3)
         ax.legend(fontsize=7)
-        ax.set_title("Capacitance error as the Wavesim grid is refined")
+        ax.set_title("Capacitance error as the grid is refined")
         fig.tight_layout()
         f = img_dir / f"{case['id']}_convergence.png"
         fig.savefig(f, dpi=110)
@@ -561,7 +605,10 @@ def headline(case, A, passed, cst, stale):
              f"{qty_label(case, key)[0].lower() + qty_label(case, key)[1:]} differs from "
              + ("the exact value" if best == "analytic" else "CST") + f" by {e:+.3f}%")
         if best == "analytic" and "CST" in row:
-            s += f"; CST's differs by {100 * (row['CST'] - row[best]) / abs(row[best]):+.3f}%"
+            cs = (A.get("cst_series") or {}).get(key)
+            cv = cs["finest"] if cs else row["CST"]
+            s += (f"; CST's{' on the same grid' if cs else ''} differs by "
+                  f"{100 * (cv - row[best]) / abs(row[best]):+.3f}%")
         out.append(s + ".")
         break
     if stale:
@@ -644,7 +691,9 @@ def report(case, ws, cst, A, stale):
         cells.append(_val(s["finest"], kind) + _rel(s["finest"], ref, kind) if s else "")
         L.append("| " + " | ".join(cells) + " |")
     L += ["", "Differences in brackets are against the exact solution where there is one, "
-          "otherwise against CST.", ""]
+          "otherwise against CST. The CST column is CST's own estimate for zero cell size from "
+          "the same grids Wavesim used (see *Wavesim and CST on the same grids*), or its finest "
+          "grid where that estimate is not possible.", ""]
 
     if A["lines"]:
         L += ["### Fields along lines", "",
@@ -687,15 +736,42 @@ def report(case, ws, cst, A, stale):
             L.append(f"| {GEOM_NAME[geom]} | {_mm(r['h_m'])} | {' × '.join(map(str, r['cells']))} | "
                      f"{r['unknowns']:,} | {r['wall_s']:.1f} | " + " | ".join(errs) + " |")
     L.append("")
-    if cst:
-        st = cst["solver"].get("settings", {})
-        run = cst["runs"][0]
-        hist = cst["solver"].get("adaptive_history", {})
-        passes = len(hist.get("Energy", {}).get("y", [])) or "?"
-        L += [f"For comparison, CST refined its own tetrahedral mesh {passes} times, stopping when "
-              f"the stored energy changed by less than {100 * st.get('accuracy', 0):.2g}% between "
-              f"refinements. It ended with {run.get('tetrahedra'):,} second-order tetrahedra and "
-              f"took {run['wall_s']:.0f} s including start-up.", ""]
+    cs_all = A.get("cst_series") or {}
+    if cst and cs_all:
+        same = ["## Wavesim and CST on the same grids", "",
+                "CST's electrostatic solver was run on its Cartesian (hexahedral) mesh, on exactly "
+                "the same uniform grids as Wavesim: same cell size, same grid lines, no local "
+                "refinement. CST treats cells cut by metal with its own cut-cell method (Perfect "
+                "Boundary Approximation), so this compares the two solvers like for like at each "
+                "resolution.", ""]
+        for key, cs in sorted(cs_all.items()):
+            row = A["table"].get(key, {})
+            w = row.get(GATE)
+            if not w or len(w["h"]) != len(cs["h"]):
+                continue
+            kind = cs["kind"]
+            exact = row.get("analytic")
+            hdr = (f"**{qty_label(case, key)} [{unit(kind)}]**", "",
+                   "| cell size [mm] | Wavesim conformal | CST | Wavesim − CST"
+                   + (" | Wavesim vs exact | CST vs exact" if exact is not None else "")
+                   + " | CST run time [s] |",
+                   "|---|---|---|---" + ("|---|---" if exact is not None else "") + "|---|")
+            same += list(hdr)
+            for i, h in enumerate(cs["h"]):
+                wv, cv = w["series"][i], cs["series"][i]
+                cells = [_mm(h), _val(wv, kind), _val(cv, kind),
+                         _err_text(kind, wv - cv, cv)]
+                if exact is not None:
+                    cells += [_err_text(kind, wv - exact, exact), _err_text(kind, cv - exact, exact)]
+                cells.append(f"{cs['wall'][i]:.0f}")
+                same.append("| " + " | ".join(cells) + " |")
+            ext = ("not possible" if cs["extrap"] is None else
+                   _val(cs["extrap"], kind) + (_rel(cs["extrap"], exact, kind) if exact is not None else ""))
+            same += ["", f"CST's own estimate for zero cell size: {ext}"
+                     + ("" if cs["extrap"] is None else f" (convergence order {cs['order']:.2f})")
+                     + (". Where it is not possible, CST's finest grid is used as the reference."
+                        if cs["extrap"] is None else "."), ""]
+        L += same
 
     if case.get("notes"):
         L += ["## Notes", "", case["notes"], ""]
@@ -781,9 +857,10 @@ INDEX_INTRO = """\
 These reports test Wavesim's solvers against **CST Studio Suite 2026**, a
 widely used commercial electromagnetic solver, and, where the geometry allows
 it, against **exact textbook solutions**. Each test is a small, well-defined
-problem. Wavesim solves it on a series of ever finer grids, so the reports show
-both how close Wavesim gets and how its accuracy improves with grid
-resolution.
+problem. Wavesim solves it on a series of ever finer grids, and CST solves it
+on exactly the same grids with its Cartesian (hexahedral) mesh, so the reports
+compare the two solvers like for like at each resolution, and show how each
+one's accuracy improves as the grid is refined.
 
 So far the tests cover the **electrostatic solver**: conductors held at fixed
 voltages, and the capacitance, stored energy and fields that result. Tests of
@@ -800,6 +877,8 @@ describes the problem in words and gives the results:
   straight lines through the problem, with their RMS differences.
 - **How the result improves as the grid is refined:** the error at each grid
   size. This shows how much grid resolution a given accuracy needs.
+- **Wavesim and CST on the same grids:** the two solvers' values side by side
+  for each grid size.
 - **All checks:** every pass/fail criterion with its measured value and its
   limit.
 
@@ -808,8 +887,9 @@ uses by default. Its simpler **staircase** treatment is shown alongside to show
 what the conformal method gains. The pass limits are **1%** from CST and
 **0.5%** from the exact solution for capacitance and energy, using Wavesim's
 estimate for an infinitely fine grid; twice that for the finest grid actually
-run. CST's own result is first checked against the exact solution, so a test
-only counts when the reference is right.
+run. CST's reference value is its own estimate for an infinitely fine grid
+from the same grids, and it is first checked against the exact solution, so a
+test only counts when the reference is right.
 
 ## Results
 """
