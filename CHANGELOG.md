@@ -68,6 +68,11 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
   subpixel materials are affected, in the solver and in the voxeliser. Metal
   cells are left out of the snapped averages, so edges beside a conductor keep
   the dielectric's value.
+- Modal (TEM) ports now measure their current on the same plane as their
+  voltage. The current was read half a cell inside the port, which made every
+  port report a reflection of about k·h/4 that was not there (about −32 dB at
+  10 GHz with 0.5 mm cells) and shifted S21's phase by half a cell. On a line
+  the grid represents exactly, |S11| now falls from 0.026 to 0.001 at 0.5 mm.
 
 ## [0.3.0]
 
