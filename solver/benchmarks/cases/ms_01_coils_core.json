@@ -1,0 +1,142 @@
+{
+ "schema": "wavesim-bench-case/1",
+ "id": "ms_01_coils_core",
+ "title": "MS-1: Two coils on a magnetic rod",
+ "short": "current loops, mutual inductance, μr material",
+ "physics": "magnetostatic",
+ "description": "Two 6 mm radius current loops, 12 mm apart on a common axis, threaded by a rod of radius 2.5 mm and length 18 mm with μr = 100; 36 mm box with flux walls.",
+ "domain": {
+  "min": [
+   -0.018,
+   -0.018,
+   -0.018
+  ],
+  "max": [
+   0.018,
+   0.018,
+   0.018
+  ],
+  "boundary": {
+   "xmin": "flux_wall",
+   "xmax": "flux_wall",
+   "ymin": "flux_wall",
+   "ymax": "flux_wall",
+   "zmin": "flux_wall",
+   "zmax": "flux_wall"
+  }
+ },
+ "magnetics": [
+  {
+   "name": "rod",
+   "label": "rod",
+   "mu_r": 100.0,
+   "shape": {
+    "type": "cylinder",
+    "axis": "z",
+    "center": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "radius": 0.0025,
+    "length": 0.018
+   }
+  }
+ ],
+ "conductors": [],
+ "magnetostatic": {
+  "loops": [
+   {
+    "name": "coil1",
+    "label": "coil 1",
+    "current_A": 1.0,
+    "path": {
+     "type": "circle",
+     "axis": "z",
+     "center": [
+      0.0,
+      0.0,
+      -0.006
+     ],
+     "radius": 0.006,
+     "n": 360
+    }
+   },
+   {
+    "name": "coil2",
+    "label": "coil 2",
+    "current_A": 1.0,
+    "path": {
+     "type": "circle",
+     "axis": "z",
+     "center": [
+      0.0,
+      0.0,
+      0.006
+     ],
+     "radius": 0.006,
+     "n": 360
+    }
+   }
+  ]
+ },
+ "outputs": {
+  "inductance": true,
+  "energy": true,
+  "compare": [
+   "mutual"
+  ],
+  "lines": [
+   {
+    "name": "axis",
+    "label": "B along the axis (through the rod)",
+    "field": "B",
+    "start": [
+     0.0,
+     0.0,
+     -0.017
+    ],
+    "end": [
+     0.0,
+     0.0,
+     0.017
+    ],
+    "n": 69
+   },
+   {
+    "name": "mid",
+    "label": "B across the mid-plane between the coils",
+    "field": "B",
+    "start": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "end": [
+     0.017,
+     0.0,
+     0.0
+    ],
+    "n": 35
+   }
+  ]
+ },
+ "wavesim": {
+  "mesh": {
+   "axis": "x",
+   "cells_across": [
+    24,
+    36,
+    54
+   ]
+  },
+  "geometries": [
+   "conformal"
+  ],
+  "method": "auto",
+  "rtol": 1e-10,
+  "face_subsamples": 16,
+  "eps_oversample": 4
+ },
+ "notes": "Only the mutual inductance is compared: a zero-thickness loop's own inductance depends on the mesh. For the same reason CST's tetrahedral reference cannot refine to convergence (5 passes here), and its 4.87 nH is probably low: on finer grids (down to 0.33 mm) Wavesim gives 5.3–5.4 nH, and CST's hexahedral solver rises towards that. Wavesim averages μ at the rod's surface without regard to the field direction, which costs it accuracy here; smoothed by direction, as Wavesim already does for ε, it comes within 0.6% of CST's hexahedral result on the finest grid."
+}

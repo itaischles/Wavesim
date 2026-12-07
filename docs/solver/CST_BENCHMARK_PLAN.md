@@ -58,11 +58,15 @@ API (hexahedral grid control, result names) are in the scratch folder's
 | ES | ES-2 parallel plates with fringing | sharp edges, 2 × 2 capacitance matrix | done |
 | FDTD | FD-1 coax with a dielectric bead | TEM ports, S-parameters | done |
 | FDTD | FD-2 cavity with a dielectric sphere | resonant frequencies | done |
-| MS | 2–3 cases (e.g. coax current port, loop pair, μr core) | inductance, μr materials | next |
+| MS | MS-1 two coils on a μr = 100 rod | current loops, mutual inductance, μr | done |
+| MS | MS-2 PEC loop driven by a current port | current port, PEC inductance | done |
 
-MS needs its own CST driver script. Wavesim's magnetostatic solver
-gives external inductance only (PEC excludes the field), so the CST models must
-use PEC conductors.
+CST side (`build_ms_case.py`, outside the repo): loops are current paths on
+the case's own polygon; a port is a stranded coil segment filling the gap
+(tetrahedral) or parallel current paths on grid lines across it
+(hexahedral, which takes no coil segments). Current paths add hexahedral mesh
+lines at their extents, so every source extent sits on a grid line shared
+by all three grids.
 
 ## Findings so far
 
@@ -85,4 +89,11 @@ use PEC conductors.
   0.002 on the same grids); FD-2 resonances 0.26% → 0.15% from CST.
 - Open: merging sliver cut cells into their neighbours would remove the
   need for both the clamp and the shorter step. Not done yet.
-- Wavesim runs each case in under 20 s; CST takes 2–4 min.
+- Magnetostatics: a PEC loop's inductance agrees within 0.5% of the
+  reference for both grid solvers. The μr rod case shows a Wavesim
+  limitation: μ is averaged at a magnetic body's surface without regard to
+  the field direction (arithmetic over each H box). Smoothing it by
+  direction, as Wavesim does for ε (Kottke), cut the mutual-inductance
+  error several-fold in a side test. Open, not fixed yet. CST's tetrahedral
+  reference for wire loops cannot converge, so MS-1's reference is weak.
+- Wavesim runs each case in under 30 s; CST takes 2–30 min.

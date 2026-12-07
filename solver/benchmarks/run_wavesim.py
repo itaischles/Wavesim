@@ -84,7 +84,96 @@ def sample_line(sol, grid, case, line):
     return {"E_V_per_m": np.stack(comps, axis=1).tolist()}
 
 
+def _node_closure(cells):
+    """Every node a corner of some cell in ``cells`` (runner.py's rule)."""
+    nodes = np.array(cells, dtype=bool)
+    for axis in range(3):
+        lo, hi = [slice(None)] * 3, [slice(None)] * 3
+        lo[axis], hi[axis] = slice(0, -1), slice(1, None)
+        grown = nodes.copy()
+        grown[tuple(hi)] |= nodes[tuple(lo)]
+        nodes = grown
+    return nodes
+
+
+def _port_masks(grid, case, port):
+    """``(terminal_a, terminal_b, channel)`` as the workbench builds them: the
+    gap's cells (centre inside, PEC removed), and where the gap meets PEC,
+    each node assigned to the nearer of the gap's two faces."""
+    from wavesim_solver.parts import pec_node_mask
+    xc, yc, zc = geometry.cell_centres(grid, case)
+    X, Y, Z = np.meshgrid(xc, yc, zc, indexing="ij")
+    channel = geometry.inside(port["gap"], X, Y, Z)
+    if grid.pec_mask is not None:
+        channel &= ~np.asarray(grid.pec_mask, bool)
+    if not channel.any():
+        raise ValueError(f"port {port['name']!r}: no cell centre in the gap at "
+                         f"h = {grid.dx:g} m")
+    touch = _node_closure(channel) & np.asarray(pec_node_mask(grid), bool)
+    a = "xyz".index(port["axis"])
+    nodes = geometry.world_nodes(grid, case)[a]
+    idx = np.nonzero(touch)
+    pos = nodes[idx[a]]
+    d_a = np.abs(pos - port["gap"]["min"][a])
+    d_b = np.abs(pos - port["gap"]["max"][a])
+    ta, tb = np.zeros_like(touch), np.zeros_like(touch)
+    ta[tuple(i[d_a < d_b] for i in idx)] = True
+    tb[tuple(i[d_b < d_a] for i in idx)] = True
+    return ta, tb, channel
+
+
+def _magnetostatics(grid, case):
+    from wavesim_solver.magnetostatics import Magnetostatics
+    ms = Magnetostatics(grid)
+    lo = np.asarray(grid.bench_origin, float)
+    src = case["magnetostatic"]
+    for lp in src.get("loops", []):
+        ms.add_loop(lp["name"], schema.loop_points(lp) - lo, float(lp.get("current_A", 1.0)))
+    for pt in src.get("ports", []):
+        ta, tb, ch = _port_masks(grid, case, pt)
+        ms.add_port(pt["name"], ta, tb, ch, float(pt.get("current_A", 1.0)))
+    return ms
+
+
+def sample_B(sol, grid, case, line):
+    _, pts = schema.line_points(line)
+    axes = _node_axes(grid, case)
+    comps = [RegularGridInterpolator(axes, np.asarray(c), bounds_error=False,
+                                     fill_value=np.nan)(pts) for c in sol.B_nodes]
+    return {"B_T": np.stack(comps, axis=1).tolist()}
+
+
+def run_level_ms(case, h, geom, log=print):
+    cfg = case["wavesim"]
+    solve_kw = {"method": cfg.get("method", "auto"), "rtol": cfg.get("rtol", 1e-10)}
+    out = case.get("outputs", {})
+    bc = dict(case["domain"]["boundary"])
+    t0 = time.perf_counter()
+    grid = geometry.build_grid(case, h, geom)
+    ms = _magnetostatics(grid, case)
+    t_build = time.perf_counter() - t0
+    names = schema.ms_sources(case)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        L, sol = ws.inductance_matrix(ms, names, boundary=bc, return_solution=True, **solve_kw)
+    q = {"inductance": {"names": list(names), "L_H": np.asarray(L.matrix).tolist()}}
+    if out.get("energy"):
+        q["energy_J"] = float(sol.energy)
+    if out.get("lines"):
+        q["lines"] = {line["name"]: sample_B(sol, grid, case, line) for line in out["lines"]}
+    wall = time.perf_counter() - t0
+    log(f"  {geom:9s} h={h * 1e3:8.4f} mm cells={grid.Nx}x{grid.Ny}x{grid.Nz} "
+        f"unknowns={sol.n_unknowns} iters={sol.iterations} build={t_build:.1f}s "
+        f"total={wall:.1f}s L={np.asarray(L.matrix).ravel()}")
+    return {"label": f"{geom} h={h * 1e3:.4g}mm", "geometry": geom, "h_m": h,
+            "cells": [grid.Nx, grid.Ny, grid.Nz], "unknowns": int(sol.n_unknowns),
+            "method": sol.method, "wall_s": wall,
+            "timing_s": {"build": t_build, "solve": wall - t_build}, "quantities": q}
+
+
 def run_level(case, h, geom, log=print):
+    if case["physics"] == "magnetostatic":
+        return run_level_ms(case, h, geom, log)
     cfg = case["wavesim"]
     solve_kw = {"method": cfg.get("method", "auto"), "rtol": cfg.get("rtol", 1e-10)}
     out = case.get("outputs", {})

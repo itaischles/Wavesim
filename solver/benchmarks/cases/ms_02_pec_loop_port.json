@@ -1,0 +1,157 @@
+{
+ "schema": "wavesim-bench-case/1",
+ "id": "ms_02_pec_loop_port",
+ "title": "MS-2: PEC loop driven by a current port",
+ "short": "current port, PEC (high-frequency) inductance, sharp metal",
+ "physics": "magnetostatic",
+ "description": "A 24 mm square loop of 2 × 2 mm PEC bar with a 6 mm gap in one side; a current port fills the gap with 1 A, which returns around the loop; 36 mm box with flux walls.",
+ "domain": {
+  "min": [
+   -0.018,
+   -0.018,
+   -0.018
+  ],
+  "max": [
+   0.018,
+   0.018,
+   0.018
+  ],
+  "boundary": {
+   "xmin": "flux_wall",
+   "xmax": "flux_wall",
+   "ymin": "flux_wall",
+   "ymax": "flux_wall",
+   "zmin": "flux_wall",
+   "zmax": "flux_wall"
+  }
+ },
+ "conductors": [
+  {
+   "name": "loop",
+   "label": "loop",
+   "shape": {
+    "type": "difference",
+    "base": {
+     "type": "box",
+     "min": [
+      -0.012,
+      -0.012,
+      -0.001
+     ],
+     "max": [
+      0.012,
+      0.012,
+      0.001
+     ]
+    },
+    "minus": [
+     {
+      "type": "box",
+      "min": [
+       -0.01,
+       -0.01,
+       -0.0015
+      ],
+      "max": [
+       0.01,
+       0.01,
+       0.0015
+      ]
+     },
+     {
+      "type": "box",
+      "min": [
+       0.01,
+       0.0,
+       -0.0015
+      ],
+      "max": [
+       0.0125,
+       0.006,
+       0.0015
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "magnetostatic": {
+  "ports": [
+   {
+    "name": "port",
+    "label": "port",
+    "current_A": 1.0,
+    "axis": "y",
+    "gap": {
+     "type": "box",
+     "min": [
+      0.01,
+      0.0,
+      -0.001
+     ],
+     "max": [
+      0.012,
+      0.006,
+      0.001
+     ]
+    }
+   }
+  ]
+ },
+ "outputs": {
+  "inductance": true,
+  "energy": true,
+  "lines": [
+   {
+    "name": "axis",
+    "label": "B along the loop axis",
+    "field": "B",
+    "start": [
+     0.0,
+     0.0,
+     -0.017
+    ],
+    "end": [
+     0.0,
+     0.0,
+     0.017
+    ],
+    "n": 69
+   },
+   {
+    "name": "across",
+    "label": "B across the loop plane (y = −4 mm)",
+    "field": "B",
+    "start": [
+     -0.017,
+     -0.004,
+     0.0
+    ],
+    "end": [
+     0.017,
+     -0.004,
+     0.0
+    ],
+    "n": 69
+   }
+  ]
+ },
+ "wavesim": {
+  "mesh": {
+   "axis": "x",
+   "cells_across": [
+    24,
+    36,
+    54
+   ]
+  },
+  "geometries": [
+   "conformal"
+  ],
+  "method": "auto",
+  "rtol": 1e-10,
+  "face_subsamples": 16,
+  "eps_oversample": 4
+ },
+ "notes": "Neither Cartesian solver converges smoothly: each grid cuts the 2 mm bar differently (on the 1 mm grid every face lies on a grid line). On every grid Wavesim and CST's hexahedral solver agree to within 3%."
+}

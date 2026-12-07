@@ -260,6 +260,16 @@ def build_grid(case, h, geometry="conformal", pad_lo=(0, 0, 0), pad_hi=(1, 1, 1)
             grid, lambda X, Y, Z, s=s: inside(s, X + lo[0], Y + lo[1], Z + lo[2]),
             float(d["eps_r"]), (blo[0], bhi[0]), (blo[1], bhi[1]), (blo[2], bhi[2]),
             oversample=oversample)
+    for d in case.get("magnetics", []):
+        # Same smoothing as a dielectric (mu averaged over each H component's
+        # own box); the permittivity stays the background's.
+        s = d["shape"]
+        blo, bhi = bbox(s)
+        blo, bhi = blo - lo, bhi - lo
+        ws.smooth_shape_region(
+            grid, lambda X, Y, Z, s=s: inside(s, X + lo[0], Y + lo[1], Z + lo[2]),
+            eps_bg, (blo[0], bhi[0]), (blo[1], bhi[1]), (blo[2], bhi[2]),
+            oversample=oversample, mu_r=float(d["mu_r"]))
 
     xc, yc, zc = cell_centres(grid, case)
     X, Y, Z = np.meshgrid(xc, yc, zc, indexing="ij")
