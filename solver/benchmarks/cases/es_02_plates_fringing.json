@@ -122,5 +122,5 @@
   "face_subsamples": 16,
   "eps_oversample": 4
  },
- "notes": "The plate faces sit at a different position within the cells on each grid (on a grid line, half-way, a quarter of the way), so neither Cartesian solver converges smoothly here. On the finest grid Wavesim and CST's hexahedral solver agree to about 1e-7: for box-shaped metal at that position the two cut-cell schemes reduce to the same equations."
+ "notes": "The plate faces sit at a different position within the cells on each grid (on a grid line, half-way, a quarter of the way), so neither Cartesian solver converges smoothly here. On the finest grid Wavesim and CST's hexahedral solver agree to within one part in 10⁷: for box-shaped metal at that position the two cut-cell schemes reduce to the same equations."
 }

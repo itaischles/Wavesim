@@ -74,5 +74,6 @@
    "conformal"
   ],
   "eps_oversample": 4
- }
+ },
+  "notes": "Two modes, at 13.21 and 13.25 GHz, are 31 MHz apart. Wavesim's 20 ns run only separates peaks about 50 MHz apart, so its single peak there is matched to the nearer mode and the other is not found. CST's eigenmode solver finds modes directly and has no such limit. A longer run would resolve both."
 }
