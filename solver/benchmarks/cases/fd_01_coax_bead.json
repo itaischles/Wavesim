@@ -134,5 +134,5 @@
   "face_subsamples": 16,
   "eps_oversample": 4
  },
- "notes": "S21 agrees to within 0.01, but Wavesim's S11 phase is off as if the bead sat about 0.9 cells closer to port 1 than it does, on every grid (0.46, 0.30, 0.20 mm at 0.5, 0.33, 0.22 mm cells), so the S11 error falls only in proportion to the cell size and grows with frequency. CST's Cartesian solver on the same grids shows no such shift. The likely cause is the one also seen in the electrostatic sphere test: Wavesim stores one permittivity per cell, while the transverse electric field sits on the cell faces along the line, so each dielectric boundary normal to the field is displaced by about half a cell. Placing the bead without smoothing only reduces the shift to about 0.7 cells."
+ "notes": "On the finest grid S11 and S21 are both within about 0.02 of CST's tetrahedral result. Most of that comes from Wavesim's TEM ports, not the bead: the same line without the bead already shows |S11| ≈ 0.013 and an S21 phase offset equal to about 0.06 mm of line. Before Wavesim placed ε at each field component's own position, the bead's boundaries sat half a cell off, which shifted S11's phase by about 0.9 cells and happened to cancel the port's S21 offset."
 }

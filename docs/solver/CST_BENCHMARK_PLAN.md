@@ -69,11 +69,14 @@ use PEC conductors.
 - On a uniform grid, Wavesim's conformal method is more accurate than CST's
   hexahedral solver at every grid size tried.
 - A curved dielectric boundary converges at roughly first order in both
-  solvers. Wavesim's subpixel smoothing puts ε at cell centres rather than on
-  cell edges, which limits it to a few tenths of a percent at practical
-  resolutions.
-- Full wave: resonances agree within 0.26% (better than CST hex on the same
-  grid); S21 agrees within 0.01. S11's phase is shifted by about one cell,
-  which points to the same per-cell permittivity convention: a dielectric
-  boundary normal to the field ends up about half a cell out of place.
+  solvers.
+- The benchmark exposed a Wavesim bug: ε was set per cell, so every
+  dielectric boundary sat half a cell off for the field components that
+  cross it. Fixed on `fix/permittivity` (each component now averages over
+  its own Yee box). Effect here: FD-2 resonances 0.26% → 0.15% from CST,
+  FD-1 S11 0.035 → 0.023 (phase error at 10 GHz 3.7° → 0.2°).
+- FD-1 S21 moved from 0.008 to 0.022 because the old bead shift had been
+  cancelling an offset in Wavesim's TEM ports. An air line alone shows
+  |S11| ≈ 0.013 and an S21 phase offset of about 0.06 mm. That port
+  error is the largest one left in the full-wave tests.
 - Wavesim runs each case in under 20 s; CST takes 2–4 min.

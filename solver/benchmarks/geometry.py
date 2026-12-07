@@ -3,8 +3,8 @@
 Each conductor becomes a named PEC part (staircase: the cells whose centre is
 inside it) and, for the conformal path, contributes to the six Dey-Mittra open
 fractions. Dielectrics are placed with subpixel smoothing on both paths
-(``wavesim.eps_smoothing = "subpixel"``, the default) or by cell centre
-(``"none"``), so the staircase/conformal switch changes only the conductors.
+(``wavesim.eps_smoothing = "subpixel"``, the default) or snapped to whole
+cells (``"none"``), so the staircase/conformal switch changes only the conductors.
 
 Open fractions are computed from exact chords. Every primitive's intersection
 with an axis-parallel line is one closed-form interval, so an edge's covered
