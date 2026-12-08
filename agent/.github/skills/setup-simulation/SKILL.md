@@ -71,10 +71,10 @@ Log), or when setup items change. If the approval is missing, go back to
      no background gap there; set that face's spacing 0 and let the line end on
      it);
    - SPICE: `add_lumped_port(drive="spice", netlist=...)` or
-     `add_waveguide_port(drive_mode="spice", netlist=...)` — a waveguide port's
-     SPICE drive is a launch on an interior plane and its face is **forced to PML** (the
-     line must continue into the absorber). The netlist must be a file the user
-     provides inside the project (the agent cannot write it).
+     `add_waveguide_port(drive_mode="spice", netlist=...)` — the netlist drives
+     the one conductor row with `drive=True`; the face stays the port (no PML).
+     The netlist must be a file the user provides inside the project (the agent
+     cannot write it).
    - Retune later with `set_excitation(object, excitation, index)`.
    **Excitation dict:** `{"type": "gaussian"|"gaussian_sine"|"sine"|"sinusoid"|"rect", ...}`
    with only the keys the type uses: `fmax` [Hz] (gaussian bandwidth,

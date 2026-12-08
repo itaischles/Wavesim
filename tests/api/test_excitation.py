@@ -326,23 +326,22 @@ class WaveguidePortTests(ExcitationTestCase):
         self.assertEqual(port.Excitation2, exc.LABELS[exc.GAUSSIAN])
 
         spice = api.add_waveguide_port(sim, face="z1", drive_mode="spice",
-                                   netlist="C:/circuits/load.cir",
-                                   node_plus="in", conductor_index=1,
-                                   fields="E")
+                                       netlist="C:/circuits/load.cir",
+                                       node_plus="in")
         self.assertEqual(spice.ExcitationMode, waveguide_mod.MODE_SPICE)
         self.assertEqual(spice.Netlist, "C:/circuits/load.cir")
         self.assertEqual(spice.NodePlus, "in")
-        self.assertEqual(spice.Fields, "E")
-        self.assertEqual(spice.Conductor, 1)
-        dom = domain_mod.find_domain(sim)
-        self.assertEqual(str(getattr(dom, domain_mod._FACE_TO_PROP["z1"])),
-                         "PML")
+        self.assertEqual(list(spice.Energized), [True, False])
+        self.assertIn("z1", domain_mod.waveguide_port_faces(sim))
         self.assertEqual(spice.Label, "Waveguide Port (z1, load.cir)")
-        spec = waveguide_mod.spice_tem_spec(spice, (0.0, 0.0, 0.0))
-        self.assertEqual(spec["kind"], "tem")
-        self.assertEqual(spec["nodes"], ["in", "0"])
-        self.assertFalse(spec["directional"])
-        self.assertEqual(spec["conductor_id"], 1)
+        # The netlist drives the ticked row; the other row only terminates.
+        driven, passive = waveguide_mod.waveguide_port_specs(
+            spice, (0.0, 0.0, 0.0))
+        self.assertEqual(driven["drive"], "spice")
+        self.assertEqual(driven["nodes"], ["in", "0"])
+        self.assertNotIn("excitation", driven)
+        self.assertEqual(passive["drive"], "waveform")
+        self.assertEqual(passive["excitation"]["amplitude"], 0.0)
 
     def test_add_waveguide_port_validation(self):
         sim = self.new_sim()
@@ -358,6 +357,8 @@ class WaveguidePortTests(ExcitationTestCase):
             dict(drive_mode="spice"),
             dict(drive_mode="spice", netlist="a.cir",
                  excitation={"type": "gaussian"}),
+            dict(drive_mode="spice", netlist="a.cir",
+                 conductors=["RodA", "RodB"]),
             dict(netlist="a.cir"),
             dict(conductor_index=-1),
             dict(conductors=[{"body": "RodA", "colour": 1}]),

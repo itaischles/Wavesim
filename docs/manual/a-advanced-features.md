@@ -27,7 +27,7 @@ Section 8.2:
   bare E sheet that radiates both ways, half of it into the absorber behind.
 
 On OK the launch face is set to PML, and the Domain panel shows it as
-`Port / beam (absorbing)` ([Section 6.2](06-domain-and-mesh.md#62-boundary-conditions)). The beam starts from a plane one
+`Gaussian beam (absorbing)` ([Section 6.2](06-domain-and-mesh.md#62-boundary-conditions)). The beam starts from a plane one
 absorber depth inside the face, and the absorber behind it takes the backward
 radiation.
 
@@ -85,13 +85,15 @@ Two kinds of port take a SPICE drive:
   `External SPICE circuit`. The circuit takes the place of the R/L/C network,
   whose rows are hidden; the port line comes from the two terminals as for any
   lumped port ([Section 8.4](08-full-wave.md#84-lumped-ports)), the `+` terminal being the netlist's plus node.
-- **SPICE drive of a waveguide port.** In the Waveguide Port panel, set `Drive:` to
-  `External SPICE circuit`. The circuit then drives the mode of the
-  cross-section. Unlike the waveform drive, the launch is from a plane just
-  inside the face, and the face is set to PML (`Port / beam (absorbing)`), so
-  carry the line straight out through the face ([Section 6.3](06-domain-and-mesh.md#63-position-of-the-absorber)). The conductor
-  table is hidden, and `Inject fields:` chooses **E and H (directional)** or
-  `E only (bidirectional)`.
+- **Waveguide port.** In the Waveguide Port panel, set `Drive:` to
+  `External SPICE circuit`. The circuit is connected across the port plane: it
+  drives the mode of the conductor ticked under **Drive** in the conductor table,
+  whose waveform columns are hidden, and every other row still terminates its
+  own mode. Tick exactly one row. The face is still the port, as with the
+  waveform drive: no PML, no PEC wall, no background spacing, and exact at DC
+  ([Section 8.3](08-full-wave.md#83-waveguide-ports)). A matched generator in the netlist, an EMF behind a
+  resistance equal to the port's $Z_0$, launches half its EMF as the forward
+  wave and absorbs what returns, as a real matched source does.
 
 Both take the same three rows: `Netlist:`, with a <kbd>Browse…</kbd> button;
 `Node + :`, default **port1p**; and `Node - :`, default **0**. The netlist must

@@ -139,13 +139,13 @@ _MS_BC_TOKENS = {"Flux wall": "flux_wall", "Symmetry": "symmetry"}
 # job builder overrides such a face through ``domain_grid_params``, so an
 # editable combo would only look like it applied.
 #
-# ``_PML_PORT_BC_LABEL`` -- a Gaussian beam or a SPICE-driven waveguide port launches from an
-# interior plane one PML-depth in, so its face must absorb: forced to PML.
-# ``_MODAL_BC_LABEL`` -- a Waveguide Port *is* the boundary. It sets the ghost
+# ``_BEAM_BC_LABEL`` -- a Gaussian beam launches from an interior plane one
+# PML-depth in, so its face must absorb: forced to PML.
+# ``_WAVEGUIDE_BC_LABEL`` -- a Waveguide Port *is* the boundary. It sets the ghost
 # tangential H on the face itself, so the face carries no PML and no PEC (and no
 # background spacing, or the port plane would cut empty medium).
-_PML_PORT_BC_LABEL = "Port / beam (absorbing)"
-_MODAL_BC_LABEL = "Waveguide port"
+_BEAM_BC_LABEL = "Gaussian beam (absorbing)"
+_WAVEGUIDE_BC_LABEL = "Waveguide port"
 
 # Sentinel written into the per-face ``bc`` map by ``domain_grid_params`` for a
 # waveguide-port face: neither PML nor PEC, so it lands in neither face list and
@@ -414,9 +414,9 @@ class DomainObject:
         # Face-launching sources override the per-face setting here too (not just
         # at run) so the drawn box and the node arrays carry the same padding and
         # spacing the run's boundary assumes -- keeping the non-uniform grid
-        # consistent. Beams / SPICE-driven waveguide ports force PML; waveguide ports remove the
-        # absorber and the background gap on their face entirely.
-        force_faces = pml_port_faces(sim)
+        # consistent. Beams force PML; waveguide ports remove the absorber and
+        # the background gap on their face entirely.
+        force_faces = beam_faces(sim)
         waveguide_faces = waveguide_port_faces(sim)
         # A static run (either kind) has no absorber at all: no drawn PML box,
         # and -- the part that moves numbers -- no reserved shell of uniform
@@ -559,43 +559,34 @@ def waveguide_port_faces(sim):
     :func:`domain_grid_params`, everywhere the grid is built (the drawn box, the
     node arrays and the run), so the three stay in step.
 
-    Only *waveform*-driven ports qualify. A SPICE-driven one is still a lumped
-    ``SpicePort`` on an interior plane and belongs to :func:`pml_port_faces`.
-    Lazy imports avoid a circular import with the source modules; empty on failure.
+    That holds for both drives: a SPICE netlist drives the same sheet. Lazy
+    imports avoid a circular import with the source modules; empty on failure.
     """
     if sim is None:
         return []
     try:
         from wavesim_workbench import waveguide_port as waveguide_mod
-        return [str(p.Face) for p in waveguide_mod.find_waveguide_ports(sim)
-                if waveguide_mod.excitation_mode(p) == waveguide_mod.MODE_WAVEFORM]
+        return [str(p.Face) for p in waveguide_mod.find_waveguide_ports(sim)]
     except Exception:
         return []
 
 
-def pml_port_faces(sim):
-    """Domain faces launching a source that must absorb its own launch: forced PML.
+def beam_faces(sim):
+    """Domain faces launching a Gaussian beam: forced PML.
 
-    A Gaussian beam and a SPICE-driven waveguide port both drive an *interior*
-    plane placed one PML-depth inside the face, so that face has to be an
-    absorber -- otherwise it traps the backward/reflected wave and, on a
-    non-uniform grid, desyncs the node arrays (no absorber shell) from the forced
-    boundary (crash). Applied everywhere the grid is built, regardless of the
-    Domain's per-face setting.
+    A beam drives an *interior* plane placed one PML-depth inside the face, so
+    that face has to be an absorber -- otherwise it traps the backward/reflected
+    wave and, on a non-uniform grid, desyncs the node arrays (no absorber shell)
+    from the forced boundary (crash). Applied everywhere the grid is built,
+    regardless of the Domain's per-face setting.
 
-    A waveform-driven **waveguide port** face is *not* in this list: it
-    terminates itself, see :func:`waveguide_port_faces`. Lazy imports avoid a
-    circular import; empty on failure.
+    A **waveguide port** face is *not* in this list: it terminates itself, see
+    :func:`waveguide_port_faces`. Lazy imports avoid a circular import; empty on
+    failure.
     """
     if sim is None:
         return []
     faces = []
-    try:
-        from wavesim_workbench import waveguide_port as waveguide_mod
-        faces += [str(p.Face) for p in waveguide_mod.find_waveguide_ports(sim)
-                  if waveguide_mod.excitation_mode(p) == waveguide_mod.MODE_SPICE]
-    except Exception:
-        pass
     try:
         from wavesim_workbench import gaussian_beam as beam_mod
         faces += [str(b.Face) for b in beam_mod.find_gaussian_beams(sim)]
@@ -1144,7 +1135,7 @@ def shell_geometry_warnings(sim, domain):
     from wavesim_workbench.commands import is_static
 
     params = domain_grid_params(
-        domain, force_pml_faces=pml_port_faces(sim),
+        domain, force_pml_faces=beam_faces(sim),
         waveguide_faces=waveguide_port_faces(sim),
         static=is_static(sim))
     # In a static mode ``pml_faces`` is empty by construction, so this
@@ -1255,8 +1246,8 @@ def domain_grid_params(domain, force_pml_faces=(), waveguide_faces=(),
     straight to the PML, deliberately).
 
     *force_pml_faces* names faces (``'x0'``..``'z1'``) that must be PML no matter
-    what the per-face property says -- Gaussian beams and SPICE-driven waveguide ports pass
-    their launch faces (:func:`pml_port_faces`) so a face left (or set) to PEC
+    what the per-face property says -- Gaussian beams pass their launch faces
+    (:func:`beam_faces`) so a face left (or set) to PEC
     still absorbs the launched wave, with its PML padding and boundary condition
     kept consistent (both derived from ``bc`` here).
 
@@ -1344,10 +1335,10 @@ def face_world_coord_mm(domain, face):
     The domain box corners (``DomainMin``/``DomainMax``) *are* the grid bounds --
     the absorber is carved out of the inside -- so this is the wall itself. A
     waveguide port sits exactly here, with no background gap
-    (:func:`domain_grid_params`), where the geometry it must cut ends. A beam /
-    SPICE-driven waveguide port names this face too, but its sheet is placed a full PML depth
-    in by the runner (``_interior_position`` / ``sources.GaussianBeam``), which
-    puts it on the absorber's inner edge -- i.e. on ``PmlMin``/``PmlMax``.
+    (:func:`domain_grid_params`), where the geometry it must cut ends. A beam
+    names this face too, but its sheet is placed a full PML depth in by the
+    solver (``sources.GaussianBeam``), which puts it on the absorber's inner
+    edge -- i.e. on ``PmlMin``/``PmlMax``.
     """
     v = domain.DomainMax if face_is_high(face) else domain.DomainMin
     return {"x": v.x, "y": v.y, "z": v.z}[face_axis(face)]
@@ -2151,7 +2142,7 @@ if _GUI_AVAILABLE:
             layout.addRow(self._same_bc)
 
             # Faces hosting a face-launching source are not the user's to set:
-            # the job builder overrides them regardless (see ``pml_port_faces`` /
+            # the job builder overrides them regardless (see ``beam_faces`` /
             # ``waveguide_port_faces`` and ``domain_grid_params``), so show that state
             # as its own locked entry rather than an editable combo that silently
             # does not apply. Electrostatics ignores ports entirely, so nothing is
@@ -2159,14 +2150,14 @@ if _GUI_AVAILABLE:
             self._waveguide_faces = (set() if self._static
                                  else set(waveguide_port_faces(_sim)))
             self._port_faces = (set() if self._static
-                                else set(pml_port_faces(_sim)) - self._waveguide_faces)
+                                else set(beam_faces(_sim)) - self._waveguide_faces)
             self._combos = {}
             for face, prop, _doc in self._bc_props:
                 combo = QtWidgets.QComboBox()
                 combo.addItems(self._bc_choices)
                 if face in self._waveguide_faces:
-                    combo.addItem(_MODAL_BC_LABEL)
-                    combo.setCurrentText(_MODAL_BC_LABEL)
+                    combo.addItem(_WAVEGUIDE_BC_LABEL)
+                    combo.setCurrentText(_WAVEGUIDE_BC_LABEL)
                     combo.setEnabled(False)
                     combo.setToolTip(
                         "A Waveguide Port terminates this face itself: it launches "
@@ -2175,14 +2166,13 @@ if _GUI_AVAILABLE:
                         "Delete that port to set the boundary condition here."
                     )
                 elif face in self._port_faces:
-                    combo.addItem(_PML_PORT_BC_LABEL)
-                    combo.setCurrentText(_PML_PORT_BC_LABEL)
+                    combo.addItem(_BEAM_BC_LABEL)
+                    combo.setCurrentText(_BEAM_BC_LABEL)
                     combo.setEnabled(False)
                     combo.setToolTip(
-                        "A Gaussian beam / SPICE-driven waveguide port launches from an "
-                        "interior plane behind this face, so it is always "
-                        "absorbing. Delete that source to set the boundary "
-                        "condition here."
+                        "A Gaussian beam launches from an interior plane "
+                        "behind this face, so it is always absorbing. Delete "
+                        "that beam to set the boundary condition here."
                     )
                 else:
                     combo.setCurrentText(str(getattr(obj, prop)))
@@ -2222,11 +2212,11 @@ if _GUI_AVAILABLE:
                 "the mode and absorbs what comes back, exactly and at DC too, so "
                 "that face gets no absorber, no wall and no background gap (the "
                 "port plane has to cut the real cross-section). A face launching "
-                "a Gaussian beam or a SPICE-driven waveguide port reads '{}' instead, since "
-                "those drive an interior plane and need the absorber behind it. "
+                "a Gaussian beam reads '{}' instead, since a beam drives an "
+                "interior plane and needs the absorber behind it. "
                 "The CFL time step is computed by the solver and reported in the "
                 "run summary."
-                .format(_MODAL_BC_LABEL, _PML_PORT_BC_LABEL)
+                .format(_WAVEGUIDE_BC_LABEL, _BEAM_BC_LABEL)
             )
             info.setWordWrap(True)
             layout.addRow(info)
@@ -2356,7 +2346,7 @@ if _GUI_AVAILABLE:
         def _is_port_combo(self, prop):
             """True when *prop*'s face hosts a face-launching source (locked)."""
             return self._combos[prop].currentText() in (
-                _PML_PORT_BC_LABEL, _MODAL_BC_LABEL)
+                _BEAM_BC_LABEL, _WAVEGUIDE_BC_LABEL)
 
         def _on_same_bc(self, checked):
             """Grey out all but the first BC combo and drive them from it.

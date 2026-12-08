@@ -43,7 +43,7 @@ archive is compressed and opens with `np.load` like the others.
 **`results.npz`** holds every recorded series as a pair of arrays, `…_times`
 and `…_values`. The index $k$ counts objects of one kind in the order of
 `job.json`; their names are in `summary.json` under `probes`, `voltages`,
-`currents`, `ports`, `lumped_ports`, `spice_ports`, `snapshots` and
+`currents`, `ports`, `lumped_ports`, `snapshots` and
 `field_lines`.
 
 <a id="table-b-1"></a>
@@ -53,7 +53,7 @@ and `…_values`. The index $k$ counts objects of one kind in the order of
 |---|---|
 | Energy, dissipation | `energy_*` (whole domain), `energy_interior_*`; `dissipation_*`, `dissipation_interior_*` |
 | Probe, path monitor | `probe_k_*`; `voltage_k_*`, `current_k_*` |
-| Waveguide port (waveform drive), lumped port, waveguide port (SPICE drive) | `port_kv_*` and `port_ki_*`; `lumped_kv_*`, `lumped_ki_*`; `spice_kv_*`, `spice_ki_*` |
+| Waveguide port, lumped port | `port_kv_*` and `port_ki_*`; `lumped_kv_*`, `lumped_ki_*` |
 | Waveguide port mode | `mode_k_m_phi`, `mode_k_m_E_Ex`, … with node coordinates `mode_k_m_ca`, `mode_k_m_cb` |
 | Snapshot | `snapshot_k_times`; `snapshot_k_<comp>_data` per recorded component (no magnitude); `snapshot_k_edges0/1`, one entry longer than a frame, for `pcolormesh` |
 | Field Along Curve | `line_k_<comp>` per recorded component; `line_k_s`, the distance along the path; `line_k_points`, `line_k_tangents` and `line_k_vertex_s` |

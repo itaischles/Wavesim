@@ -65,8 +65,9 @@ details.
 - A separate **Python 3.10 or newer** for the solver, with `numpy`, `scipy`,
   `numba`, `matplotlib` and `pillow`. FreeCAD's own Python lacks these, so the
   workbench runs the solver in this second Python as a separate process.
-- Optional: `PySpice` and the ngspice shared library (`ngspice.dll`) for SPICE
-  ports; `ffmpeg` on `PATH` for MP4 animations.
+- Optional: `PySpice` and the ngspice shared library for a SPICE drive
+  (`tools\install_ngspice.py` installs the library on Windows); `ffmpeg` on
+  `PATH` for MP4 animations.
 
 ## Installation
 

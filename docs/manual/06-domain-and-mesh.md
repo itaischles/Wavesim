@@ -60,10 +60,10 @@ appear as greyed-out entries:
   the face, so the face has no PML, no PEC wall and no background spacing; its
   spacing row is taken as zero whatever it holds. Deleting the port returns the
   face to the ordinary conditions.
-- `Port / beam (absorbing)` — a face from which a Gaussian beam or a
-  SPICE-driven waveguide port launches ([Appendix A](a-advanced-features.md)). The source launches from a
-  plane just inside the face, so the face behind it is always absorbing.
-  Deleting the source returns the face to the ordinary conditions.
+- `Gaussian beam (absorbing)` — a face from which a Gaussian beam launches
+  ([Section A.1](a-advanced-features.md#a1-gaussian-beam-sources)). The beam starts from a plane just inside the face, so the
+  face behind it is always absorbing. Deleting the beam returns the face to the
+  ordinary conditions.
 
 ## 6.3 Position of the absorber
 

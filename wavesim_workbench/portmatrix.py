@@ -143,7 +143,7 @@ class MatrixPort(object):
 def spec_ports(spec):
     """Every matrix-capable port in a built job *spec*, in job.json order.
 
-    Authoritative: the indices here are the ones the runner will use. Modal
+    Authoritative: the indices here are the ones the runner will use. Waveguide
     ports come first (matching the runner's own ``planes`` ordering), then
     lumped ports.
     """
@@ -188,12 +188,10 @@ def document_spec(sim):
     if sim is None:
         return {"waveguide_ports": [], "lumped_ports": []}
     origin = (0.0, 0.0, 0.0)
-    waveguide_specs = []
-    for obj in waveguide_mod.find_waveguide_ports(sim):
-        if waveguide_mod.excitation_mode(obj) != waveguide_mod.MODE_WAVEFORM:
-            # A SPICE-driven waveguide port is co-simulated, not amplitude-driven.
-            continue
-        waveguide_specs.extend(waveguide_mod.waveguide_port_specs(obj, origin))
+    # SPICE-driven ports keep their job indices (the runner counts them), so
+    # they stay in the lists; :func:`build_sweep` refuses the document anyway.
+    waveguide_specs = [spec for obj in waveguide_mod.find_waveguide_ports(sim)
+                       for spec in waveguide_mod.waveguide_port_specs(obj, origin)]
     lumped_specs = [s for s in
                     (lumped_mod.lumped_port_spec(obj, origin)
                      for obj in lumped_mod.find_lumped_ports(sim)) if s]
@@ -568,8 +566,9 @@ def document_spice_ports(sim):
 
 def _has_spice(spec):
     """True when the job *spec* carries any SPICE-driven port."""
-    return bool(spec.get("spice_ports")) or any(
-        e.get("drive") == "spice" for e in spec.get("lumped_ports") or [])
+    return any(e.get("drive") == "spice"
+               for key in ("waveguide_ports", "lumped_ports")
+               for e in spec.get(key) or [])
 
 
 def build_sweep(doc, names, progress=None):

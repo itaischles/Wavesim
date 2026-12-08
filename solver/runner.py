@@ -106,7 +106,10 @@ job.json schema
                        "bounds": [a0,a1,b0,b1], # optional in-plane subset (solver
                                                 # metres, transverse slice order);
                                                 # absent = the whole face
-                       "excitation": {"type":.., ...}}, ...],
+                       "drive": "waveform"|"spice",
+                       "excitation": {"type":.., ...},   # drive "waveform"
+                       "netlist": "<path>", "nodes": ["port1p","0"],
+                       "sign": 1.0, "uic": false}, ...], # drive "spice"
                        # A waveguide port face carries NO PML and NO PEC: the port is
                        # the boundary (see "Waveguide ports" below). SEVERAL entries may
                        # share one face -- that is how a multi-conductor port
@@ -128,14 +131,6 @@ job.json schema
                        # without bound there.
       "ngspice_dll": "<path to ngspice.dll>", # optional; library_path for all
                                               # SPICE drives (else PySpice search)
-      "spice_ports": [                        # SPICE-driven waveguide ports
-        {"kind":"tem",  "name":.., "netlist":"<path>", "nodes":["port1p","0"],
-         "normal":"z", "position":.., "direction":1.0|-1.0, "conductor_id":0,
-         "bounds":[a0,a1,b0,b1],  # optional; as in waveguide_ports (whole face if absent)
-         "directional":true, "sign":1.0, "uic":false}, ...],
-                      # A SPICE-driven waveguide port is still a *lumped* launch on
-                      # an interior plane, so unlike a waveform-driven one its face
-                      # IS forced to PML.
       "lumped_ports": [                       # lumped elements on a line
         {"name":.., "p0":[x,y,z], "p1":[x,y,z],
          "resistance":50.0, "inductance":.., "capacitance":..,  # each optional
@@ -450,18 +445,15 @@ mesh-dependent diagonal is not mistaken for a result.
 SPICE drives
 ------------
 A lumped port or a waveguide port can be driven by a user ngspice netlist in
-lockstep with the fields (:class:`wavesim_solver.sources.SpicePort`). A lumped
-port's SPICE drive is its ``lumped_ports`` entry with ``drive: "spice"`` (the
-same straight ``p0 -> p1`` line; see below). A SPICE-driven waveguide port is a
-``spice_ports`` entry: it drives a solved TEM mode of the named plane (solved
-alongside the ``waveguide_ports`` modes, so it is saved/plotted like one and
-honours ``mode_only``). It is a *lumped* drive on an interior plane, so --
-unlike a waveform-driven waveguide port -- its face is forced to PML and the
-plane is clamped one PML depth in; its V(t)/I(t) land in ``results.npz`` as
-``spice_<idx>v_*`` / ``spice_<idx>i_*`` with names under
-``summary["spice_ports"]``. The ngspice shared library is taken from
-``ngspice_dll`` (else PySpice's own search). One netlist drives one port;
-several ports run independent ngspice instances.
+lockstep with the fields (:class:`wavesim_solver.circuit.SpiceCircuit`). Either
+way the port's job entry carries ``drive: "spice"`` and the netlist fields. A
+lumped port becomes a :class:`wavesim_solver.sources.SpicePort` on its line
+(see below); a waveguide port stays the impedance sheet on its face, with the
+circuit setting its launch (``ModalPort(circuit=...)``), so its face keeps no
+PML and its V(t)/I(t) and modes are saved like any waveguide port's. The
+ngspice shared library is taken from ``ngspice_dll`` (else PySpice's own
+search). One netlist drives one port; several ports run independent ngspice
+instances.
 
 Lumped ports
 ------------
@@ -963,7 +955,7 @@ def _choose_mode(np, modes, grid, entry, name):
     return chosen
 
 
-def _build_modal_port(ws, mode, waveform, grid, face, name):
+def _build_modal_port(ws, mode, grid, face, name, waveform=None, circuit=None):
     """Build the :class:`wavesim_solver.sources.ModalPort` boundary for *mode*.
 
     A waveguide port is an **impedance sheet on the domain face**, registered with
@@ -983,7 +975,8 @@ def _build_modal_port(ws, mode, waveform, grid, face, name):
     launched *forward-wave* voltage, calibrated by the solver to land one forward
     volt per unit on any grid or fill. So ``amplitude=1.0`` with the amplitude-
     carrying waveform is exactly the contract the workbench documents; scaling
-    here would double-count.
+    here would double-count. A *circuit* (a SPICE drive) replaces the waveform;
+    with neither the port is a pure absorber.
 
     The port is compiled eagerly rather than on the first step, so a plane it
     cannot be built on -- no transverse E energy, a mode solved without ``Z₀``
@@ -991,7 +984,12 @@ def _build_modal_port(ws, mode, waveform, grid, face, name):
     port whose ghost-H plane would fall off the grid -- is reported against the
     port's name before time-stepping starts.
     """
-    port = ws.ModalPort(mode, amplitude=1.0, waveform=waveform, face=face)
+    if circuit is not None:
+        port = ws.ModalPort(mode, face=face, circuit=circuit)
+    elif waveform is not None:
+        port = ws.ModalPort(mode, amplitude=1.0, waveform=waveform, face=face)
+    else:
+        port = ws.ModalPort(mode, face=face)
     try:
         port._setup(grid)
     except ValueError as exc:
@@ -1001,7 +999,7 @@ def _build_modal_port(ws, mode, waveform, grid, face, name):
     return port
 
 
-def _interior_position(normal, position, grid, d_pml):
+def _interior_position(normal, position, grid):
     """Nudge a face port's plane onto a cell the solver can actually use.
 
     A face port's plane sits on the domain boundary node, and the cell it lands
@@ -1013,14 +1011,8 @@ def _interior_position(normal, position, grid, d_pml):
     * A low-face :class:`wavesim_solver.sources.ModalPort` writes its ghost H at
       ``k-1``, so its plane must sit at least one cell in.
 
-    *d_pml* is the absorber depth **on this port's own face**, i.e. ``0`` for a
-    waveguide port (its face carries no PML) and the run's ``d_pml`` for a SPICE-driven
-    port, whose lumped launch must not fire into the absorber and whose plane
-    must land where the geometry actually is. The clamp is therefore
-    ``[max(d_pml, 1), N-1-d_pml]``; for a SPICE-driven port that reproduces
-    :class:`wavesim_solver.sources.GaussianBeam`'s ``d_pml`` / ``N-1-d_pml`` convention
-    exactly. Returns the clamped cell's node coordinate (or *position* unchanged
-    when nothing moved).
+    The clamp is therefore ``[1, N-1]``. Returns the clamped cell's node
+    coordinate (or *position* unchanged when nothing moved).
 
     Applying it to *position* up front keeps the solve, the saved profiles and
     the port itself on one populated plane. A no-op for a genuinely interior
@@ -1029,14 +1021,14 @@ def _interior_position(normal, position, grid, d_pml):
     N = {"x": grid.Nx, "y": grid.Ny, "z": grid.Nz}[normal]
     coords = {"x": grid.x, "y": grid.y, "z": grid.z}[normal]
     k = grid.axis_index(normal, position)
-    k_interior = min(max(k, max(d_pml, 1)), N - 1 - d_pml)
+    k_interior = min(max(k, 1), N - 1)
     return float(coords[k_interior]) if k_interior != k else position
 
 
 def _solve_all_modes(ws, np, grid, job):
     """Solve the TEM modes of every waveguide-port plane (either drive).
 
-    Returns ``(waveguide_ports, spice_modes, mode_arrays, mode_meta)``:
+    Returns ``(waveguide_ports, mode_arrays, mode_meta)``:
 
     * ``waveguide_ports`` — one ``(plane_index, name, port)`` triple per
       ``waveguide_ports`` entry, the port a :class:`wavesim_solver.sources.ModalPort`
@@ -1045,9 +1037,6 @@ def _solve_all_modes(ws, np, grid, job):
       recorded V(t)/I(t) can be saved against the same ``si`` as its mode
       shapes;
       empty when ``mode_only``.
-    * ``spice_modes`` — ``{job_spice_index: TEMMode}`` giving the chosen mode for
-      each ``spice_ports`` entry, consumed by :func:`_build_spice_ports`;
-      empty when ``mode_only`` (no FDTD to drive).
     * ``mode_arrays`` — the 2D field profiles for ``results.npz``
       (``mode_<si>_<mi>_phi`` / ``_pec`` / ``_E_<comp>``).
     * ``mode_meta`` — per-mode metadata for ``summary["modes"]``.
@@ -1068,24 +1057,12 @@ def _solve_all_modes(ws, np, grid, job):
     first entry so nothing solved goes unreported.
     """
     mode_only = bool(job.get("mode_only", False))
-    # PML depth (cells) of the run. Only a SPICE-driven port's plane is held that far
-    # in: a waveguide port's own face carries no absorber, so it passes 0 (see
-    # _interior_position).
-    d_pml = int((job.get("boundary") or {}).get("d_pml", 10))
 
-    # Every plane needing a mode solve: waveform-driven ports first, then SPICE ones.
-    # ``spice_index`` is the entry's index in job["spice_ports"] (None for
-    # waveform-driven ports) so the chosen mode can be handed back to
-    # _build_spice_ports.
-    planes = []  # (kind, cfg, spice_index)
-    for t in (job.get("waveguide_ports") or []):
-        planes.append(("waveguide", t, None))
-    for idx, p in enumerate(job.get("spice_ports") or []):
-        if p.get("kind") == "tem":
-            planes.append(("spice", p, idx))
+    # Every plane needing a mode solve, tagged with its drive.
+    planes = [("spice" if t.get("drive") == "spice" else "waveguide", t)
+              for t in job.get("waveguide_ports") or []]
 
     waveguide_ports = []
-    spice_modes = {}
     mode_arrays = {}
     mode_meta = []
 
@@ -1094,25 +1071,20 @@ def _solve_all_modes(ws, np, grid, job):
     # --- pass 1: describe every entry, and solve each distinct plane once ---- #
     entries = []          # per si: the resolved parameters of that entry
     solved = {}           # plane key -> (modes, win)
-    for si, (kind, t, spice_index) in enumerate(planes):
+    for si, (kind, t) in enumerate(planes):
         normal = t.get("normal", "z")
         name = t.get("name", "port")
         # Nudge the plane onto a usable cell *before* solving, so the solve, the
-        # saved profiles and the port all sit on the same populated plane. A modal
-        # port's face has no absorber, so this only moves it off the very edge
+        # saved profiles and the port all sit on the same populated plane. The
+        # face has no absorber, so this only moves it off the very edge
         # (nearest-node lands a high-face plane on node N, past the last cell, and
-        # a low-face ModalPort needs a cell at k-1); a SPICE-driven port is held one
-        # full PML depth in, where its lumped launch will not fire into the pad.
-        position = _interior_position(
-            normal, float(t.get("position", 0.0)), grid,
-            d_pml if kind == "spice" else 0)
+        # a low-face ModalPort needs a cell at k-1).
+        position = _interior_position(normal, float(t.get("position", 0.0)), grid)
 
-        # Characteristic frequency/amplitude for the results tree. SPICE-driven ports
-        # have no waveform (the circuit drives them), so they carry none, and only
-        # they still choose which fields to inject.
+        # Characteristic frequency/amplitude for the results tree. A SPICE-driven
+        # port has no waveform (the circuit drives it), so it carries none.
         if kind == "spice":
             fmax, amplitude = 0.0, 1.0
-            fields = "EH" if t.get("directional", True) else "E"
         else:
             exc_spec = t.get("excitation") or {}
             etype = exc_spec.get("type", "gaussian")
@@ -1121,7 +1093,6 @@ def _solve_all_modes(ws, np, grid, job):
                 fmax = float(exc_spec.get("frequency", 0.0))
             else:  # gaussian (or legacy) uses fmax; rectangular has none
                 fmax = float(exc_spec.get("fmax", t.get("fmax", 0.0)))
-            fields = ""     # a modal impedance sheet is one-way by construction
 
         # Optional in-plane bounds (solver-frame metres, transverse slice order).
         bounds = t.get("bounds")
@@ -1130,9 +1101,9 @@ def _solve_all_modes(ws, np, grid, job):
         # by _interior_position, so equality here is exact, not approximate.
         key = (normal, float(position), tuple(bounds) if bounds else None)
         entries.append({
-            "si": si, "kind": kind, "cfg": t, "spice_index": spice_index,
+            "si": si, "kind": kind, "cfg": t,
             "normal": normal, "name": name, "position": position,
-            "fmax": fmax, "amplitude": amplitude, "fields": fields,
+            "fmax": fmax, "amplitude": amplitude,
             "bounds": bounds, "key": key,
         })
 
@@ -1263,7 +1234,7 @@ def _solve_all_modes(ws, np, grid, job):
                 "inductance": _f(mode.inductance),
                 "v_phase": _f(mode.v_phase),
                 "fmax": entry["fmax"], "amplitude": entry["amplitude"],
-                "fields": entry["fields"], "spice": kind == "spice",
+                "spice": kind == "spice",
                 "driven": entry["chosen"] is not None and mi == 0,
             }
             # The entry's conductor names the mode it *drives*, which is the one
@@ -1278,21 +1249,21 @@ def _solve_all_modes(ws, np, grid, job):
         if chosen is None:
             continue
 
-        # ``position`` was already nudged onto a usable cell before the solve
-        # (:func:`_interior_position`), and both launch paths read the chosen
-        # mode's own ``position``, so nothing needs moving here.
-        if kind == "spice":
-            # Hand the chosen mode to _build_spice_ports; the circuit drives it.
-            spice_modes[entry["spice_index"]] = chosen
-            continue
-
         # Waveguide port: an impedance sheet on the face that launches the chosen
         # mode inward and terminates the plane at the same time (no reflection,
         # exact at DC), which is why that face carries no PML. Registered as a
         # boundary, not a source -- see :func:`_build_modal_port`. Several such
         # sheets may share one face: they superpose on the ghost H plane, which
-        # is how a multi-conductor port launches a superposition of modes.
-        waveform = _build_waveform(ws, t)
+        # is how a multi-conductor port launches a superposition of modes. A
+        # SPICE drive sets the launch from its circuit; a missing netlist leaves
+        # the sheet a pure absorber, so the face is still terminated.
+        waveform = circuit = None
+        if kind == "spice":
+            netlist = _netlist_or_skip(entry["name"], t)
+            if netlist is not None:
+                circuit = ws.SpiceCircuit(netlist=netlist, **_spice_kwargs(job, t))
+        else:
+            waveform = _build_waveform(ws, t)
         # Legacy jobs carry ``direction`` instead of ``face``; derive the face
         # name from the normal and that sign so an old job.json still runs.
         face = t.get("face") or "{}{}".format(
@@ -1300,15 +1271,11 @@ def _solve_all_modes(ws, np, grid, job):
             "0" if float(t.get("direction", 1.0)) >= 0 else "1")
         waveguide_ports.append(
             (si, entry["name"],
-             _build_modal_port(ws, chosen, waveform, grid, str(face),
-                               entry["name"])))
+             _build_modal_port(ws, chosen, grid, str(face), entry["name"],
+                               waveform=waveform, circuit=circuit)))
 
-    return waveguide_ports, spice_modes, mode_arrays, mode_meta
+    return waveguide_ports, mode_arrays, mode_meta
 
-
-# --------------------------------------------------------------------------- #
-# SPICE co-simulation ports — build one SpicePort per spice_ports entry
-# --------------------------------------------------------------------------- #
 
 # --------------------------------------------------------------------------- #
 # Electrostatics
@@ -2178,92 +2145,29 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
     return summary
 
 
-def _prepare_ngspice_library(job):
-    """Make the configured ``ngspice.dll`` and its sibling DLLs loadable.
-
-    PySpice loads ``ngspice.dll`` by full path via cffi, which on modern Windows
-    does **not** add the DLL's own directory to the search path. ngspice ships a
-    co-located dependency (``libomp140.x86_64.dll``, the OpenMP runtime), so the
-    load otherwise fails with ``OSError`` 0x7e (``ERROR_MOD_NOT_FOUND``). Put the
-    DLL's directory on the search path and pre-load its sibling DLLs so the later
-    cffi load resolves them. A no-op when no ngspice path is configured or on
-    platforms without ``os.add_dll_directory`` (non-Windows).
-    """
-    dll = job.get("ngspice_dll")
-    if not dll or not os.path.isfile(dll):
-        return
-    d = os.path.dirname(os.path.abspath(dll))
-    add_dll_dir = getattr(os, "add_dll_directory", None)
-    if add_dll_dir is not None:  # Windows, Python 3.8+
-        try:
-            add_dll_dir(d)
-        except OSError:
-            pass
-    os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
-    # Pre-load every sibling DLL so ngspice finds each already in the process
-    # (the loader resolves an import against modules already loaded by name).
-    try:
-        import ctypes
-
-        for name in os.listdir(d):
-            if name.lower().endswith(".dll") and name.lower() != "ngspice.dll":
-                try:
-                    ctypes.CDLL(os.path.join(d, name))
-                except OSError:
-                    pass
-    except Exception:
-        pass
-
-
 def _netlist_or_skip(name, e):
-    """The entry's netlist path, or None (with a note) when the file is missing."""
+    """The entry's netlist path, or None (with a note) when the file is missing.
+
+    A lumped port without its netlist is skipped; a waveguide port is kept as a
+    pure absorber so its face stays terminated.
+    """
     netlist = e.get("netlist") or ""
     if netlist and os.path.isfile(netlist):
         return netlist
-    _emit_status("SPICE drive of '{}': netlist not found ({}); skipping.".format(
-        name, netlist or "unset"))
+    _emit_status("SPICE drive of '{}': netlist not found ({}); the port is not "
+                 "driven.".format(name, netlist or "unset"))
     sys.stderr.write(
-        "wavesim: SPICE drive of '{}' netlist not found: {!r}; skipping.\n"
+        "wavesim: SPICE drive of '{}' netlist not found: {!r}; not driven.\n"
         .format(name, netlist))
     return None
 
 
 def _spice_kwargs(job, e):
-    """The ``SpicePort`` coupling keywords shared by every SPICE-driven port."""
+    """The coupling keywords shared by every SPICE drive (line or sheet)."""
     return {"nodes": tuple(e.get("nodes", ("port1p", "0"))),
             "library_path": job.get("ngspice_dll") or None,
             "sign": float(e.get("sign", 1.0)),
             "uic": bool(e.get("uic", False))}
-
-
-def _build_spice_ports(ws, job, spice_modes):
-    """Build a :class:`SpicePort` for each ``spice_ports`` entry.
-
-    Each entry is a SPICE-driven waveguide port: the netlist drives the mode
-    chosen in :func:`_solve_all_modes` (passed in *spice_modes*, keyed by
-    job-spice index). Returns a list of ``(name, SpicePort)``. Ports whose
-    netlist file is missing -- or whose mode failed to solve -- are skipped
-    with a note so the rest of the run still proceeds.
-    """
-    ports = []
-    for idx, e in enumerate(job.get("spice_ports") or []):
-        name = e.get("name", "spice")
-        netlist = _netlist_or_skip(name, e)
-        if netlist is None:
-            continue
-        mode = spice_modes.get(idx)
-        if mode is None:
-            sys.stderr.write(
-                "wavesim: SPICE-driven port '{}' has no solved mode "
-                "(needs >=2 PEC conductors on the plane); skipping.\n"
-                .format(name))
-            continue
-        port = ws.SpicePort(
-            mode=mode, netlist=netlist,
-            directional=bool(e.get("directional", True)),
-            **_spice_kwargs(job, e))
-        ports.append((name, port))
-    return ports
 
 
 # --------------------------------------------------------------------------- #
@@ -2531,7 +2435,7 @@ def run_job(workdir):
     # loaded (the mode solve reads the grid's own eps/mu/PEC) and before the FDTD
     # setup, so the waveguide-port boundaries exist for the Simulation below and a
     # mode-only request can return without building the time loop.
-    waveguide_ports, spice_modes, mode_arrays, mode_meta = _solve_all_modes(
+    waveguide_ports, mode_arrays, mode_meta = _solve_all_modes(
         ws, np, grid, job
     )
     modal_boundaries = [port for _si, _name, port in waveguide_ports]
@@ -2596,15 +2500,6 @@ def run_job(workdir):
             d_pml=int(boundary.get("d_pml", 10)),
             directional=bool(beam.get("directional", True)),
         ))
-
-    # SPICE-driven waveguide ports: one live ngspice instance each, driven in
-    # lockstep with the FDTD loop. Kept aside so their port records can be saved
-    # and their ngspice instances torn down after the run.
-    if job.get("spice_ports") or any(
-            e.get("drive") == "spice" for e in job.get("lumped_ports") or []):
-        _prepare_ngspice_library(job)
-    spice_ports = _build_spice_ports(ws, job, spice_modes)
-    sources.extend(port for _name, port in spice_ports)
 
     # Lumped ports: an R/L/C network solved analytically, or a SPICE netlist on
     # the same line. Kept aside for the same reason -- each records the port
@@ -2916,6 +2811,7 @@ def run_job(workdir):
             divergence = getattr(port, "sheet_divergence", None)
             port_meta.append({
                 "name": name, "source_index": si, "kind": "waveguide",
+                "drive": "spice" if port.circuit is not None else "waveform",
                 "reference_impedance": _f(getattr(port, "reference_impedance", None)),
                 "modal_conductance": _f(getattr(port, "modal_conductance", None)),
                 "sheet_divergence": _f(divergence),
@@ -2929,18 +2825,6 @@ def run_job(workdir):
                     "usual cause is a permittivity map that disagrees with its own "
                     "cut-cell geometry - check eps_x/eps_y/eps_z against "
                     "pec_edge_open_*.".format(name, divergence))
-
-        # SPICE-driven waveguide ports: the V(t)/I(t) recorded by each SpicePort,
-        # saved as two ``_times``/``_values`` series (voltage 'v', current 'i') so the
-        # results tree can reuse the shared 1-D plotter. Then tear down ngspice.
-        spice_meta = []
-        for idx, (name, port) in enumerate(spice_ports):
-            times = np.asarray(port.times)
-            result_arrays["spice_{}v_times".format(idx)] = times
-            result_arrays["spice_{}v_values".format(idx)] = np.asarray(port.voltages)
-            result_arrays["spice_{}i_times".format(idx)] = times
-            result_arrays["spice_{}i_values".format(idx)] = np.asarray(port.currents)
-            spice_meta.append({"name": name})
 
         # Lumped R/L/C ports: the same two series, under their own key prefix. The
         # branch values ride in the summary so a results window can say what the
@@ -3018,8 +2902,6 @@ def run_job(workdir):
             summary["voltages"] = voltage_meta
         if current_meta:
             summary["currents"] = current_meta
-        if spice_meta:
-            summary["spice_ports"] = spice_meta
         if lumped_meta:
             summary["lumped_ports"] = lumped_meta
         if port_meta:
@@ -3043,8 +2925,9 @@ def run_job(workdir):
 
     result_arrays, summary = _collect(True, wall_time)
     # SPICE drives: tear down ngspice now the records are copied out.
-    spice_lumped = [(n, p) for n, p, e in lumped_ports if e.get("drive") == "spice"]
-    for _name, port in spice_ports + spice_lumped:
+    spice = ([port for _si, _name, port in waveguide_ports]
+             + [port for _n, port, e in lumped_ports if e.get("drive") == "spice"])
+    for port in spice:
         try:
             port.close()
         except Exception:

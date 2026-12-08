@@ -161,21 +161,39 @@ Original task list:
 7. **Results tree** (`results.py`): SPICE results are grouped by `meta["spice"]`.
    Keep that working for SPICE-driven lumped and waveguide ports.
 
-## Phase 2 — Waveguide Port + SPICE uses the sheet (decision needed)
+## Phase 2 — Waveguide Port + SPICE drives the sheet
 
-Today a SPICE drive turns the Modal Port into an interior soft source with the
-face forced to PML. Pick one option:
+**Status: done on `port-cleanup` (user chose option (a)).**
 
-- **(a) Recommended:** drive `ModalPort` from ngspice. The sheet law
-  `H = ±s·(V̄ − 2a)·ĥ` is already a Thévenin form with source impedance `Z_ref`.
-  Hand ngspice the Thévenin pair `(V̄, Z_ref)` each step and take back `a`
-  (or I). The face then stays a true port whatever the drive (no PML, exact at
-  DC, S-parameter record unchanged). Removes `_interior_position`'s `d_pml`
-  branch, `force_spice_bc`, and the `kind:"tem"` SPICE path in the runner.
-  Needs a stability check (coupling at half a step) and a golden test: a
-  50 Ω netlist must match a matched waveform-driven `ModalPort`.
-- **(b) Fallback:** keep the interior launch. Keep `SpicePort(mode=)` but
-  state it plainly in the panel and API docs.
+- Solver: `ModalPort(mode, circuit=...)`. The circuit sees the domain as a
+  Thevenin source `2b` behind `Z_ref` (`b` = arriving wave, from the previous
+  step's V/I record) and returns the current `I` into the domain; the sheet
+  launches `a = b + Z_ref*I`. A matched source launches `Vs/2` with no
+  reflection; a resistor reflects its Γ; the face stays PML-free and DC-exact.
+- New `wavesim_solver/circuit.py`: `SpiceCircuit` (`connect(resistance, dt)`,
+  `advance(v_thevenin, dt) -> I`, `close()`), used by `ModalPort` and by the
+  now line-only `SpicePort` (its `mode=` branch is deleted).
+- `spice.py` fixes found once ngspice actually ran here: finite `tstop`
+  (`max_steps`, default 1e7) plus `.save` of the port branch only (ngspice 47
+  refused 1e12 points), quiet ngspice console (tail kept for errors), several
+  ngspice instances per process (API declared once, private DLL copy per extra
+  instance), DLL preload moved from the runner into `SpiceCoupler.start`.
+- Workbench: SPICE-driven waveguide ports are `waveguide_ports` entries with
+  `drive: "spice"`; the conductor table stays (exactly one driven row = the
+  netlist's conductor, the others terminate). Deleted: `spice_ports`,
+  `spice_tem_spec`, `force_spice_bc`, the `Fields` property / `fields` API
+  argument, interior-plane clamping in `_interior_position`, the
+  `spice_<i>` result series and their results-tree kinds and plots.
+  `pml_port_faces` -> `beam_faces` (only beams force PML now; label
+  "Gaussian beam (absorbing)").
+- ngspice is installed on this machine outside the repo by the new
+  `tools/install_ngspice.py` (adds libsndfile/libsamplerate from the full
+  build, fixes spinit's code-model path, `--set-settings`). Tests:
+  `solver/tests/test_circuit_drive.py` (fake-circuit physics + real-ngspice
+  cases that skip without ngspice). End to end, the coax example with a
+  matched 50 ohm SPICE generator launched 1.008 V for a 2 V EMF.
+- Still to check by the user in the GUI: the Waveguide Port panel in SPICE
+  mode (table visible, waveform columns hidden, hint asks for one ticked row).
 
 ## Phase 3 — Solver consolidation
 
@@ -209,9 +227,10 @@ face forced to PML. Pick one option:
 - Done in Phase 1: SPICE-driven lumped ports are `lumped_ports` entries with
   `drive: "spice"`; `modal_ports` is now `waveguide_ports`; `tem_sources` is
   no longer read. `spice_ports` now holds only SPICE-driven waveguide ports.
-- Remaining: fold `spice_ports` into `waveguide_ports` (a `drive` field) unless
-  Phase 2a removes it anyway; delete the `direction` → `face` derivation and
-  any other "older job.json" fallbacks in the runner and `exporter.py`.
+- Done in Phase 2: `spice_ports` is gone; SPICE-driven waveguide ports are
+  `waveguide_ports` entries with `drive: "spice"`.
+- Remaining: delete the `direction` → `face` derivation and any other "older
+  job.json" fallbacks in the runner and `exporter.py`.
 - Keep the workbench (`voxelize.py` spec builders) and the runner in step:
   they are released together, so no version negotiation is needed.
 
@@ -234,14 +253,14 @@ Do this last, after Phases 1–4 have removed the port-related ones.
 
 ## Open decisions (ask the user before acting)
 
-1. Phase 2: option (a) or (b). Recommended: (a), after a prototype.
+1. ~~Phase 2 option~~ — decided: (a), done.
 2. ~~Rename scope~~ — decided: full rename.
 3. ~~Current Port name~~ — decided: "DC Current Port".
 4. Keep `TEMMode.to_source()` as a convenience, or delete it?
 
 ## Suggested order
 
-Phase 1 → Phase 3 → Phase 2 → Phase 4 → Phase 5. Commit each phase separately
+Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5 (Phase 2 was done second). Commit each phase separately
 on `port-cleanup` and run the full suites at the end of each phase. Before
 proposing the merge, do a manual FreeCAD check: create, run and view results
 for a Lumped Port (R, V drive, SPICE drive), a Waveguide Port (waveform and

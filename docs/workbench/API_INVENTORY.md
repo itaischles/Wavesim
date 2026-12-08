@@ -366,11 +366,11 @@ How the box is sized:
   absorbing face.
 * At export, the faces that carry a waveguide port or a Gaussian beam are
   forced by `domain_grid_params`:
-  * a waveform-driven waveguide-port face gets no PML, no PEC and no gap;
-  * a beam or SPICE-driven waveguide-port face is forced to PML.
+  * a waveguide-port face (either drive) gets no PML, no PEC and no gap;
+  * a beam face is forced to PML.
 
   The panel shows those faces locked, labelled `Waveguide port` or
-  `Port / beam (absorbing)`.
+  `Gaussian beam (absorbing)`.
 
 | Property (group) | Type | Default | Notes |
 |---|---|---|---|
@@ -889,9 +889,8 @@ or `Lumped Port (SPICE <netlist>, <+>/<−>)` with the SPICE drive.
 | Face | Enumeration x0…z1 | z0 | `face` |
 | ExcitationMode | Enumeration Waveform\|SPICE | Waveform | `drive_mode` (`waveform`/`spice`, or the panel labels) |
 | Conductors / ConductorFaces / Energized | LinkList / StringList / BoolList (read-only, the table) | empty (= legacy whole-face drive) | `conductors` |
-| Conductor | Integer | 0 | `conductor_index` (0 … 999; written with no table, and in SPICE mode) |
+| Conductor | Integer | 0 | `conductor_index` (0 … 999; written with no table) |
 | BoundsSel | LinkSub, hidden | None | `bounds` = `{"object", "edge"|"face": selector}` |
-| Fields | Enumeration EH\|E | EH | `fields` (SPICE drive only) |
 | Netlist / NodePlus / NodeMinus | File / String / String | '' / port1p / 0 | SPICE drive |
 | UseInitialConditions / InvertPortCurrent | Bool | False | SPICE drive |
 | Excitation[_n] + params[_n] | one set per table row | Gaussian, 30 GHz | `excitation` (all rows) + per-row `excitation` |
@@ -911,12 +910,12 @@ single-region body), duplicates (same region) refused. The plane is scanned
 after the port exists and the domain is re-synced (a waveform port's face has
 no background gap), exactly as the panel sees it after the command's commit.
 
-Side effects: waveform drive → the face becomes a waveguide-port boundary
-(`domain.waveguide_port_faces`, no PML/PEC/gap); SPICE drive →
-`waveguide_port.force_spice_bc` (face → PML). `_sync_mode_visibility`,
-`notify_domain_inputs_changed`. Validation: SPICE drive requires a netlist
-and refuses waveform excitations; `netlist` with the waveform drive is
-refused. Auto label `Waveguide Port (<face>, <conductor>, <excitation>)` /
+Side effects: the face becomes a waveguide-port boundary, whichever the
+drive (`domain.waveguide_port_faces`, no PML/PEC/gap). `_sync_mode_visibility`,
+`notify_domain_inputs_changed`. Validation: SPICE drive requires a netlist,
+refuses waveform excitations and, with a table, exactly one driven row (the
+conductor the netlist drives; the others terminate); `netlist` with the
+waveform drive is refused. Auto label `Waveguide Port (<face>, <conductor>, <excitation>)` /
 `(<face>, N conductors driven)` / `(<face>, <netlist file>)`.
 
 *Compute Mode* (out-of-process mode preview, `run_mode_solve`) is a GUI-only
@@ -1547,7 +1546,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `add_field_line_monitor` | monitor | `sim=null, label=null, path=null, circle=null, field="E", start_vertex=0, end_vertex=-1, reversed=false` | Add a field-along-curve monitor and return it (*Add Field Along Curve*). |
 | `add_gaussian_beam` | excitation | `sim=null, label=null, face="z0", angle=0.0, waist=0.0, directional=true, excitation=null` | Add a Gaussian-beam boundary source on a domain face and return it. |
 | `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit. |
-| `add_waveguide_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, conductor_index=0, fields="EH", netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a waveguide (TEM) port on a domain face and return it. |
+| `add_waveguide_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, conductor_index=0, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a waveguide (TEM) port on a domain face and return it. |
 | `add_probe` | monitor | `sim=null, label=null, position=null, component="Ez"` | Add a point field probe and return it (*Wavesim -> Add Probe*). |
 | `add_snapshot` | monitor | `sim=null, label=null, field=null, normal="z", offset=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
 | `add_source` | excitation | `sim=null, label=null, component="Ez", position=null, excitation=null` | Add a soft point source and return it. |

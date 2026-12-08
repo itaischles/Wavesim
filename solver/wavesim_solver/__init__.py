@@ -63,6 +63,7 @@ from wavesim_solver.stability import (
     safe_area_threshold, ensure_stable_threshold, ensure_stable_timestep,
 )
 from wavesim_solver.lumped import LumpedNetwork
+from wavesim_solver.circuit import SpiceCircuit
 from wavesim_solver.sources import (
     Waveform, GaussianPulse, Sinusoid,
     Source, PointSource, ArraySource, PlaneSource, GaussianBeam,
@@ -148,8 +149,8 @@ __all__ = [
     "Waveform", "GaussianPulse", "Sinusoid",
     "Source", "PointSource", "ArraySource", "PlaneSource", "GaussianBeam",
     "LineSource", "TEMPort", "ModalPort", "SpicePort", "VolumeSource",
-    # lumped R/L/C loads
-    "LumpedNetwork",
+    # lumped R/L/C loads, external circuits
+    "LumpedNetwork", "SpiceCircuit",
     # monitors
     "FieldProbe", "SnapshotMonitor", "PoyntingMonitor", "EnergyMonitor",
     "DissipationMonitor", "VoltageMonitor", "CurrentMonitor", "circular_path",

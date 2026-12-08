@@ -12,7 +12,7 @@ Present every choice to the user as a proposal.
 | Matched termination of a line end | Waveguide port with drive unticked (receive-only) | `add_waveguide_port(conductors=[{"body":..,"drive":false}])` | Manual §8.3.2, p. 34 |
 | Discrete R/L/C, 50 Ω termination, Thévenin/Norton feed across a gap | Lumped port | `add_lumped_port(plus=, minus=, resistance=, inductance=, capacitance=, topology=, drive=, excitation=)` | Manual §8.4, p. 35; TOOLS |
 | Nonlinear / active / many-component circuit across a gap | Lumped port with SPICE drive | `add_lumped_port(plus=, minus=\|points=, drive="spice", netlist=, node_plus=, node_minus=)` | Manual App. A.2, p. 55 |
-| Circuit driving a distributed TEM mode | Waveguide port with SPICE drive | `add_waveguide_port(drive_mode="spice", netlist=, fields=)` | Manual App. A.2, p. 55; TOOLS |
+| Circuit driving a distributed TEM mode | Waveguide port with SPICE drive | `add_waveguide_port(drive_mode="spice", netlist=, conductors=)` | Manual App. A.2, p. 55; TOOLS |
 | Illuminate a resonator / probe response | Point source (not for lines) | `add_source(component=, position=, excitation=)` | Manual §8.2, p. 32 |
 | Plane-wave-like illumination of a scatterer/aperture/lens | Gaussian beam | `add_gaussian_beam(face=, angle=, waist=, directional=)` | Manual App. A.1, p. 54 |
 
@@ -85,9 +85,10 @@ Present every choice to the user as a proposal.
   step); one netlist drives one port; place no port element yourself (Manual
   App. A.2, p. 55; README §Netlist authoring contract). Use standard primitives
   only, no LTspice-only parts (README).
-- SPICE-driven waveguide port: launches from a plane just inside the face, which is
-  forced to PML → carry the line straight out through that face (Manual
-  App. A.2, p. 55; §6.3, p. 24).
+- SPICE-driven waveguide port: the netlist is wired across the port plane and
+  drives the one ticked conductor; the face stays the port (no PML, exact at
+  DC), and a matched generator in the netlist launches half its EMF forward
+  (Manual App. A.2, p. 55).
 - A document with any SPICE-driven port cannot run a port matrix (Manual App. A.3,
   p. 56; TOOLS configure_port_matrix).
 - Experimental: check against a known case before relying on results (Manual

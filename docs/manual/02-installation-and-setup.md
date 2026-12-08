@@ -64,7 +64,10 @@ environment.
 
 **SPICE co-simulation (optional).** Install `PySpice` into the same environment
 and obtain the ngspice *shared library* (`ngspice.dll` on Windows), not the
-console program. It is required only for the features in [Appendix A](a-advanced-features.md).
+console program. It is required only for the features in [Appendix A](a-advanced-features.md). On
+Windows, `tools\install_ngspice.py`, run with the solver Python and
+`--set-settings`, downloads the official release into
+`%LOCALAPPDATA%\ngspice` and enters its path in the Settings dialog.
 
 ## 2.3 The Settings dialog
 

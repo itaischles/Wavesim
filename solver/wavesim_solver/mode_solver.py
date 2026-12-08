@@ -664,8 +664,8 @@ class TEMMode:
         The modal generalisation of
         :meth:`wavesim_solver.sources.LineSource._build_port`: it replaces the straight
         p0→p1 path with the frozen transverse mode profile, so a
-        :class:`~wavesim_solver.sources.TEMPort` / :class:`~wavesim_solver.sources.SpicePort`
-        can still expose a single scalar ``(V, I)`` pair to a circuit / SPICE
+        :class:`~wavesim_solver.sources.TEMPort`
+        can still expose a single scalar ``(V, I)`` pair to a circuit
         solve. With ``Ê`` the 1 V-normalised modal E profile and
         ``S = Σ ε_r Ê²`` summed over the transverse-plane cells (both components):
 

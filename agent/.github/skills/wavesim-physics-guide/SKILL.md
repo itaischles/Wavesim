@@ -144,8 +144,8 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   Tool: `set_domain(boundaries=)`.
 - PML suits a face a wave only has to leave; a waveguide port suits a face at which
   a line is driven or measured (Manual §8.3, p. 33).
-- Waveguide-port faces become the port (no PML/PEC/spacing); Gaussian-beam and
-  SPICE-driven waveguide-port faces are forced absorbing (Manual §6.2, p. 24;
+- Waveguide-port faces become the port (no PML/PEC/spacing), whichever the
+  drive; Gaussian-beam faces are forced absorbing (Manual §6.2, p. 24;
   TOOLS set_domain).
 - Per-face CPML lets PEC walls and symmetry planes be combined with absorbing
   ends (README §Features). **Which field symmetries a PEC face represents, and

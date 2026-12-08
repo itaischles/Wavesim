@@ -57,14 +57,16 @@ A waveguide port is driven one of two ways, chosen in its task panel
   drives is settled by geometry -- a point inside that conductor's cross-section,
   where the solved φ is 1 V -- not by the solver's raster-order conductor
   numbering. See the conductor-table section below.
-* **SPICE** -- co-simulated in lockstep with an external ngspice netlist. This is
-  still a lumped :class:`wavesim_solver.sources.SpicePort` on an interior plane, so its
-  spec goes into the job's ``spice_ports`` (``kind: "tem"``, built by
-  :func:`spice_tem_spec`) and **its face is still forced to PML**. The netlist
-  properties are shared with the Lumped Port's SPICE drive
-  (:mod:`wavesim_workbench.spice_drive`).
+* **SPICE** -- an external ngspice netlist wired across the port plane, run in
+  lockstep with the fields. The same impedance sheet is driven by the circuit
+  instead of a waveform (``ModalPort(circuit=...)``, see its "Circuit drive"), so
+  the face is still the port: no PML, no PEC, exact at DC. The conductor table
+  stays: the one driven row is the conductor the netlist drives, and every other
+  row terminates its mode as usual. Its job entry carries ``"drive": "spice"``
+  and the netlist fields. The netlist properties are shared with the Lumped
+  Port's SPICE drive (:mod:`wavesim_workbench.spice_drive`).
 
-Both modes share the launch-plane geometry below; only the drive differs.
+Both modes share the port-plane geometry below; only the drive differs.
 
 Workflow
 --------
@@ -135,21 +137,10 @@ _FACE_LABELS = {
 # workbench-side catalogue :mod:`wavesim_workbench.excitation`.
 _EXCITATIONS = exc.EXCITATION_LABELS
 
-# Which transverse fields the *SPICE* drive injects on its interior plane:
-# both E and H for a directional (one-way) launch, E only for a bidirectional
-# one. Display label -> token. A **waveguide port has no such choice** -- an impedance
-# sheet is inherently one-way -- so the ``Fields`` property below is read only in
-# SPICE mode.
-_FIELDS_LABELS = ["E and H (directional)", "E only (bidirectional)"]
-_FIELDS_TOKEN = {"E and H (directional)": "EH", "E only (bidirectional)": "E"}
-_FIELDS_FROM_TOKEN = {v: k for k, v in _FIELDS_TOKEN.items()}
-
-# How the port is driven. A waveguide port either launches a temporal *Waveform*
-# excitation (the impedance-sheet ``ws.ModalPort``) or is co-simulated with an
-# external *SPICE* circuit (a lumped ``ws.SpicePort`` on an interior plane). Both
-# share the same launch-plane geometry; only the drive -- and, because of it, the
-# face's boundary treatment -- differs. Display labels map to these tokens, stored
-# in the object's ``ExcitationMode`` enum.
+# How the port is driven: a temporal *Waveform* excitation, or an external
+# *SPICE* circuit. Either way the port is the impedance-sheet ``ws.ModalPort`` on
+# the face; only what sets its launch differs. Display labels map to these
+# tokens, stored in the object's ``ExcitationMode`` enum.
 MODE_WAVEFORM = "Waveform"
 MODE_SPICE = "SPICE"
 _MODE_LABELS = {
@@ -158,11 +149,6 @@ _MODE_LABELS = {
 }
 _MODE_ORDER = [MODE_WAVEFORM, MODE_SPICE]
 _MODE_FROM_LABEL = {label: mode for mode, label in _MODE_LABELS.items()}
-
-# Boundary condition forced on a SPICE-driven port's face (it drives an interior
-# plane and needs the absorber behind it). A waveform-driven waveguide port sets no
-# face BC at all -- it *is* the boundary, see ``domain.waveguide_port_faces``.
-_SPICE_PORT_BC = "PML"
 
 # Translucent amber plane: the deep end of the source/port group's icon
 # palette (#c9741a), against the teal a monitor draws in.
@@ -191,9 +177,7 @@ class WaveguidePortObject:
     Properties:
         ``Face``       -- domain face the port terminates ('x0'..'z1').
         ``Conductor``  -- which solved mode to energize (0 = dominant).
-        ``ExcitationMode`` -- Waveform (impedance sheet) or SPICE (lumped co-sim).
-        ``Fields``     -- transverse fields injected; **SPICE drive only** (a
-                          modal impedance sheet is inherently one-way).
+        ``ExcitationMode`` -- Waveform or SPICE (an ngspice netlist).
         ``Excitation`` + one property per waveform parameter (Gaussian pulse,
                           sine, rectangular, Gaussian+sine); added and kept in
                           sync by :func:`excitation.ensure_object_props`.
@@ -222,15 +206,6 @@ class WaveguidePortObject:
             )
             obj.Face = list(_FACES)
             obj.Face = "z0"
-        if not hasattr(obj, "Fields"):
-            obj.addProperty(
-                "App::PropertyEnumeration", "Fields", "Port",
-                "Transverse fields injected by the SPICE drive: E and H "
-                "(directional) or E only. Unused by the modal (waveform) drive, "
-                "which is inherently one-way.",
-            )
-            obj.Fields = ["EH", "E"]
-            obj.Fields = "EH"
         if not hasattr(obj, "Conductor"):
             obj.addProperty(
                 "App::PropertyInteger", "Conductor", "Port",
@@ -1051,10 +1026,27 @@ def waveguide_port_spec(obj, origin_m):
         "position": position,
         "face": face,
         "conductor_id": int(getattr(obj, "Conductor", 0)),
-        "excitation": exc.spec_from_object(obj),
     }
     _add_bounds_spec(spec, dom, face, axis, getattr(obj, "BoundsSel", None), origin_m)
     return spec
+
+
+def _set_drive(spec, obj, index, energized, spice_row):
+    """Fill *spec*'s drive: the netlist, a waveform, or a silent absorber.
+
+    With the SPICE drive exactly one row -- *spice_row* -- carries the netlist;
+    every other row is a waveform row of amplitude 0, which is what keeps its
+    mode terminated.
+    """
+    if spice_row:
+        spec["drive"] = "spice"
+        spec.update(spice_drive.spice_spec(obj))
+        return
+    excitation = exc.spec_from_object(obj, index)
+    if not energized or excitation_mode(obj) == MODE_SPICE:
+        excitation = dict(excitation, amplitude=0.0)
+    spec["drive"] = "waveform"
+    spec["excitation"] = excitation
 
 
 def waveguide_port_specs(obj, origin_m):
@@ -1071,19 +1063,30 @@ def waveguide_port_specs(obj, origin_m):
     * ``conductor_point`` -- ``[a, b]`` in solver metres, transverse slice order:
       a point inside that row's conductor, where the runner reads φ to find the
       row's mode (see the conductor-table notes above).
-    * ``excitation`` -- the row's own waveform. An **unenergized** row still emits
-      one, with ``amplitude`` forced to 0: it is then a pure absorber, which is
-      the whole point of listing it (its mode would otherwise reflect off a face
-      that carries no PML).
+    * ``drive`` -- ``"waveform"`` with the row's own ``excitation``, or
+      ``"spice"`` with the netlist fields. An **unenergized** row still emits a
+      waveform, with ``amplitude`` forced to 0: it is then a pure absorber,
+      which is the whole point of listing it (its mode would otherwise reflect
+      off a face that carries no PML). With the SPICE drive the first energized
+      row carries the netlist and the others are such absorbers.
 
     Rows whose conductor no longer reaches the port plane are dropped with a
     console warning rather than emitted pointing nowhere -- the runner would fall
     back to the dominant mode and drive the wrong conductor silently.
     """
     base = waveguide_port_spec(obj, origin_m)
+    spice = excitation_mode(obj) == MODE_SPICE
     rows = drive_rows(obj)
     if not rows:
+        _set_drive(base, obj, 0, True, spice)
         return [base]
+    if spice and sum(1 for row in rows if row[2]) != 1:
+        FreeCAD.Console.PrintWarning(
+            "Wavesim: waveguide port '{}' has the SPICE drive but {} driven "
+            "rows; the netlist drives the first one and the others only "
+            "terminate.\n".format(base["name"], sum(1 for r in rows if r[2])))
+    spice_index = next((index for _b, _s, energized, index in rows
+                        if energized), None) if spice else None
 
     sim = active_simulation(obj.Document)
     dom = domain_mod.find_domain(sim) if sim else None
@@ -1116,40 +1119,12 @@ def waveguide_port_specs(obj, origin_m):
             point[0] / _MM_PER_M - origin_m[ia],
             point[1] / _MM_PER_M - origin_m[ib],
         ]
-        excitation = exc.spec_from_object(obj, index)
-        if not energized:
-            excitation = dict(excitation, amplitude=0.0)
-        spec["excitation"] = excitation
+        _set_drive(spec, obj, index, energized, index == spice_index)
         specs.append(spec)
-    return specs or [base]
-
-
-def spice_tem_spec(obj, origin_m):
-    """The ``job.json`` ``spice_ports`` entry of a SPICE-driven waveguide port.
-
-    The same plane geometry as :func:`waveguide_port_spec` (normal / position /
-    conductor / bounds) plus the netlist coupling; the ``EH``/``E`` field choice
-    maps to the solver ``SpicePort``'s ``directional`` flag.
-    """
-    sim = active_simulation(obj.Document)
-    dom = domain_mod.find_domain(sim) if sim else None
-    face = str(obj.Face)
-    axis = domain_mod.face_axis(face)
-    world_mm = domain_mod.face_world_coord_mm(dom, face) if dom is not None else 0.0
-    spec = {
-        "kind": "tem",
-        "name": str(obj.Label or obj.Name),
-        "port": str(obj.Label or obj.Name),
-        "normal": axis,
-        "position": world_mm / _MM_PER_M - origin_m[_AXIS_IDX[axis]],
-        "direction": 1.0 if face.endswith("0") else -1.0,
-        "conductor_id": int(getattr(obj, "Conductor", 0)),
-        "directional": str(getattr(obj, "Fields", "EH")) == "EH",
-    }
-    _add_bounds_spec(spec, dom, face, axis, getattr(obj, "BoundsSel", None),
-                     origin_m)
-    spec.update(spice_drive.spice_spec(obj))
-    return spec
+    if not specs:
+        _set_drive(base, obj, 0, True, spice)
+        return [base]
+    return specs
 
 
 def _add_bounds_spec(spec, dom, face, axis, bounds_sel, origin_m):
@@ -1243,13 +1218,6 @@ def default_drive_rows(signal):
     leaves the port on the legacy whole-face drive."""
     return [{"body": r["body"], "sub": r["sub"], "energized": i == 0}
             for i, r in enumerate(signal)]
-
-
-def force_spice_bc(obj):
-    """Force a SPICE-driven port's face to PML (it drives an interior plane)."""
-    sim = active_simulation(obj.Document)
-    domain_mod.set_face_bc(domain_mod.find_domain(sim), str(obj.Face),
-                           _SPICE_PORT_BC)
 
 
 # --------------------------------------------------------------------------- #
@@ -1482,12 +1450,11 @@ if _GUI_AVAILABLE:
         """Task panel to edit a waveguide port: face, conductor table and drive.
 
         The **Drive** combo picks how the port is excited — a temporal waveform
-        (the conductor table, driving the modal impedance sheets) or an external
-        SPICE circuit (netlist + port nodes) — showing one control group at a
-        time. "Inject fields" belongs to the SPICE drive only and rides in its
-        container: a modal sheet is inherently one-way and has no such choice.
+        per conductor, or an external SPICE circuit (netlist + port nodes)
+        driving the one ticked conductor. Either way the port is the impedance
+        sheet on the face, and the conductor table lists what it terminates.
 
-        **The conductor table** is the waveform drive. One row per conductor the
+        **The conductor table** carries the waveform drive. One row per conductor the
         port terminates, listing which to energize, with what waveform and at
         what amplitude; the launch is their superposition,
         ``Σ a_i·f_i(t)·mode_i``. Rows are filled in from the geometry (every PEC
@@ -1529,13 +1496,6 @@ if _GUI_AVAILABLE:
                 max(0, list(_FACES).index(str(getattr(obj, "Face", "z0"))))
             )
 
-            self._fields = QtWidgets.QComboBox()
-            self._fields.addItems(_FIELDS_LABELS)
-            self._fields.setCurrentText(
-                _FIELDS_FROM_TOKEN.get(str(getattr(obj, "Fields", "EH")),
-                                       _FIELDS_LABELS[0])
-            )
-
             # Legacy fallback: which solved mode to launch, by the solver's own
             # conductor label. Only reachable for a port whose plane carries no
             # PEC geometry to build a table from -- with a table the conductor is
@@ -1563,8 +1523,9 @@ if _GUI_AVAILABLE:
             pick.clicked.connect(self._pick_bounds)
             clear.clicked.connect(self._clear_bounds)
 
-            # Drive mode: temporal waveform or external SPICE circuit. The two
-            # sets of controls live in their own containers, shown one at a time.
+            # Drive mode: temporal waveform or external SPICE circuit. The
+            # conductor table serves both; the SPICE controls show only for the
+            # SPICE drive, and the table's waveform columns only for the other.
             self._mode = QtWidgets.QComboBox()
             for m in _MODE_ORDER:
                 self._mode.addItem(_MODE_LABELS[m], m)
@@ -1573,8 +1534,8 @@ if _GUI_AVAILABLE:
             )
             layout.addRow("Drive:", self._mode)
 
-            # Waveform container: the conductor table (one drive per row) plus
-            # the selected row's remaining waveform parameters.
+            # The conductor table (one drive per row) plus the selected row's
+            # remaining waveform parameters.
             self._wave_widget = QtWidgets.QWidget()
             wave_form = QtWidgets.QFormLayout(self._wave_widget)
             wave_form.setContentsMargins(0, 0, 0, 0)
@@ -1587,9 +1548,6 @@ if _GUI_AVAILABLE:
             spice_form.setContentsMargins(0, 0, 0, 0)
             self._spice = spice_drive.SpiceControls(obj, spice_form, QtWidgets,
                                                     form)
-            # Only the lumped SPICE launch chooses which transverse fields it
-            # injects; the modal impedance sheet is one-way by construction.
-            spice_form.addRow("Inject fields:", self._fields)
             layout.addRow(self._spice_widget)
 
             self._compute = QtWidgets.QPushButton("Compute Mode")
@@ -1611,9 +1569,10 @@ if _GUI_AVAILABLE:
                 "excitation's Amplitude is the launched forward-wave voltage. "
                 "Under 'Drive', pick a temporal "
                 "waveform (preview with the plot button) or couple the port to an "
-                "external ngspice netlist (SPICE co-simulation). " + spice_drive.NOTE
-                + " A SPICE-driven port is still a lumped launch on an "
-                "interior plane, so its face keeps a PML. "
+                "external ngspice netlist (SPICE co-simulation), which then "
+                "drives the one ticked conductor while the other rows still "
+                "terminate their modes; the face stays the port either way. "
+                + spice_drive.NOTE + " "
                 "'Compute Mode' solves and plots this port's mode(s) "
                 "now, for viewing only; they are re-solved and saved when you Run. "
                 "The mode is always solved on the actual simulation grid, so the "
@@ -1658,10 +1617,17 @@ if _GUI_AVAILABLE:
             return self._mode.currentData() or _MODE_ORDER[self._mode.currentIndex()]
 
         def _on_mode_changed(self, *_):
-            """Show the controls for the selected drive mode, hide the other."""
+            """Show the controls for the selected drive mode, hide the other's.
+
+            The table stays for both: with the SPICE drive its ticked row is the
+            conductor the netlist drives, and the waveform columns go.
+            """
             spice = self._selected_mode() == MODE_SPICE
-            self._wave_widget.setVisible(not spice)
             self._spice_widget.setVisible(spice)
+            for col in (self._COL_WAVEFORM, self._COL_AMPLITUDE):
+                self._table.setColumnHidden(col, spice)
+            self._detail.setVisible(not spice)
+            self._sync_table_state()
 
         def _live_face(self, *_):
             self.obj.Face = self._selected_face()
@@ -1908,7 +1874,17 @@ if _GUI_AVAILABLE:
 
             bits = []
             driven = [e for e in self._rows if e["check"].isChecked()]
-            if len(driven) > 1:
+            spice = (hasattr(self, "_mode")
+                     and self._selected_mode() == MODE_SPICE)
+            if spice and has_body and len(driven) != 1:
+                bits.append(
+                    "Tick exactly one row: that conductor is driven by the "
+                    "netlist{}.".format(
+                        " (with several ticked, only the first)" if driven
+                        else ""))
+            elif spice:
+                pass
+            elif len(driven) > 1:
                 bits.append(
                     "The port launches the superposition of the {} driven modes "
                     "(one impedance sheet each, summed on the face)."
@@ -2107,10 +2083,9 @@ if _GUI_AVAILABLE:
         def _commit(self, title):
             """Write the widget values onto the object and settle the face's BC.
 
-            A **waveform** port needs no stored boundary condition at all: it *is*
-            the face's boundary, and ``domain.waveguide_port_faces`` overrides whatever
-            the property says everywhere the grid is built. A **SPICE** port still
-            drives an interior plane, so its face is forced to PML as before.
+            The port needs no stored boundary condition: it *is* the face's
+            boundary, whichever its drive, and ``domain.waveguide_port_faces``
+            overrides whatever the property says everywhere the grid is built.
 
             Returns after committing + recomputing; the domain is re-synced so it
             re-sizes to the (possibly changed) port plane -- which for a waveguide port
@@ -2131,7 +2106,6 @@ if _GUI_AVAILABLE:
             face = self._selected_face()
             self.obj.Face = face
             self.obj.BoundsSel = new_bounds
-            self.obj.Fields = _FIELDS_TOKEN[self._fields.currentText()]
             self.obj.ExcitationMode = self._selected_mode()
             # Persist both drives' inputs (only the active one is read at run
             # time) so toggling the mode back and forth keeps what was entered.
@@ -2144,10 +2118,6 @@ if _GUI_AVAILABLE:
             labels_mod.retitle(
                 self.obj, old_auto, "Waveguide Port ({})".format(_describe(self.obj))
             )
-            if self._selected_mode() == MODE_SPICE:
-                # Lumped launch on an interior plane: the face behind it must
-                # absorb, so force PML (a waveform port terminates itself).
-                force_spice_bc(self.obj)
             doc.commitTransaction()
             doc.recompute()
             domain_mod.notify_domain_inputs_changed(doc)
@@ -2210,13 +2180,10 @@ if _GUI_AVAILABLE:
         def _owns(entry):
             return (entry.get("port") or entry.get("name")) == name
 
-        modal = [t for t in spec.get("waveguide_ports") or [] if _owns(t)]
-        spice = [p for p in spec.get("spice_ports") or []
-                 if p.get("kind") == "tem" and _owns(p)]
-        if not modal and not spice:
+        own = [t for t in spec.get("waveguide_ports") or [] if _owns(t)]
+        if not own:
             return False
-        spec["waveguide_ports"] = modal
-        spec["spice_ports"] = spice
+        spec["waveguide_ports"] = own
         return True
 
     def run_mode_solve(doc, port_obj):

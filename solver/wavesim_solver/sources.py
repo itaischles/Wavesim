@@ -1445,15 +1445,39 @@ class ModalPort:
         float to override. It is ``1.0`` for an ideal 1-D mode and departs from it
         only through transverse-discretisation error, shrinking toward 1 as the
         cross-section is refined.
+    circuit : optional
+        An external circuit across the port plane instead of a waveform, e.g. a
+        :class:`~wavesim_solver.circuit.SpiceCircuit`. Mutually exclusive with
+        ``amplitude``. See "Circuit drive" below.
+
+    **Circuit drive.** Seen from a circuit wired across the plane, the domain is
+    a Thevenin source ``2b`` behind ``Z_ref``, where ``b = (V - Z_ref*I)/2`` is
+    the wave arriving at the port. Each step the circuit gets that pair
+    (:meth:`connect` once with ``Z_ref``, then ``advance(2b, dt)``) and returns
+    the current ``I`` it pushes into the domain; the sheet then launches the
+    forward wave ``a = b + Z_ref*I``, which is what makes the plane carry the
+    circuit's own ``V`` and ``I``. A matched source (EMF ``Vs`` behind
+    ``Z_ref``) therefore launches ``Vs/2`` and reflects nothing, as a real
+    matched generator does, and a resistor ``R`` reflects
+    ``(R - Z_ref)/(R + Z_ref)``. The face stays the port: no PML behind it,
+    exact at DC. ``b`` is taken from the previous step's ``(V, I)`` record, so
+    the circuit sees the field one step late -- a pure delay on a passive
+    reflection, which cannot destabilise the loop.
     """
 
     def __init__(self, mode, *, amplitude: float = 0.0,
                  waveform: Callable[[float], float] | None = None,
                  face: str | None = None,
-                 admittance_scale: float | None = None) -> None:
+                 admittance_scale: float | None = None,
+                 circuit=None) -> None:
         if amplitude != 0.0 and waveform is None:
             raise ValueError(
                 "ModalPort with amplitude != 0 needs a waveform= to launch.")
+        if circuit is not None and amplitude != 0.0:
+            raise ValueError(
+                "ModalPort takes either a circuit= or a launch amplitude, not "
+                "both.")
+        self.circuit = circuit
         self.mode = mode
         self.amplitude = float(amplitude)
         self.waveform = waveform
@@ -1632,6 +1656,8 @@ class ModalPort:
         self._read_tau = _launch_time_shift(grid.dt, dn, v_ph, None) / grid.dt
         self._hist_len = int(np.ceil(max(-self._read_tau, 0.0))) + 2
         self._v_hist = []
+        if self.circuit is not None:
+            self.circuit.connect(self.reference_impedance, grid.dt)
         self._ready = True
 
     # -- per-step boundary hook (runs between update_H and update_E) ---------- #
@@ -1656,11 +1682,32 @@ class ModalPort:
         n = len(h)
         v_shift = ((1.0 - frac) * h[-1 - min(i0, n - 1)]
                    + frac * h[-1 - min(i0 + 1, n - 1)])
-        a = self.amplitude * (self.waveform(t) if self.waveform is not None else 0.0)
+        if self.circuit is not None:
+            a = self._circuit_wave(grid.dt)
+        else:
+            a = self.amplitude * (self.waveform(t) if self.waveform is not None
+                                  else 0.0)
         amp = self._sign * self._scale * (v_shift - 2.0 * a)
         self._write_ghost_h(grid, t, amp)
         self.times.append(t)
         self.voltages.append(V)
+
+    def _circuit_wave(self, dt: float) -> float:
+        """The forward wave the circuit launches this step (see "Circuit drive").
+
+        Reads the arriving wave ``b`` off the previous step's record (both lists
+        are one step behind here: ``V`` is appended after this call and ``I`` in
+        :meth:`apply_post_E`); zero before the first step.
+        """
+        z_ref = self.reference_impedance
+        b = (0.5 * (self.voltages[-1] - z_ref * self.currents[-1])
+             if self.currents else 0.0)
+        return b + z_ref * self.circuit.advance(2.0 * b, dt)
+
+    def close(self) -> None:
+        """Release the circuit, if any (an ngspice instance)."""
+        if self.circuit is not None:
+            self.circuit.close()
 
     def _read_current(self, grid: FDTDGrid) -> None:
         """Append ``Iⁿ`` on the mode plane (see "Port record" above).
@@ -1782,27 +1829,21 @@ class ModalPort:
 
 
 class SpicePort(LineSource):
-    """Lumped port coupled to an ngspice circuit (SPICE co-simulation).
+    """Lumped port on a straight line, coupled to an ngspice circuit.
 
-    A :class:`SpicePort` is a :class:`LineSource` whose per-step circuit law is
-    replaced by a live ngspice solve. Geometry, the self-coupling κ, the
-    time-centred (Piket-May) injection and the port recording are all inherited
-    unchanged — the *only* difference is where the impressed current comes from:
-    each step the FDTD port hands ngspice its Thévenin equivalent (voltage
-    ``v_mid`` behind ``κ/2``) and reads the resulting branch current back (see
-    :mod:`wavesim_solver.spice`). If the ngspice circuit reduces to a Thévenin
+    A :class:`LineSource` whose per-step circuit law is a live ngspice solve.
+    Geometry, the self-coupling κ, the time-centred (Piket-May) injection and
+    the port recording are all inherited unchanged -- the *only* difference is
+    where the impressed current comes from: each step the port hands its
+    :class:`~wavesim_solver.circuit.SpiceCircuit` its Thévenin equivalent
+    (voltage ``v_mid`` behind ``κ/2``) and reads the resulting branch current
+    back (see :mod:`wavesim_solver.spice`). If the netlist reduces to a Thévenin
     ``(Vs, Z)`` the injected current matches ``LineSource(voltage=Vs,
-    resistance=Z)`` exactly — the golden equivalence test.
-
-    The port geometry is **either** a straight line (``p0``/``p1``, as in
-    :class:`LineSource`) **or** a solved TEM mode (``mode=``, as in
-    :class:`TEMPort`, with the same distributed projection / κ / directional H
-    sheet). Exactly one of the two must be given.
+    resistance=Z)`` exactly.
 
     The two ``nodes`` must already exist in the netlist (the user's circuit
     connects to them); wavesim splices the Thévenin companion across them.
-    ``p0``/``nodes[0]`` are the "+" terminal. For a ``mode=`` port put the
-    matched source resistance ``Z₀`` in the netlist itself.
+    ``p0``/``nodes[0]`` are the "+" terminal.
 
     Parameters
     ----------
@@ -1810,45 +1851,29 @@ class SpicePort(LineSource):
         Path to the SPICE netlist file.
     nodes : (str, str)
         Port node names ``(plus, minus)`` in the netlist.
-    p0, p1 : tuple of float, optional
+    p0, p1 : tuple of float
         Line endpoints ``(x, y, z)`` in metres (``p0`` is the "+" terminal).
-        Mutually exclusive with ``mode``.
-    mode : TEMMode, optional
-        A solved mode to drive as a distributed port. Mutually exclusive with
-        ``p0``/``p1``.
-    directional : bool
-        For a ``mode=`` port, also drive the paired H sheet (one-way launch);
-        ignored for a line port. Default True.
     library_path : str, optional
         Full path to the ngspice shared library (else PySpice's own search /
         ``NGSPICE_LIBRARY_PATH``).
     sign : float
-        ±1 branch-current orientation (fixed by the golden test); default +1.
+        ±1 branch-current orientation; default +1.
     uic : bool
         Pass ``uic`` to ngspice's ``.tran`` (skip the DC operating point).
     """
 
     def __init__(self, *,
                  netlist: str, nodes: Tuple[str, str],
-                 p0: Tuple[float, float, float] | None = None,
-                 p1: Tuple[float, float, float] | None = None,
-                 mode=None, directional: bool = True,
+                 p0: Tuple[float, float, float],
+                 p1: Tuple[float, float, float],
                  library_path: str | None = None,
                  sign: float = 1.0, uic: bool = False) -> None:
-        # Bypass LineSource.__init__ (which validates the analytic modes'
-        # voltage/current/load); replicate just the state _build_port / inject
-        # need. The drive is supplied by ngspice, so there is no waveform.
+        # Bypass LineSource.__init__ (which validates the analytic drive and
+        # load); replicate just the state _build_port / inject need. The drive
+        # is supplied by ngspice, so there is no waveform.
         Source.__init__(self, lambda t: 0.0)
-        if mode is None and (p0 is None or p1 is None):
-            raise ValueError(
-                "SpicePort needs either mode= or both p0= and p1=.")
-        if mode is not None and (p0 is not None or p1 is not None):
-            raise ValueError(
-                "SpicePort takes either mode= or p0=/p1=, not both.")
-        self.mode = mode
-        self.directional = bool(directional)
-        self.p0 = tuple(p0) if p0 is not None else None
-        self.p1 = tuple(p1) if p1 is not None else None
+        self.p0 = tuple(p0)
+        self.p1 = tuple(p1)
         self.voltage = None
         self.current = None
         self.impedance = None
@@ -1857,38 +1882,25 @@ class SpicePort(LineSource):
         self.currents: list = []
         self._port: dict | None = None
         self._v_prev = 0.0
-        # SPICE side.
         self.netlist = netlist
         self.nodes = (str(nodes[0]), str(nodes[1]))
         self.library_path = library_path
         self.sign = float(sign)
         self.uic = bool(uic)
-        self._coupler = None    # wavesim_solver.spice.SpiceCoupler, built on first inject
-
-    def _build_port(self, grid: FDTDGrid) -> dict:
-        if self.mode is not None:
-            # The drive is a netlist, so there is no single frequency to tune
-            # the launch to; the continuum velocity is used (see build_port_kernel).
-            kernel = self.mode.build_port_kernel(
-                grid, directional=self.directional)
-            self._h_lag_steps = -kernel.get('h_tau', 0.0) / grid.dt
-            return kernel
-        return super()._build_port(grid)
+        self.circuit = None     # SpiceCircuit, connected on the first inject
 
     def inject(self, grid: FDTDGrid, t: float) -> None:
         if self._port is None:
             self._port = self._build_port(grid)
-        if self._coupler is None:
-            # Import here so `import wavesim_solver` never requires PySpice/ngspice.
-            from wavesim_solver.spice import SpiceCoupler
-            self._coupler = SpiceCoupler(
-                netlist=self.netlist, nodes=self.nodes,
-                kappa=self._port['kappa'], dt=grid.dt,
-                library_path=self.library_path, sign=self.sign, uic=self.uic)
-            self._coupler.start()
-
         edges = self._port['edges']
         kappa = self._port['kappa']
+        if self.circuit is None:
+            # Imported here so `import wavesim_solver` never requires PySpice.
+            from wavesim_solver.circuit import SpiceCircuit
+            self.circuit = SpiceCircuit(
+                netlist=self.netlist, nodes=self.nodes,
+                library_path=self.library_path, sign=self.sign, uic=self.uic)
+            self.circuit.connect(0.5 * kappa, grid.dt)
 
         # Port voltage before injection: V* = Σ E·dl (p0 → p1), post curl update.
         v_before = 0.0
@@ -1897,7 +1909,7 @@ class SpicePort(LineSource):
 
         # Time-centred port voltage handed to ngspice as the Thévenin source.
         v_mid = 0.5 * (self._v_prev + v_before)
-        i_port = self._coupler.advance(v_mid, grid.dt)
+        i_port = self.circuit.advance(v_mid, grid.dt)
 
         for comp, (ii, jj, kk, w, coef) in edges.items():
             getattr(grid, comp)[ii, jj, kk] += coef * i_port
@@ -1908,20 +1920,11 @@ class SpicePort(LineSource):
         self.voltages.append(v_after)
         self.currents.append(i_port)
 
-        # Directional (EH) launch for a mode port: the paired H sheet, driven by
-        # the port current lagged onto the sheet's own space-time sample point.
-        # Placed after the history append so _lagged_current sees this step.
-        hedges = self._port.get('hedges')
-        if hedges:
-            i_h = self._lagged_current(self._h_lag_steps)
-            for comp, (ii, jj, kk, coefH) in hedges.items():
-                getattr(grid, comp)[ii, jj, kk] += coefH * i_h
-
     def close(self) -> None:
         """Tear down the ngspice instance (optional; also freed on GC)."""
-        if self._coupler is not None:
-            self._coupler.close()
-            self._coupler = None
+        if self.circuit is not None:
+            self.circuit.close()
+            self.circuit = None
 
 
 class VolumeSource(Source):

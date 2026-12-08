@@ -79,8 +79,6 @@ _KIND_SNAPSHOT = "snapshot"
 _KIND_MODE = "mode"
 _KIND_VOLTAGE = "voltage"
 _KIND_CURRENT = "current"
-_KIND_SPICE_V = "spice_v"   # SPICE co-simulation port voltage V(t)
-_KIND_SPICE_I = "spice_i"   # SPICE co-simulation port current I(t)
 _KIND_LUMPED_V = "lumped_v"  # lumped R/L/C port voltage V(t)
 _KIND_LUMPED_I = "lumped_i"  # lumped R/L/C port current I(t)
 # A waveguide port's own V(t)/I(t), recorded at its impedance sheet. Distinct kinds
@@ -89,7 +87,7 @@ _KIND_LUMPED_I = "lumped_i"  # lumped R/L/C port current I(t)
 # referenced to the port's own Z_ref -- which the plot says out loud.
 _KIND_PORT_V = "port_v"
 _KIND_PORT_I = "port_i"
-# Z(f) = V(f)/I(f) at a port that recorded both -- waveguide, SPICE or lumped. One
+# Z(f) = V(f)/I(f) at a port that recorded both -- waveguide or lumped. One
 # leaf per port rather than a view on the V leaf, because it is a different
 # measurement of the pair: neither series alone produces it, and it is the
 # answer a broadband run was for.
@@ -120,8 +118,6 @@ _KIND_ICONS = {
     _KIND_MODE: _icon("port_waveguide.svg"),
     _KIND_VOLTAGE: _icon("voltage.svg"),
     _KIND_CURRENT: _icon("current.svg"),
-    _KIND_SPICE_V: _icon("port_spice.svg"),
-    _KIND_SPICE_I: _icon("port_spice.svg"),
     _KIND_LUMPED_V: _icon("port_lumped.svg"),
     _KIND_LUMPED_I: _icon("port_lumped.svg"),
     # The monitor icons, not the port's: these rows say "voltage" / "current",
@@ -200,7 +196,8 @@ class PortResultContainer:
     Holds everything a mode-solving port produced -- its mode shape(s) and its
     V(t)/I(t) series -- and carries the port's own scalars, which belong to the
     port rather than to any one of those leaves: ``PortName``, ``PortKind``
-    (``waveguide``/``spice``) and, for a waveguide port, ``ReferenceImpedance``.
+    (``waveguide``, or ``spice`` for the SPICE drive, which picks the icon) and
+    ``ReferenceImpedance``.
     """
 
     def __init__(self, obj, kind="waveguide"):
@@ -296,7 +293,7 @@ class ResultObject:
             obj.addProperty(
                 "App::PropertyString", "ResultKind", "Result",
                 "Kind of result: energy, dissipation, probe, snapshot, mode, "
-                "voltage, current, impedance or a SPICE-driven port series",
+                "voltage, current, impedance or a port series",
             )
             obj.ResultKind = kind
             obj.setEditorMode("ResultKind", 1)
@@ -855,11 +852,10 @@ def build_results(doc, sim, workdir, summary):
             return group
 
         for meta in summary.get("ports", []):
-            group = _port_group(str(meta.get("name") or "Port"), "waveguide")
+            group = _port_group(
+                str(meta.get("name") or "Port"),
+                "spice" if meta.get("drive") == "spice" else "waveguide")
             _store_port_meta(group, meta)
-        for meta in summary.get("modes", []):
-            if meta.get("spice"):
-                _port_group(str(meta.get("name") or "Port"), "spice")
 
         # Energy: one leaf per region the run recorded (the whole grid, the
         # PML-free interior, or both as two independent series).
@@ -893,20 +889,6 @@ def build_results(doc, sim, workdir, summary):
                     continue
                 name = meta.get("name") or "{} {}".format(prefix.title(), idx)
                 _new_leaf(name, kind, "{}_{}".format(prefix, idx))
-
-        # SPICE-driven waveguide ports: a voltage and a current time series
-        # each, under the port group next to the mode they drive.
-        for idx, meta in enumerate(summary.get("spice_ports", [])):
-            name = meta.get("name") or "SPICE Port {}".format(idx)
-            parent = port_groups.get(name)
-            if "spice_{}v_values".format(idx) in keys:
-                _new_leaf("{} voltage".format(name), _KIND_SPICE_V,
-                          "spice_{}v".format(idx), parent=parent)
-            if "spice_{}i_values".format(idx) in keys:
-                _new_leaf("{} current".format(name), _KIND_SPICE_I,
-                          "spice_{}i".format(idx), parent=parent)
-            impedance_leaf(_new_leaf, keys, name, "spice_{}v".format(idx),
-                            "spice_{}i".format(idx), parent=parent)
 
         # Lumped R/L/C ports: the same V(t)/I(t) pair. A lumped port has no mode
         # and so no port group -- it is a line element, and its two leaves sit
@@ -1555,7 +1537,6 @@ def _store_mode_meta(leaf, meta, normal_origin_mm=0.0):
     _add("VPhase", "App::PropertyFloat", _num(meta.get("v_phase")))
     _add("Fmax", "App::PropertyFloat", float(meta.get("fmax", 0.0)))
     _add("Amplitude", "App::PropertyFloat", float(meta.get("amplitude", 1.0)))
-    _add("Fields", "App::PropertyString", str(meta.get("fields", "")))
 
 
 def _store_port_meta(obj, meta):
@@ -2049,10 +2030,6 @@ if _GUI_AVAILABLE:
                 _plot_voltage(obj)
             elif kind == _KIND_CURRENT:
                 _plot_current(obj)
-            elif kind == _KIND_SPICE_V:
-                _plot_spice_voltage(obj)
-            elif kind == _KIND_SPICE_I:
-                _plot_spice_current(obj)
             elif kind == _KIND_LUMPED_V:
                 _plot_lumped_voltage(obj)
             elif kind == _KIND_LUMPED_I:
@@ -2567,18 +2544,6 @@ if _GUI_AVAILABLE:
         dialog._canvas.draw()
         dialog.show()
         _register_window(dialog)
-
-    def _plot_spice_voltage(obj):
-        _plot_series(
-            obj, "voltage (V)", "SPICE-driven port voltage vs. time", "#2ca02c",
-            quantity="V",
-        )
-
-    def _plot_spice_current(obj):
-        _plot_series(
-            obj, "current (A)", "SPICE-driven port current vs. time", "#9467bd",
-            quantity="I",
-        )
 
     def _lumped_lines(obj):
         """A lumped port's network and its cell's gap C, as annotation lines.
@@ -4936,7 +4901,6 @@ if _GUI_AVAILABLE:
             "capacitance": _num("Capacitance"), "inductance": _num("Inductance"),
             "v_phase": _num("VPhase"),
             "fmax": float(getattr(obj, "Fmax", 0.0)),
-            "fields": str(getattr(obj, "Fields", "")),
         }
 
     def _mode_data_from_summary(workdir, meta, origins=None):
@@ -5003,7 +4967,6 @@ if _GUI_AVAILABLE:
             "inductance": _num(meta.get("inductance")),
             "v_phase": _num(meta.get("v_phase")),
             "fmax": float(meta.get("fmax", 0.0)),
-            "fields": str(meta.get("fields", "")),
         }
 
     # What the mode window's checkboxes hold, and what a plot drawn without a
@@ -5195,8 +5158,6 @@ if _GUI_AVAILABLE:
             lines.append("v = {:.4g} m/s ({:.1f}% c)".format(vph, 100.0 * vph / c0))
         if fmax > 0:
             lines.append("f_max = {:.4g} GHz".format(fmax / 1.0e9))
-        if data["fields"]:
-            lines.append("inject: {}".format(data["fields"]))
 
         ax.text(0.02, 0.98, "\n".join(lines), transform=ax.transAxes,
                 va="top", ha="left", fontsize=8,

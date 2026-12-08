@@ -67,7 +67,6 @@ is. `<name>` is the user's object name from `summary.json`.
 | `current_<name>` | `current_<i>_*` | Loop integral `I = ∮H·dl` |
 | `waveguide_<name>` | `port_<si>v/i_*` | Waveguide port V(t)/I(t) |
 | `lumped_<name>` | `lumped_<i>v/i_*` | Lumped port V(t)/I(t) (any drive) |
-| `spice_<name>` | `spice_<i>v/i_*` | SPICE-driven waveguide port V(t)/I(t) |
 | `snapshot_<name>` | `snapshot_<i>_<comp>_data` | Field plane: an animation (FDTD) or a static slice (electrostatic or single-frame) |
 | `line_<name>` | `line_<i>_*` | Electrostatic field sampled along a curve |
 | `mode_<port>_<mi>` | `mode_<si>_<mi>_*` | Solved TEM port mode |
@@ -145,7 +144,7 @@ f_Hz,re_Z_ohm,im_Z_ohm,mag_Z_ohm,phase_deg
 
 - `csv/ports.csv` has one row per port:
   `family,name,source_index,topology,drive,resistance_ohm,inductance_H,capacitance_F,c_cell_F,reference_impedance_ohm,sheet_divergence`.
-  - `family` is `waveguide`, `lumped` or `spice`.
+  - `family` is `waveguide` or `lumped`.
   - `sheet_divergence` should be about 1e-14. Larger values mean the waveguide
     port is unhealthy.
 - `csv/modes.csv` has one row per solved TEM mode:

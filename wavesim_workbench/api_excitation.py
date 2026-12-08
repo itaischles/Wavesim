@@ -680,20 +680,6 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
 # Waveguide port
 # --------------------------------------------------------------------------- #
 
-_FIELDS_ALIASES = {"eh": "EH", "e": "E", "directional": "EH",
-                   "bidirectional": "E"}
-
-
-def _fields_token(value):
-    from wavesim_workbench import waveguide_port as waveguide_mod
-
-    key = str(value).strip().lower()
-    if key in _FIELDS_ALIASES:
-        return _FIELDS_ALIASES[key]
-    return waveguide_mod._FIELDS_TOKEN[c.enum_choice(
-        value, waveguide_mod._FIELDS_LABELS, "fields")]
-
-
 def _drive_mode(value):
     from wavesim_workbench import waveguide_port as waveguide_mod
 
@@ -800,7 +786,7 @@ def _resolve_conductor_rows(sim, face, bounds_sel, conductors):
 @api_function("excitation")
 def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
                    conductors=None, excitation=None, bounds=None,
-                   conductor_index=0, fields="EH", netlist=None,
+                   conductor_index=0, netlist=None,
                    node_plus="port1p", node_minus="0",
                    use_initial_conditions=False, invert_port_current=False):
     """Add a waveguide (TEM) port on a domain face and return it.
@@ -810,11 +796,11 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
     waveform or, with ``drive_mode="spice"``, by an ngspice netlist. Same
     object as *Wavesim -> Add Waveguide Port* + OK in its panel.
 
-    With the **waveform** drive the face becomes the port itself (no PML, no
-    PEC, no background gap) and every listed conductor gets an impedance
-    sheet: driven rows launch their mode, undriven rows only absorb it. The
-    **SPICE** drive is a lumped launch on an interior plane coupled to an
-    ngspice netlist; its face is forced to PML.
+    The face becomes the port itself (no PML, no PEC, no background gap) and
+    every listed conductor gets an impedance sheet: driven rows launch their
+    mode, undriven rows only absorb it. With the **SPICE** drive the netlist
+    drives the one driven row's conductor (exactly one row must be driven when
+    there is a table) and the other rows keep terminating their modes.
 
     :param label: unique label (default auto, e.g. ``"Waveguide Port (z0, Pin,
         Gaussian Pulse @ 30 GHz)"``).
@@ -835,8 +821,7 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
     :param bounds: optional ``{"object": ref, "edge"|"face": selector}`` whose
         in-plane bounding box confines the mode solve to a sub-rectangle.
     :param conductor_index: solver conductor label (0 = dominant mode),
-        used with no table and by the SPICE drive.
-    :param fields: SPICE drive only: ``"EH"`` (directional) or ``"E"``.
+        used only with no table.
     :param netlist: SPICE drive: path to the ngspice netlist (required).
     :param node_plus: SPICE drive: netlist node on '+' (default ``port1p``).
     :param node_minus: SPICE drive: netlist node on '-' (default ``0``).
@@ -858,7 +843,6 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
     face = c.enum_choice(face, waveguide_mod._FACES, "port face")
     mode = _drive_mode(drive_mode)
     conductor_index = _conductor_index(conductor_index)
-    fields = _fields_token(fields)
     bounds_sel = _bounds_link(doc, bounds)
     spice = None
     if mode == waveguide_mod.MODE_SPICE:
@@ -893,27 +877,26 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
                 row_exc, None if parsed is None else parsed[0],
                 "excitation of conductor {!r}".format(
                     waveguide_mod.conductor_label(body, sub))))
+        if spice is not None and rows and sum(1 for r in rows if r[2]) != 1:
+            raise ApiError("A SPICE-driven port drives exactly one conductor: "
+                           "set drive=True on one row of conductors and False "
+                           "on the others.")
         if rows:
             waveguide_mod.set_drive_rows(port, [(r[0], r[1]) for r in rows],
                                      [r[2] for r in rows])
         else:
             waveguide_mod.set_drive_rows(port, [], [])
-        if not rows or mode == waveguide_mod.MODE_SPICE:
-            # The legacy label is what a tableless port and the SPICE drive
-            # read; with a waveform table the rows pick their own modes.
+            # A tableless port picks its mode by the solver's conductor label.
             port.Conductor = conductor_index
         for index in range(max(len(rows), 1)):
             _write_excitation(port, parsed, index)
             if index < len(row_parsed):
                 _write_excitation(port, row_parsed[index], index)
-        port.Fields = fields
         port.ExcitationMode = mode
         for prop, value in (spice or {}).items():
             setattr(port, prop, value)
         waveguide_mod._sync_mode_visibility(port)
         _finish_label(port, old_auto, lambda: waveguide_mod.auto_label(port), label)
-        if mode == waveguide_mod.MODE_SPICE:
-            waveguide_mod.force_spice_bc(port)
         _settle(doc)
     return port
 

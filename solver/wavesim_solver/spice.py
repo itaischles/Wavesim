@@ -40,10 +40,17 @@ is first stepped.
 
 from __future__ import annotations
 
+import itertools
+import logging
 import os
 import re
+import shutil
+import tempfile
+from collections import deque
+from pathlib import Path
 from typing import Sequence
 
+from PySpice.Spice.NgSpice import Shared as _shared
 from PySpice.Spice.NgSpice.Shared import NgSpiceShared, NgSpiceCommandError
 
 
@@ -56,6 +63,73 @@ _STRIP_RE = re.compile(
 # ``.end`` must not swallow ``.ends``; the alternation above lists ``end`` and
 # relies on the trailing \b, so ``.ends`` (word char 's') is left intact.
 
+# PySpice logs every line ngspice writes to stderr at error level -- including
+# the pause notice of each lockstep step. The coupler keeps its own tail of that
+# output (``_PortNgSpice.console``) and reports it on failure instead.
+_QUIET = logging.getLogger("wavesim_solver.spice.ngspice")
+_QUIET.addHandler(logging.NullHandler())
+_QUIET.propagate = False
+
+# Several ports in one run each need an ngspice of their own. PySpice declares
+# the C API on one module-level FFI every time an instance loads (a second
+# declaration raises), and every instance would ``dlopen`` the same file -- one
+# module, one ngspice state, two circuits clobbering each other. So the API is
+# declared once here, and each instance after the first loads a private copy of
+# the library, which the OS maps as a separate module.
+_API_DECLARED = False
+_INSTANCE_IDS = itertools.count()
+
+
+def _instance_library(library: str, ngspice_id: int) -> str:
+    """*library* itself for the first instance, else a private copy of it."""
+    if ngspice_id == 0:
+        return library
+    folder = Path(tempfile.gettempdir()) / "wavesim-ngspice"
+    folder.mkdir(exist_ok=True)
+    stem, suffix = os.path.splitext(os.path.basename(library))
+    mine = "{}-{}-".format(stem, os.getpid())
+    # Copies left by earlier runs; one still loaded elsewhere is locked and stays.
+    for old in folder.glob("{}-*{}".format(stem, suffix)):
+        if not old.name.startswith(mine):
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    copy = folder / "{}{}{}".format(mine, ngspice_id, suffix)
+    if not copy.exists():
+        shutil.copy2(library, copy)
+    return str(copy)
+
+
+def _prepare_library(dll: str) -> None:
+    """Make ``ngspice.dll`` and the DLLs beside it loadable (Windows).
+
+    PySpice loads the library by full path via cffi, which on modern Windows
+    does **not** add the DLL's own directory to the search path, and ngspice
+    links against libraries shipped next to it (the OpenMP runtime, libsndfile,
+    libsamplerate). The load otherwise fails with ``OSError`` 0x7e
+    (``ERROR_MOD_NOT_FOUND``). Put the directory on the search path and pre-load
+    the siblings so cffi's load resolves them. A no-op where
+    ``os.add_dll_directory`` does not exist (non-Windows).
+    """
+    add_dll_dir = getattr(os, "add_dll_directory", None)
+    if add_dll_dir is None or not os.path.isfile(dll):
+        return
+    d = os.path.dirname(os.path.abspath(dll))
+    try:
+        add_dll_dir(d)
+    except OSError:
+        pass
+    os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+    import ctypes
+
+    for name in os.listdir(d):
+        if name.lower().endswith(".dll") and name.lower() != "ngspice.dll":
+            try:
+                ctypes.CDLL(os.path.join(d, name))
+            except OSError:
+                pass
+
 
 class _PortNgSpice(NgSpiceShared):
     """NgSpiceShared subclass wired to one :class:`SpiceCoupler`.
@@ -66,9 +140,31 @@ class _PortNgSpice(NgSpiceShared):
     transient point (we latch the sim time and the port branch current there).
     """
 
-    def __init__(self, coupler: "SpiceCoupler", **kwargs) -> None:
+    def __init__(self, coupler: "SpiceCoupler", library: str) -> None:
         self._coupler = coupler
-        super().__init__(send_data=True, **kwargs)
+        # ngspice reports every paused step (several lines per FDTD step);
+        # keep only the tail, for error messages, instead of logging it all.
+        self.console = deque(maxlen=40)
+        self._logger = _QUIET
+        ngspice_id = next(_INSTANCE_IDS)
+        self._library = _instance_library(library, ngspice_id)
+        super().__init__(ngspice_id=ngspice_id, send_data=True)
+
+    def _load_library(self, verbose):  # noqa: D102
+        global _API_DECLARED
+        if not _API_DECLARED:
+            api = Path(_shared.__file__).with_name("api.h")
+            _shared.ffi.cdef(api.read_text())
+            _API_DECLARED = True
+        self._library_path = self._library
+        self._ngspice_shared = _shared.ffi.dlopen(self._library)
+
+    def send_char(self, message, ngspice_id):  # noqa: D102
+        self.console.append(str(message))
+        # PySpice appends every message to these lists for the whole run.
+        del self._stdout[:-40]
+        del self._stderr[:-40]
+        return 0
 
     def get_vsrc_data(self, voltage, time, node, ngspice_id):   # noqa: D102
         # ``voltage`` is a raw CFFI ``double *``; set element 0, return 0.
@@ -128,12 +224,17 @@ class SpiceCoupler:
     max_substeps : int
         Safety cap on ngspice ``step`` calls per FDTD ``dt`` (guards against a
         mis-wired transient that never advances time).
+    max_steps : int
+        Length of the ngspice transient in FDTD steps. ngspice sizes its output
+        store from ``tstop`` up front, so this must be finite; only the port
+        branch current is saved, so the default costs about 160 MB at most.
     """
 
     def __init__(self, *, netlist: str, nodes: Sequence[str], kappa: float,
                  dt: float, library_path: str | None = None,
                  sign: float = 1.0, uic: bool = False,
-                 source_name: str = "vwsport", max_substeps: int = 64) -> None:
+                 source_name: str = "vwsport", max_substeps: int = 64,
+                 max_steps: int = 10_000_000) -> None:
         if len(tuple(nodes)) != 2:
             raise ValueError(f"nodes must be (plus, minus); got {nodes!r}")
         self.netlist_path = netlist
@@ -145,6 +246,7 @@ class SpiceCoupler:
         self.uic = bool(uic)
         self.source_name = source_name
         self.max_substeps = int(max_substeps)
+        self.max_steps = int(max_steps)
 
         self._branch_key = f"{source_name.lower()}#branch"
         # State latched by the callbacks.
@@ -172,11 +274,12 @@ class SpiceCoupler:
             body = ["* wavesim SPICE co-simulation port"] + body
 
         mid = f"{self.source_name}_mid"
-        tstop = self.dt * 1e12   # effectively unbounded; we drive via `step`
+        tstop = self.dt * self.max_steps
         companion = [
             "* --- wavesim FDTD port (Thevenin companion: v_mid behind kappa/2) ---",
             f"{self.source_name} {self.plus} {mid} dc 0 external",
             f"rwsport {mid} {self.minus} {self.kappa / 2.0:.12g}",
+            f".save {self._branch_key}",
             f".tran {self.dt:.12g} {tstop:.12g} 0 {self.dt:.12g}"
             + (" uic" if self.uic else ""),
             ".end",
@@ -189,6 +292,7 @@ class SpiceCoupler:
     def start(self) -> None:
         """Load the ngspice shared library and the spliced circuit."""
         if self.library_path:
+            _prepare_library(self.library_path)
             # Point PySpice at the given shared library. Set both the env var and
             # the class attribute directly — PySpice caches LIBRARY_PATH lazily,
             # so a runtime env change alone is not reliably picked up.
@@ -202,7 +306,8 @@ class SpiceCoupler:
             share = Path(self.library_path).parent.parent / "share" / "ngspice"
             if share.is_dir():
                 os.environ.setdefault("SPICE_LIB_DIR", str(share))
-        self._ng = _PortNgSpice(self)
+        library = self.library_path or NgSpiceShared.LIBRARY_PATH.format("")
+        self._ng = _PortNgSpice(self, library)
         self._ng.load_circuit(self.build_circuit())
         self._sim_time = 0.0
         self._i_branch = 0.0
@@ -241,7 +346,8 @@ class SpiceCoupler:
             raise RuntimeError(
                 f"ngspice transient did not advance to t≈{target:.3e}s "
                 f"(sim_time={self._sim_time:.3e}, was {prev:.3e}); the .tran may "
-                "have ended (tstop) or failed to converge.")
+                "have ended (tstop) or failed to converge. ngspice said:\n"
+                + "\n".join(self._ng.console))
         return self.sign * self._i_branch
 
     def close(self) -> None:

@@ -521,18 +521,12 @@ class Exporter(object):
                         str(meta.get("name") or "lumped port {}".format(idx)),
                         "lumped_{}v".format(idx), "lumped_{}i".format(idx),
                         meta))
-        for idx, meta in enumerate(self.summary.get("spice_ports") or []):
-            out.append(("spice",
-                        str(meta.get("name") or "spice port {}".format(idx)),
-                        "spice_{}v".format(idx), "spice_{}i".format(idx),
-                        meta))
         return out
 
     def export_ports(self):
         """Port V/I CSV + plots, V/I spectra and Z(f). Returns the Z list."""
         results = []
-        title = {"waveguide": "Waveguide port", "lumped": "Lumped port",
-                 "spice": "SPICE-driven waveguide port"}
+        title = {"waveguide": "Waveguide port", "lumped": "Lumped port"}
         for family, name, vk, ik, meta in self._port_list():
             tv, v = self._pair(vk)
             ti, i = self._pair(ik)
@@ -702,7 +696,7 @@ class Exporter(object):
              "resistance_ohm", "inductance_H", "capacitance_F", "c_cell_F",
              "reference_impedance_ohm", "sheet_divergence"],
             rows, "table",
-            "One row per port: family (waveguide/lumped/spice), lumped R/L/C, "
+            "One row per port: family (waveguide/lumped), lumped R/L/C, "
             "bridged-cell gap capacitance, modal reference impedance")
 
     def export_modes(self):

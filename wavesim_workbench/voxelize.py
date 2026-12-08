@@ -273,7 +273,7 @@ def _sizing_for(sim, default_padding):
     """Resolve ``(spacing_lo, spacing_hi, pad_lo, pad_hi, domain)`` for *sim*.
 
     Uses the Domain object's per-face spacing and PML padding when one exists
-    (with beam / SPICE-driven waveguide-port faces forced to PML and waveguide-port faces stripped of
+    (with beam faces forced to PML and waveguide-port faces stripped of
     their pad and gap, matching the drawn box and the run so the derived cell
     counts are the ones the job will use); otherwise falls back to the legacy
     uniform ``default_padding`` cells on every side with no background spacing
@@ -286,7 +286,7 @@ def _sizing_for(sim, default_padding):
     if dom is not None:
         p = domain_mod.domain_grid_params(
             dom,
-            force_pml_faces=domain_mod.pml_port_faces(sim),
+            force_pml_faces=domain_mod.beam_faces(sim),
             waveguide_faces=domain_mod.waveguide_port_faces(sim),
             static=is_static(sim),
         )
@@ -2381,9 +2381,9 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     # hang a second Z0 in parallel with the port instead (Z0||Z0, a measured
     # reflection of about -1/3 that rings for many round trips).
 
-    # Faces launching a beam or a SPICE-driven waveguide port are forced to PML (they drive an
-    # interior plane and need the absorber behind it); faces carrying a waveguide port
-    # lose their PML shell, PEC wall and background gap entirely. Both go through
+    # Faces launching a beam are forced to PML (it drives an interior plane and
+    # needs the absorber behind it); faces carrying a waveguide port lose their
+    # PML shell, PEC wall and background gap entirely. Both go through
     # the single source of truth, so the grid padding *and* the emitted boundary
     # (below) agree with the drawn box and node arrays, which are built from the
     # same two face lists.
@@ -2398,7 +2398,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     electrostatic = is_electrostatic(sim)
     grid_params = domain_mod.domain_grid_params(
         dom,
-        force_pml_faces=domain_mod.pml_port_faces(sim),
+        force_pml_faces=domain_mod.beam_faces(sim),
         waveguide_faces=domain_mod.waveguide_port_faces(sim),
         static=static,
     )
@@ -2517,21 +2517,14 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     from wavesim_workbench import lumped_port as lumped_mod
     from wavesim_workbench import gaussian_beam as beam_mod
 
-    # Waveguide ports split by drive mode: waveform-driven ones go into
-    # ``waveguide_ports`` (the runner builds a ``ws.ModalPort`` boundary from each);
-    # SPICE-driven ones are co-simulated, so they go into ``spice_ports`` (as
-    # ``kind: "tem"`` entries) instead.
-    port_objs = waveguide_mod.find_waveguide_ports(sim)
-    wave_objs = [p for p in port_objs
-                       if waveguide_mod.excitation_mode(p) == waveguide_mod.MODE_WAVEFORM]
-    spice_objs = [p for p in port_objs
-                        if waveguide_mod.excitation_mode(p) == waveguide_mod.MODE_SPICE]
-    # One entry per *drive row*, not per port object: a multi-conductor port
-    # energizes several modes on one face and the solver superposes the sheets
-    # (see ``waveguide_port.waveguide_port_specs``). A port with no conductor table still
-    # yields exactly one entry, unchanged.
-    waveguide_ports = [spec for p in wave_objs
-                   for spec in waveguide_mod.waveguide_port_specs(p, origin_m)]
+    # Waveguide ports, whichever their drive: the runner builds a ``ws.ModalPort``
+    # boundary from each entry (a SPICE-driven one with its circuit). One entry
+    # per *drive row*, not per port object: a multi-conductor port energizes
+    # several modes on one face and the solver superposes the sheets (see
+    # ``waveguide_port.waveguide_port_specs``). A port with no conductor table
+    # yields exactly one entry.
+    waveguide_ports = [spec for p in waveguide_mod.find_waveguide_ports(sim)
+                       for spec in waveguide_mod.waveguide_port_specs(p, origin_m)]
 
     # Boundary Gaussian beams: launched from a (forced-PML) domain face; the
     # runner places the sheet from the face + the boundary's PML depth, so no
@@ -2539,9 +2532,6 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     # flag. An auto waist is resolved against the domain by the spec.
     gaussian_beams = [beam_mod.gaussian_beam_spec(b, origin_m)
                       for b in beam_mod.find_gaussian_beams(sim)]
-
-    # SPICE-driven waveguide ports: a lumped launch on an interior TEM plane.
-    spice_ports = [waveguide_mod.spice_tem_spec(p, origin_m) for p in spice_objs]
 
     # Lumped ports (R/L/C network, analytic source or SPICE netlist). Ports that
     # could not serialise (no terminals, or neither a load nor a drive) are
@@ -2560,9 +2550,9 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     sources = source_mod.find_sources(sim)
     if sources:
         source = source_mod.source_spec(sources[0], origin_m)
-    elif waveguide_ports or spice_ports or gaussian_beams or driven_lumped:
-        # A waveguide port, a Gaussian beam, a SPICE-driven port or a driven
-        # lumped port is excitation enough; skip the centre-Gaussian fallback.
+    elif waveguide_ports or gaussian_beams or driven_lumped:
+        # A waveguide port, a Gaussian beam or a driven lumped port is
+        # excitation enough; skip the centre-Gaussian fallback.
         source = None
     else:
         source = {
@@ -2572,8 +2562,8 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
             "amplitude": 1.0,
         }
 
-    # Boundary: from the Domain's per-face settings when one exists (with beam /
-    # SPICE-driven waveguide-port faces already forced to PML and waveguide-port faces already stripped
+    # Boundary: from the Domain's per-face settings when one exists (with beam
+    # faces already forced to PML and waveguide-port faces already stripped
     # of both lists in ``grid_params`` above, so padding and boundary condition
     # agree), else the legacy auto heuristic (in-plane faces for a thin domain,
     # all six otherwise; no PEC walls).
@@ -2628,7 +2618,6 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
         "source": source,
         "waveguide_ports": waveguide_ports,
         "gaussian_beams": gaussian_beams,
-        "spice_ports": spice_ports,
         "lumped_ports": lumped_ports,
         "monitors": monitors,
     }
@@ -2916,7 +2905,7 @@ def _electrostatic_spec(sim, dom, vox, monitors):
     Layered on top of the ordinary spec rather than replacing it: the grid,
     materials, conformal geometry and snapshot planes are the same objects
     meaning the same things, and only what is *done* with them changes. The
-    runner ignores ``source``/``waveguide_ports``/``spice_ports`` and the time-series
+    runner ignores ``source``/``waveguide_ports`` and the time-series
     monitors in this mode, so they are left in the job rather than stripped --
     switching the mode back must not have quietly discarded them.
     """

@@ -1137,7 +1137,7 @@ def build_domain_nodes(sim, domain, force_pml_faces=(), waveguide_faces=(),
     bound and the per-face PML depth from ``domain_grid_params`` -- taken out of
     the inside of each absorbing face, so the returned arrays span exactly the
     domain box.
-    *force_pml_faces* (beam / SPICE-driven waveguide-port launch faces) and *waveguide_faces* (Waveguide
+    *force_pml_faces* (beam launch faces) and *waveguide_faces* (Waveguide
     Port faces, which get no shell and no background gap) are forwarded so the
     node arrays carry exactly the absorber and spacing the run's boundary
     assumes, even when the face's stored property says otherwise. Each material
