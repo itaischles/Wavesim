@@ -3,7 +3,7 @@
 Two kinds of case (see ``schema.py``):
 
 ``sparams``
-    A two-port with TEM :class:`~wavesim_solver.ModalPort` s on the two faces
+    A two-port with TEM :class:`~wavesim_solver.WaveguidePort` s on the two faces
     normal to ``axis``: port 1 launches a Gaussian pulse, port 2 absorbs. Each
     port's record gives wave amplitudes referenced to its own line impedance,
     ``a = (V + Z I)/2``, ``b = (V - Z I)/2``, and
@@ -53,8 +53,8 @@ def run_sparams(case, h, log=print):
         m1 = ws.solve_tem_modes(grid, normal=fw["axis"], position=float(coords[1]))[0]
         m2 = ws.solve_tem_modes(grid, normal=fw["axis"], position=float(coords[n_along - 1]))[0]
     wave = ws.GaussianPulse.for_fmax(1.25 * fw["fmax"])
-    p1 = ws.ModalPort(m1, amplitude=1.0, waveform=wave, face=fw["axis"] + "0")
-    p2 = ws.ModalPort(m2, face=fw["axis"] + "1")
+    p1 = ws.WaveguidePort(m1, amplitude=1.0, waveform=wave, face=fw["axis"] + "0")
+    p2 = ws.WaveguidePort(m2, face=fw["axis"] + "1")
     pec = tuple(f"{c}{s}" for c in AXES if c != fw["axis"] for s in "01")
     sim = ws.Simulation(grid, pec_faces=pec, backend="numba")
     sim.add_boundary(p1)

@@ -298,7 +298,7 @@ def test_launched_h_sheet_carries_the_exact_modal_current():
     (the staircase node-mask note, commit ``7c8f238``). With the conductor the run
     actually steps, the staircase Ĥ is as loop-independent as the conformal one,
     so no contrast is asserted here — what R8 needs of the conformal launch is
-    tested where it is used, in ``tests/test_modal_port.py``.
+    tested where it is used, in ``tests/test_waveguide_port.py``.
 
     Before S5d both ratios sat ~7% high (1.0758 → 1.0720 for staircase). That
     offset was the *capacitance integral*, not the launch: it inflated Z₀ by the

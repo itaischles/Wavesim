@@ -1,16 +1,18 @@
-"""External circuits driving a port: the waveguide port's sheet and the lumped
-:class:`~wavesim_solver.sources.SpicePort`.
+"""External circuits driving a port: the waveguide port's sheet and a lumped
+:class:`~wavesim_solver.sources.LineSource` line.
 
 The waveguide port couples a circuit through travelling waves (see "Circuit
-drive" in :class:`~wavesim_solver.sources.ModalPort`): the circuit sees the
+drive" in :class:`~wavesim_solver.sources.WaveguidePort`): the circuit sees the
 domain as ``2b`` behind ``Z_ref`` and the sheet launches ``a = b + Z_ref*I``.
 What the tests lock in:
 
 * **A matched source is a waveform launch.** A Thévenin source of EMF ``2*w(t)``
-  behind ``Z_ref`` launches exactly what ``ModalPort(amplitude=1, waveform=w)``
+  behind ``Z_ref`` launches exactly what ``WaveguidePort(amplitude=1, waveform=w)``
   does -- ``a = w(t)`` holds to round-off, whatever ``b`` is.
 * **A resistor reflects its own Γ.** ``R = 3*Z_ref`` and ``R = Z_ref/3`` return
   ``±1/2`` of the arriving wave.
+* **On a line, a resistor circuit is ``resistance=R``.** The circuit gets the
+  line's Thevenin pair and the injected current matches the built-in load.
 * **ngspice is that circuit.** With PySpice and the ngspice library present
   (``NGSPICE_LIBRARY_PATH``, or the path in Wavesim's settings), a resistor
   netlist reproduces the analytic resistor, on the sheet and on a lumped line.
@@ -84,11 +86,11 @@ def _line(drive, load, steps):
 
 def test_matched_source_is_a_waveform_launch():
     wf = ws.GaussianPulse.for_fmax(8e9)
-    g, (ref, _) = _line(lambda m: ws.ModalPort(m, amplitude=1.0, waveform=wf),
-                        lambda m: ws.ModalPort(m), 200)
+    g, (ref, _) = _line(lambda m: ws.WaveguidePort(m, amplitude=1.0, waveform=wf),
+                        lambda m: ws.WaveguidePort(m), 200)
     g2, (drv, _) = _line(
-        lambda m: ws.ModalPort(m, circuit=_Thevenin(lambda t: 2.0 * wf(t))),
-        lambda m: ws.ModalPort(m), 200)
+        lambda m: ws.WaveguidePort(m, circuit=_Thevenin(lambda t: 2.0 * wf(t))),
+        lambda m: ws.WaveguidePort(m), 200)
     scale = np.max(np.abs(ref.voltages))
     assert scale > 0.1
     assert np.max(np.abs(np.array(drv.voltages) - ref.voltages)) < 1e-9 * scale
@@ -98,7 +100,7 @@ def test_matched_source_is_a_waveform_launch():
 def test_circuit_and_amplitude_are_exclusive():
     g = _coax()
     with pytest.raises(ValueError):
-        ws.ModalPort(_mode(g, 1), amplitude=1.0, waveform=lambda t: 0.0,
+        ws.WaveguidePort(_mode(g, 1), amplitude=1.0, waveform=lambda t: 0.0,
                      circuit=_Thevenin())
 
 
@@ -109,17 +111,48 @@ def test_resistor_reflects_its_gamma(ratio):
     load = {}
 
     def make_load(m):
-        port = ws.ModalPort(m, circuit=_ResistorOfZref(ratio))
+        port = ws.WaveguidePort(m, circuit=_ResistorOfZref(ratio))
         load["port"] = port
         return port
 
-    _line(lambda m: ws.ModalPort(m, amplitude=1.0, waveform=wf), make_load,
+    _line(lambda m: ws.WaveguidePort(m, amplitude=1.0, waveform=wf), make_load,
           int(round(1.6e-9 / _coax().dt)))
     a, b = _waves(load["port"])
     gamma = (ratio - 1.0) / (ratio + 1.0)
     peak = np.argmax(np.abs(b))
     assert np.max(np.abs(b)) == pytest.approx(1.0, abs=0.05)
     assert a[peak + 1] / b[peak] == pytest.approx(gamma, abs=0.05)
+
+
+def _line_run(port):
+    """A point-source-lit cube with *port* on a one-cell z line."""
+    dx = 0.5e-3
+    g = ws.create_grid(Nx=20, Ny=20, Nz=20, dx=dx, dy=dx, dz=dx)
+    ws.set_vacuum(g)
+    sim = ws.Simulation(g, backend=BACKEND)
+    sim.add_source(ws.PointSource('Ez', 10 * dx, 10 * dx, 10 * dx,
+                                  ws.GaussianPulse.for_fmax(60e9)))
+    sim.add_source(port)
+    for _ in range(150):
+        sim.step()
+    return np.array(port.voltages), np.array(port.currents)
+
+
+_LINE = dict(p0=(4.5e-3, 5e-3, 5e-3), p1=(4.5e-3, 5e-3, 5.5e-3))
+
+
+def test_line_circuit_matches_resistance():
+    v_ref, i_ref = _line_run(ws.LineSource(resistance=50.0, **_LINE))
+    v, i = _line_run(ws.LineSource(circuit=_Thevenin(z=50.0), **_LINE))
+    assert np.max(np.abs(i_ref)) > 0.0
+    assert np.max(np.abs(v - v_ref)) <= 1e-12 * np.max(np.abs(v_ref))
+    assert np.max(np.abs(i - i_ref)) <= 1e-12 * np.max(np.abs(i_ref))
+
+
+def test_line_circuit_excludes_drive_and_load():
+    for extra in (dict(resistance=50.0), dict(voltage=lambda t: 0.0)):
+        with pytest.raises(ValueError):
+            ws.LineSource(circuit=_Thevenin(), **_LINE, **extra)
 
 
 class _ResistorOfZref(_Thevenin):
@@ -175,20 +208,20 @@ def resistor_netlist(tmp_path):
 def test_ngspice_resistor_on_the_sheet(resistor_netlist):
     lib = _need_ngspice()
     wf = ws.GaussianPulse.for_fmax(8e9)
-    z_ref = ws.ModalPort(_mode(_coax(), 1))
+    z_ref = ws.WaveguidePort(_mode(_coax(), 1))
     z_ref._setup(_coax())
     ohms = 3.0 * z_ref.reference_impedance
     steps = 300
 
-    _, (_, fake) = _line(lambda m: ws.ModalPort(m, amplitude=1.0, waveform=wf),
-                         lambda m: ws.ModalPort(m, circuit=_Thevenin(z=ohms)),
+    _, (_, fake) = _line(lambda m: ws.WaveguidePort(m, amplitude=1.0, waveform=wf),
+                         lambda m: ws.WaveguidePort(m, circuit=_Thevenin(z=ohms)),
                          steps)
     spice = ws.SpiceCircuit(netlist=resistor_netlist(ohms),
                             nodes=("port1p", "0"), library_path=lib)
     try:
         _, (_, real) = _line(
-            lambda m: ws.ModalPort(m, amplitude=1.0, waveform=wf),
-            lambda m: ws.ModalPort(m, circuit=spice), steps)
+            lambda m: ws.WaveguidePort(m, amplitude=1.0, waveform=wf),
+            lambda m: ws.WaveguidePort(m, circuit=spice), steps)
     finally:
         spice.close()
     scale = np.max(np.abs(fake.voltages))
@@ -197,28 +230,15 @@ def test_ngspice_resistor_on_the_sheet(resistor_netlist):
 
 @pytest.mark.slow
 def test_ngspice_resistor_on_a_line_matches_line_source(resistor_netlist):
-    """The golden equivalence: a resistor netlist on a SpicePort injects what
+    """The golden equivalence: a resistor netlist on a line injects what
     ``LineSource(resistance=R)`` does."""
     lib = _need_ngspice()
-    dx = 0.5e-3
-    line = dict(p0=(9 * dx, 10 * dx, 10 * dx), p1=(9 * dx, 10 * dx, 11 * dx))
-
-    def run(port):
-        g = ws.create_grid(Nx=20, Ny=20, Nz=20, dx=dx, dy=dx, dz=dx)
-        ws.set_vacuum(g)
-        sim = ws.Simulation(g, backend=BACKEND)
-        sim.add_source(ws.PointSource('Ez', 10 * dx, 10 * dx, 10 * dx,
-                                      ws.GaussianPulse.for_fmax(60e9)))
-        sim.add_source(port)
-        for _ in range(150):
-            sim.step()
-        return np.array(port.voltages), np.array(port.currents)
-
-    v_ref, i_ref = run(ws.LineSource(resistance=50.0, **line))
-    spice = ws.SpicePort(netlist=resistor_netlist(50.0), nodes=("port1p", "0"),
-                         library_path=lib, **line)
+    v_ref, i_ref = _line_run(ws.LineSource(resistance=50.0, **_LINE))
+    spice = ws.LineSource(circuit=ws.SpiceCircuit(
+        netlist=resistor_netlist(50.0), nodes=("port1p", "0"),
+        library_path=lib), **_LINE)
     try:
-        v, i = run(spice)
+        v, i = _line_run(spice)
     finally:
         spice.close()
     assert np.max(np.abs(i_ref)) > 0.0

@@ -5,7 +5,7 @@ Either port can be driven by a user-authored ngspice netlist instead of an
 analytic source: each FDTD step the port hands ngspice its Thevenin equivalent
 (a voltage behind the port's discrete self-coupling) and reads the resulting
 branch current back, so the circuit and the fields advance together (the
-solver's :class:`wavesim_solver.sources.SpicePort`, see :mod:`wavesim_solver.spice`).
+solver's :class:`wavesim_solver.circuit.SpiceCircuit`, see :mod:`wavesim_solver.spice`).
 
 This module holds what both ports need for that drive: the netlist/node
 properties, their job-spec fields, and the netlist picker row of the task

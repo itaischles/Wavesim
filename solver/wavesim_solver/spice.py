@@ -4,7 +4,8 @@ FDTD time loop through a single lumped port.
 
 Physics / contract
 -------------------
-An FDTD lumped port (see :class:`~wavesim_solver.sources.SpicePort`) is, seen from the
+An FDTD lumped port (a :class:`~wavesim_solver.sources.LineSource` with a
+:class:`~wavesim_solver.circuit.SpiceCircuit`) is, seen from the
 circuit, exactly a **Thévenin branch**: a voltage source ``v_mid`` (the
 time-centred port voltage read from the fields) behind a series resistance
 ``κ/2`` (the port's discrete self-coupling; :meth:`LineSource.self_coupling`).
@@ -34,7 +35,7 @@ the user's netlist as an ``external`` voltage source in series with ``Rport=κ/2
 between the two named port nodes; its ``#branch`` current is the port current.
 
 This module imports PySpice at import time, so it is optional: ``import wavesim_solver``
-does not require PySpice/ngspice. It is only imported when a :class:`SpicePort`
+does not require PySpice/ngspice. It is only imported when a :class:`~wavesim_solver.circuit.SpiceCircuit`
 is first stepped.
 """
 

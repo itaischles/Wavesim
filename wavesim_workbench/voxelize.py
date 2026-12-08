@@ -2517,7 +2517,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     from wavesim_workbench import lumped_port as lumped_mod
     from wavesim_workbench import gaussian_beam as beam_mod
 
-    # Waveguide ports, whichever their drive: the runner builds a ``ws.ModalPort``
+    # Waveguide ports, whichever their drive: the runner builds a ``ws.WaveguidePort``
     # boundary from each entry (a SPICE-driven one with its circuit). One entry
     # per *drive row*, not per port object: a multi-conductor port energizes
     # several modes on one face and the solver superposes the sheets (see

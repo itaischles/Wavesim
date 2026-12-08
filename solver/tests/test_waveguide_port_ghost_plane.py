@@ -1,6 +1,6 @@
-"""The ModalPort ghost-H plane must not accumulate a spurious normal E.
+"""The WaveguidePort ghost-H plane must not accumulate a spurious normal E.
 
-A :class:`~wavesim_solver.sources.ModalPort` overwrites the tangential H on its ghost
+A :class:`~wavesim_solver.sources.WaveguidePort` overwrites the tangential H on its ghost
 plane every step, so that one plane runs **open loop**: whatever the Ampère
 update deposits on it can never act back on the H that produced it. What Ampère
 deposits there is the discrete transverse divergence of the injected ``ê``, which
@@ -20,7 +20,7 @@ Keeping that edge alive turned out to be the defect, not the feature: an edge
 lying *in* a PEC surface is a tangential E on a conductor and must be zero, which
 :func:`wavesim_solver.pec.build_conformal_edge_masks` now reads off the fully covered H
 face on the metal side. So what holds this plane down is the edge mask, and the
-sensitivity tests below disarm *that*. :meth:`ModalPort.apply_post_E` survives as
+sensitivity tests below disarm *that*. :meth:`WaveguidePort.apply_post_E` survives as
 a second line — the geometric rule needs a covered face to see the tangency, and
 a conductor that varies along the port normal need not present one — but it no
 longer has a case in this file where it is the thing doing the work.
@@ -117,9 +117,9 @@ def _run(grid, steps=400, backend='numba', amplitude=1.0, disarm=False):
     lo = solve_tem_modes(grid, normal='z', position=CELL, compute_params=True)[0]
     hi = solve_tem_modes(grid, normal='z', position=k_hi * CELL,
                          compute_params=True)[0]
-    launch = ws.ModalPort(lo, amplitude=amplitude,
+    launch = ws.WaveguidePort(lo, amplitude=amplitude,
                           waveform=_modulated_gaussian() if amplitude else None)
-    absorb = ws.ModalPort(hi, amplitude=0.0)
+    absorb = ws.WaveguidePort(hi, amplitude=0.0)
     sim = ws.Simulation(grid, backend=backend,
                         pec_faces=('x0', 'x1', 'y0', 'y1'))
     sim.add_boundary(launch)

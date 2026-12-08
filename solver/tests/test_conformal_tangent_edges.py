@@ -7,7 +7,7 @@ H face on the metal side: a face with zero open area lies wholly inside the
 conductor, so the four edges of its Faraday contour lie in the conductor's
 closure, tangent ones included.
 
-Leaving them alive is what wrecked a :class:`~wavesim_solver.sources.ModalPort` on a
+Leaving them alive is what wrecked a :class:`~wavesim_solver.sources.WaveguidePort` on a
 conformal grid. The sheet's transverse divergence deposits the mode's induced
 surface charge onto the port plane every step; a staircase run's dilation had
 been swallowing it into the metal all along. With nothing to swallow it, it
@@ -218,7 +218,7 @@ def test_the_face_rule_matches_the_update_stencil():
 
 
 # ---------------------------------------------------------------------- #
-# What it was breaking: the modal port
+# What it was breaking: the waveguide port
 # ---------------------------------------------------------------------- #
 
 def _square_coax():
@@ -246,14 +246,14 @@ def _square_coax():
 
 
 def _port_run(grid, steps=2099, backend='numba'):
-    """Launch into one ModalPort, absorb at the other; return the §7 numbers."""
+    """Launch into one WaveguidePort, absorb at the other; return the §7 numbers."""
     lo = solve_tem_modes(grid, normal='z', position=CELL,
                          compute_params=True)[0]
     hi = solve_tem_modes(grid, normal='z', position=(grid.Nz - 1) * CELL,
                          compute_params=True)[0]
-    launch = ws.ModalPort(lo, amplitude=1.0,
+    launch = ws.WaveguidePort(lo, amplitude=1.0,
                           waveform=ws.GaussianPulse.for_fmax(1e9))
-    absorb = ws.ModalPort(hi, amplitude=0.0)
+    absorb = ws.WaveguidePort(hi, amplitude=0.0)
     c = 0.5 * N_TR * CELL
     z_mid = (grid.Nz // 2) * CELL
     vmon = ws.VoltageMonitor(path=((c + 2.5 * CELL, c, z_mid),
@@ -283,7 +283,7 @@ def square_coax_run():
     return _port_run(_square_coax())
 
 
-def test_a_modal_port_does_not_pump_dc_into_its_own_plane(square_coax_run):
+def test_a_waveguide_port_does_not_pump_dc_into_its_own_plane(square_coax_run):
     """Acceptance §7.1: the port plane decays with the pulse.
 
     The residual field left on the mode plane must not exceed what the line
@@ -300,7 +300,7 @@ def test_a_modal_port_does_not_pump_dc_into_its_own_plane(square_coax_run):
 def test_the_launch_survives_the_tangency(square_coax_run):
     """Acceptance §7.3: the sheet still launches what it is calibrated to.
 
-    A ``ModalPort`` reads its own plane back to decide what to radiate, so a
+    A ``WaveguidePort`` reads its own plane back to decide what to radiate, so a
     static pile on that plane does not merely add an offset — it takes over the
     feedback. On this geometry the launch collapsed to 1e-4 V of a ~0.8 V wave.
     """

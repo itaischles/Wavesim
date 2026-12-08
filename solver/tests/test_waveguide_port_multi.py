@@ -1,5 +1,5 @@
-"""Regression gate for **co-planar** :class:`~wavesim_solver.sources.ModalPort`\\ s — two
-or more modal ports terminating the same domain face, which is what a
+"""Regression gate for **co-planar** :class:`~wavesim_solver.sources.WaveguidePort`\\ s — two
+or more waveguide ports terminating the same domain face, which is what a
 multi-conductor S-parameter run needs.
 
 Each port *assigns* its impedance sheet onto the ghost tangential H plane (it has
@@ -42,7 +42,7 @@ K_DRIVE, K_ABSORB = 1, NZ - 1
 
 def _two_traces():
     """Two parallel PEC strips running the length of the box (cf. ``_stripline``
-    in ``test_modal_port.py``, doubled and moved off centre)."""
+    in ``test_waveguide_port.py``, doubled and moved off centre)."""
     g = ws.create_grid(Nx=NX, Ny=NX, Nz=NZ, dx=DX, dy=DX, dz=DZ)
     ws.set_vacuum(g)
     c = 0.5 * NX * DX
@@ -64,7 +64,7 @@ def _wave(port):
     return 0.5 * (v + port.reference_impedance * i)
 
 
-def _run(amps, *, n_steps=260, reverse=False, absorb_far=True, cls=ws.ModalPort):
+def _run(amps, *, n_steps=260, reverse=False, absorb_far=True, cls=ws.WaveguidePort):
     """Drive the z0 face with one port per conductor mode; return their ``a(t)``.
 
     ``amps`` is one launch amplitude per mode, in ``solve_tem_modes`` order. The
@@ -124,9 +124,9 @@ def _run_single(idx, *, n_steps=260):
     wf = ws.GaussianPulse.for_fmax(6e9)
     sim = ws.Simulation(g, cpml=None, pec_faces=('x0', 'x1', 'y0', 'y1'),
                         backend=BACKEND)
-    port = ws.ModalPort(_modes(g, K_DRIVE)[idx], amplitude=1.0, waveform=wf)
+    port = ws.WaveguidePort(_modes(g, K_DRIVE)[idx], amplitude=1.0, waveform=wf)
     sim.add_boundary(port)
-    sim.add_boundary(ws.ModalPort(_modes(g, K_ABSORB)[idx], amplitude=0.0))
+    sim.add_boundary(ws.WaveguidePort(_modes(g, K_ABSORB)[idx], amplitude=0.0))
     for _ in range(n_steps):
         sim.step()
     return g, [port], [_wave(port)]

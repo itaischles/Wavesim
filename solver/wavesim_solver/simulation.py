@@ -224,7 +224,7 @@ class Simulation:
         which run after the E update), because a modal impedance-sheet port sets
         the ghost tangential H that the very next E update consumes — a source
         hook would be clobbered by the following step's H update before it is
-        ever used. See :class:`~wavesim_solver.sources.ModalPort`."""
+        ever used. See :class:`~wavesim_solver.sources.WaveguidePort`."""
         self.boundaries.append(boundary)
         return boundary
 
@@ -289,7 +289,7 @@ class Simulation:
         # than write H) needs the slot after the E update and after the PEC
         # masking, which is where every other E constraint is applied. Optional:
         # a boundary without one is unaffected. See
-        # :meth:`~wavesim_solver.sources.ModalPort.apply_post_E`.
+        # :meth:`~wavesim_solver.sources.WaveguidePort.apply_post_E`.
         for bnd in self.boundaries:
             post = getattr(bnd, 'apply_post_E', None)
             if post is not None:

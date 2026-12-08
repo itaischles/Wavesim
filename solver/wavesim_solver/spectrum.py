@@ -14,8 +14,7 @@ Everything funnels through one transform, :func:`spectrum`, which accepts any
 of the recorded objects in the package — a :class:`~wavesim_solver.monitors.VoltageMonitor`
 or :class:`~wavesim_solver.monitors.CurrentMonitor`, a :class:`~wavesim_solver.monitors.FieldProbe`,
 a self-recording port (:class:`~wavesim_solver.sources.LineSource`,
-:class:`~wavesim_solver.sources.TEMPort`, :class:`~wavesim_solver.sources.ModalPort`,
-:class:`~wavesim_solver.sources.SpicePort`), or a bare ``(times, values)`` pair — and
+:class:`~wavesim_solver.sources.WaveguidePort`), or a bare ``(times, values)`` pair — and
 returns a :class:`Spectrum`.
 
 Three things about FDTD data that this module handles, and which hand-rolled
@@ -360,7 +359,7 @@ def spectrum(data, quantity=None, *, window=None, alpha: float = 0.1,
         What to transform. A :class:`~wavesim_solver.monitors.VoltageMonitor`,
         :class:`~wavesim_solver.monitors.CurrentMonitor` or
         :class:`~wavesim_solver.monitors.FieldProbe`; a port that self-records
-        (``LineSource``, ``TEMPort``, ``ModalPort``, ``SpicePort``); or a pair
+        (``LineSource``, ``WaveguidePort``); or a pair
         of arrays.
     quantity : {'V', 'I'}, optional
         Required for a port, which records both. Omit for a monitor.
@@ -578,7 +577,7 @@ def _port_pair(v, i, name):
                                        and hasattr(v, 'currents')):
         raise TypeError(
             f"{name}() with one argument needs a port that records both V and "
-            f"I (LineSource, TEMPort, ModalPort, SpicePort); got "
+            f"I (LineSource, WaveguidePort); got "
             f"{type(v).__name__}. Pass the voltage and current separately.")
     return (v, 'V'), (v, 'I')
 

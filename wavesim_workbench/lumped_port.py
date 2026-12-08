@@ -21,7 +21,8 @@ SPICE                   the circuit is a user ngspice netlist
 
 The **SPICE** drive (:mod:`wavesim_workbench.spice_drive`) replaces the R/L/C
 network and the source with an external netlist, co-simulated in lockstep with
-the fields (the solver's :class:`wavesim_solver.sources.SpicePort` on the same
+the fields (the solver's :class:`wavesim_solver.sources.LineSource` with a
+:class:`wavesim_solver.circuit.SpiceCircuit`, on the same
 line). Use it when the circuit is nonlinear, active, or larger than three
 branches. For plain R/L/C plus a source the built-in network needs no ngspice and
 no netlist file, and its reactive branches are integrated trapezoidally, so no

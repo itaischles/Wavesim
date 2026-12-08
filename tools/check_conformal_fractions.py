@@ -289,7 +289,7 @@ def check_pec_material_fill(cell, nodes_m, ovr):
     Left alone that puts eps_r = 1 on the live edges hugging one side of each
     conductor and the fill's eps_r on the other. The one-sidedness is the damage:
     the mode's ê stops being a null vector of the FDTD's own transverse curl at
-    the conductor-adjacent free nodes, so a ``ModalPort``'s sheet deposits a
+    the conductor-adjacent free nodes, so a ``WaveguidePort``'s sheet deposits a
     static field on its own plane every step. Measured on the workbench's
     ``coaxial_line`` case, port-plane residual −8.6 dB of peak and a 1 mA DC
     current down the line, against −104 dB and −158 dB once the conductor cells

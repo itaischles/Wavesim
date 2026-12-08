@@ -1,8 +1,8 @@
-"""A ModalPort's sheet must be divergence-free on a conformal grid *with a
+"""A WaveguidePort's sheet must be divergence-free on a conformal grid *with a
 dielectric fill* — which is the case the rest of the suite cannot fail.
 
 ``ê`` has to be a null vector of the FDTD's own discrete transverse curl at every
-FREE node of the port plane. That is not a nicety: :meth:`ModalPort.apply` writes
+FREE node of the port plane. That is not a nicety: :meth:`WaveguidePort.apply` writes
 ``ĥ`` as ghost H every step and the ghost plane is open loop, so whatever the next
 Ampère update deposits there can never act back on the H that produced it. It
 integrates instead — a static pile on *both* port planes (including the one with
@@ -119,9 +119,9 @@ def _run(grid, steps=300, amplitude=1.0, backend='numba'):
     lo = solve_tem_modes(grid, normal='z', position=CELL, compute_params=True)[0]
     hi = solve_tem_modes(grid, normal='z', position=k_hi * CELL,
                          compute_params=True)[0]
-    launch = ws.ModalPort(lo, amplitude=amplitude,
+    launch = ws.WaveguidePort(lo, amplitude=amplitude,
                           waveform=_modulated_gaussian() if amplitude else None)
-    absorb = ws.ModalPort(hi, amplitude=0.0)
+    absorb = ws.WaveguidePort(hi, amplitude=0.0)
     sim = ws.Simulation(grid, backend=backend,
                         pec_faces=('x0', 'x1', 'y0', 'y1'))
     sim.add_boundary(launch)

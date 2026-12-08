@@ -67,7 +67,7 @@ from wavesim_solver.circuit import SpiceCircuit
 from wavesim_solver.sources import (
     Waveform, GaussianPulse, Sinusoid,
     Source, PointSource, ArraySource, PlaneSource, GaussianBeam,
-    LineSource, TEMPort, ModalPort, SpicePort, VolumeSource,
+    LineSource, WaveguidePort, VolumeSource,
 )
 from wavesim_solver.monitors import (
     FieldProbe, SnapshotMonitor, PoyntingMonitor, EnergyMonitor,
@@ -148,7 +148,7 @@ __all__ = [
     # sources
     "Waveform", "GaussianPulse", "Sinusoid",
     "Source", "PointSource", "ArraySource", "PlaneSource", "GaussianBeam",
-    "LineSource", "TEMPort", "ModalPort", "SpicePort", "VolumeSource",
+    "LineSource", "WaveguidePort", "VolumeSource",
     # lumped R/L/C loads, external circuits
     "LumpedNetwork", "SpiceCircuit",
     # monitors

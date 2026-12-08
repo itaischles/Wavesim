@@ -85,7 +85,7 @@ job.json schema
                  # "ramp_cycles" periods), built from the solver's Sinusoid.
       "waveguide_ports": [{"name":.., "normal":"z", "position":..,
                        "face": "z0".."z1",      # the domain face this port
-                                                # terminates; ModalPort derives its
+                                                # terminates; WaveguidePort derives its
                                                 # ghost-H plane and sign from it
                        "conductor_point": [a,b],# optional: a point inside the
                                                 # conductor whose mode to launch
@@ -145,8 +145,8 @@ job.json schema
                       # source. An omitted branch is ABSENT, not zero (a short in
                       # series, an open in parallel); at least one branch or a
                       # drive is required. p0 is the "+" terminal. drive "spice"
-                      # is a wavesim_solver.sources.SpicePort on the same line
-                      # instead: the netlist is the whole circuit (no branches).
+                      # wires a SpiceCircuit across the same line instead: the
+                      # netlist is the whole circuit (no branches).
       "electrostatic": {                      # required when mode == "electrostatic"
         "potentials": {"trace": 5.0, "gnd": 0.0},  # volts, keyed by part name
         "floating": {"shield": 0.0},          # optional; coulombs, keyed by part
@@ -279,8 +279,8 @@ Each ``waveguide_ports`` entry names a grid plane (the ``normal`` axis and the
 ``position`` of the plane along it, in the solver frame) plus the ``face`` it
 terminates. The runner calls :func:`wavesim_solver.mode_solver.solve_tem_modes` on that
 plane to find the TEM mode of the PEC cross-section, hands it to a
-:class:`wavesim_solver.sources.ModalPort` registered with
-``Simulation.add_boundary`` (:func:`_build_modal_port`), and saves each solved
+:class:`wavesim_solver.sources.WaveguidePort` registered with
+``Simulation.add_boundary`` (:func:`_build_waveguide_port`), and saves each solved
 mode's 2D field profiles into ``results.npz`` (keys ``mode_<si>_<mi>_phi`` /
 ``_pec`` / ``_E_<comp>``) with its per-unit-length parameters under
 ``summary["modes"]``.
@@ -309,7 +309,7 @@ Each port also **records its own V(t) and I(t)**, saved as ``port_<si>v_times`` 
 ``_values`` and ``port_<si>i_*`` with the port named under ``summary["ports"]``
 (``si`` is the same plane index the ``mode_<si>_<mi>`` arrays carry, which is
 what ties a port's series to its mode shapes). Both come from
-:class:`wavesim_solver.sources.ModalPort`'s own record and are co-timed at step ``n``:
+:class:`wavesim_solver.sources.WaveguidePort`'s own record and are co-timed at step ``n``:
 ``V`` is the eps-weighted modal projection of the plane E, ``I`` the Poynting-
 paired modal projection of the H plane one cell inside the sheet, signed
 **positive into the domain** so ``V*I`` is the power the port delivers inward.
@@ -325,7 +325,7 @@ port planes. Above the solver's threshold the runner also says so as a status
 line, since the solver's own ``warnings.warn`` goes to stderr and the workbench
 only surfaces that when a run fails.
 
-A ``ModalPort`` is an **impedance sheet on the face**, not a source on an
+A ``WaveguidePort`` is an **impedance sheet on the face**, not a source on an
 interior plane: each step it writes the ghost tangential H just outside the face
 to ``±s·(V̄ − 2a)·(n̂ × ê)``, which in one expression radiates a forward wave of
 ``a`` volts inward *and* absorbs whatever returns. Three consequences here:
@@ -345,7 +345,7 @@ to ``±s·(V̄ − 2a)·(n̂ × ê)``, which in one expression radiates a forwar
   solve needs. The runner still nudges the plane one cell inside
   (:func:`_interior_position`): ``grid.axis_index`` returns node ``N`` for a
   top-face plane (out of range for an ``N``-cell axis), and a low-face
-  ``ModalPort`` writes its ghost H at ``k-1``, so it needs ``k >= 1``.
+  ``WaveguidePort`` writes its ghost H at ``k-1``, so it needs ``k >= 1``.
 * **The mode is solved on the run's own grid.** No mode-mesh refinement, by
   design. The sheet's ``ê`` is a forward difference of φ landed on the Yee edges,
   which is an exact null vector of *this* grid's transverse divergence (the
@@ -447,9 +447,9 @@ SPICE drives
 A lumped port or a waveguide port can be driven by a user ngspice netlist in
 lockstep with the fields (:class:`wavesim_solver.circuit.SpiceCircuit`). Either
 way the port's job entry carries ``drive: "spice"`` and the netlist fields. A
-lumped port becomes a :class:`wavesim_solver.sources.SpicePort` on its line
-(see below); a waveguide port stays the impedance sheet on its face, with the
-circuit setting its launch (``ModalPort(circuit=...)``), so its face keeps no
+lumped port is a ``LineSource(circuit=...)`` on its line (see below); a
+waveguide port stays the impedance sheet on its face, with the circuit setting
+its launch (``WaveguidePort(circuit=...)``), so its face keeps no
 PML and its V(t)/I(t) and modes are saved like any waveguide port's. The
 ngspice shared library is taken from ``ngspice_dll`` (else PySpice's own
 search). One netlist drives one port; several ports run independent ngspice
@@ -464,8 +464,8 @@ source in company. The reactive branches are integrated with the trapezoidal
 companion model (:mod:`wavesim_solver.lumped`), whose every branch resistance is
 positive and finite, so **no value of L or C imposes a timestep limit** — a job
 that was stable without the element stays stable with it. With ``drive:
-"spice"`` the entry is a :class:`wavesim_solver.sources.SpicePort` on the same line
-and the netlist replaces the branches. Either way the port series land in
+"spice"`` the entry is a ``LineSource(circuit=SpiceCircuit(...))`` on the same
+line and the netlist replaces the branches. Either way the port series land in
 ``results.npz`` as ``lumped_<idx>v_*`` / ``lumped_<idx>i_*`` with names and
 branch values (or the netlist name) under ``summary["lumped_ports"]``.
 
@@ -717,8 +717,8 @@ def _build_waveform(ws, s):
 
     if typ == "sinusoid":
         # Ramped CW. Use the solver's native Sinusoid so the launch machinery can
-        # read its ``center_frequency`` (it tunes a directional beam / TEM
-        # launch's H time shift to the numerical phase velocity). ``phase`` is in
+        # read its ``center_frequency`` (it tunes a directional beam's H time
+        # shift to the numerical phase velocity). ``phase`` is in
         # radians solver-side; ``ramp_cycles`` is the raised-cosine turn-on length.
         return ws.Sinusoid(
             frequency=float(exc.get("frequency", 30.0e9)),
@@ -760,7 +760,7 @@ def _build_waveform(ws, s):
 
 
 # --------------------------------------------------------------------------- #
-# TEM ports — solve each plane's transverse-static mode
+# Waveguide ports — solve each plane's transverse-static mode
 # --------------------------------------------------------------------------- #
 
 def _f(value):
@@ -955,8 +955,8 @@ def _choose_mode(np, modes, grid, entry, name):
     return chosen
 
 
-def _build_modal_port(ws, mode, grid, face, name, waveform=None, circuit=None):
-    """Build the :class:`wavesim_solver.sources.ModalPort` boundary for *mode*.
+def _build_waveguide_port(ws, mode, grid, face, name, waveform=None, circuit=None):
+    """Build the :class:`wavesim_solver.sources.WaveguidePort` boundary for *mode*.
 
     A waveguide port is an **impedance sheet on the domain face**, registered with
     ``Simulation.add_boundary`` so it runs between the H and E updates (it writes
@@ -965,13 +965,12 @@ def _build_modal_port(ws, mode, grid, face, name, waveform=None, circuit=None):
     same sheet launches the mode inward and terminates the plane -- with no
     reflection and no DC error, which is why the face needs no PML behind it.
 
-    *face* (``'x0'``..``'z1'``) is passed straight through: ``ModalPort`` derives
+    *face* (``'x0'``..``'z1'``) is passed straight through: ``WaveguidePort`` derives
     the ghost-H plane index and its sign from it, so nothing here has to encode a
-    propagation direction (the old TEM port needed H-sheet surgery for a high
-    face; this does not).
+    propagation direction.
 
     **No amplitude correction.** ``_build_waveform`` already folds the
-    excitation's amplitude into ``f(t)``, and ``ModalPort``'s ``amplitude`` is the
+    excitation's amplitude into ``f(t)``, and ``WaveguidePort``'s ``amplitude`` is the
     launched *forward-wave* voltage, calibrated by the solver to land one forward
     volt per unit on any grid or fill. So ``amplitude=1.0`` with the amplitude-
     carrying waveform is exactly the contract the workbench documents; scaling
@@ -985,11 +984,11 @@ def _build_modal_port(ws, mode, grid, face, name, waveform=None, circuit=None):
     port's name before time-stepping starts.
     """
     if circuit is not None:
-        port = ws.ModalPort(mode, face=face, circuit=circuit)
+        port = ws.WaveguidePort(mode, face=face, circuit=circuit)
     elif waveform is not None:
-        port = ws.ModalPort(mode, amplitude=1.0, waveform=waveform, face=face)
+        port = ws.WaveguidePort(mode, amplitude=1.0, waveform=waveform, face=face)
     else:
-        port = ws.ModalPort(mode, face=face)
+        port = ws.WaveguidePort(mode, face=face)
     try:
         port._setup(grid)
     except ValueError as exc:
@@ -1008,7 +1007,7 @@ def _interior_position(normal, position, grid):
 
     * On a **high** face it returns node ``N``, one past the last cell of an
       ``N``-cell axis, which the mode solver's plane slice cannot index.
-    * A low-face :class:`wavesim_solver.sources.ModalPort` writes its ghost H at
+    * A low-face :class:`wavesim_solver.sources.WaveguidePort` writes its ghost H at
       ``k-1``, so its plane must sit at least one cell in.
 
     The clamp is therefore ``[1, N-1]``. Returns the clamped cell's node
@@ -1031,8 +1030,8 @@ def _solve_all_modes(ws, np, grid, job):
     Returns ``(waveguide_ports, mode_arrays, mode_meta)``:
 
     * ``waveguide_ports`` — one ``(plane_index, name, port)`` triple per
-      ``waveguide_ports`` entry, the port a :class:`wavesim_solver.sources.ModalPort`
-      boundary driving the chosen mode (:func:`_build_modal_port`). The plane
+      ``waveguide_ports`` entry, the port a :class:`wavesim_solver.sources.WaveguidePort`
+      boundary driving the chosen mode (:func:`_build_waveguide_port`). The plane
       index is the one the ``mode_<si>_<mi>`` arrays are keyed by, so the port's
       recorded V(t)/I(t) can be saved against the same ``si`` as its mode
       shapes;
@@ -1042,7 +1041,7 @@ def _solve_all_modes(ws, np, grid, job):
     * ``mode_meta`` — per-mode metadata for ``summary["modes"]``.
 
     Every mode is solved on *grid* itself -- the run's own FDTD grid, honouring
-    any ``bounds``. There is deliberately no finer mode mesh: a ``ModalPort``'s
+    any ``bounds``. There is deliberately no finer mode mesh: a ``WaveguidePort``'s
     profile must be a discrete null vector of *this* grid, and a Z₀ measured on a
     different mesh is not the Z₀ the run presents (see the module docstring).
 
@@ -1078,7 +1077,7 @@ def _solve_all_modes(ws, np, grid, job):
         # saved profiles and the port all sit on the same populated plane. The
         # face has no absorber, so this only moves it off the very edge
         # (nearest-node lands a high-face plane on node N, past the last cell, and
-        # a low-face ModalPort needs a cell at k-1).
+        # a low-face WaveguidePort needs a cell at k-1).
         position = _interior_position(normal, float(t.get("position", 0.0)), grid)
 
         # Characteristic frequency/amplitude for the results tree. A SPICE-driven
@@ -1131,8 +1130,8 @@ def _solve_all_modes(ws, np, grid, job):
         # (the port needs the full transverse shape), padding it with zeros. Crop
         # the **saved** profiles back to the cells actually solved, so the results
         # plot draws the bounded region the user selected instead of a face of
-        # zeros around it. The in-memory ``mode`` handed to ``ModalPort`` /
-        # ``SpicePort`` below keeps its full shape and is untouched.
+        # zeros around it. The in-memory ``mode`` handed to ``WaveguidePort``
+        # below keeps its full shape and is untouched.
         win = _bounds_window(grid, modes[0], bounds) if (bounds and modes) else None
         solved[key] = (modes, win)
 
@@ -1252,7 +1251,7 @@ def _solve_all_modes(ws, np, grid, job):
         # Waveguide port: an impedance sheet on the face that launches the chosen
         # mode inward and terminates the plane at the same time (no reflection,
         # exact at DC), which is why that face carries no PML. Registered as a
-        # boundary, not a source -- see :func:`_build_modal_port`. Several such
+        # boundary, not a source -- see :func:`_build_waveguide_port`. Several such
         # sheets may share one face: they superpose on the ghost H plane, which
         # is how a multi-conductor port launches a superposition of modes. A
         # SPICE drive sets the launch from its circuit; a missing netlist leaves
@@ -1271,7 +1270,7 @@ def _solve_all_modes(ws, np, grid, job):
             "0" if float(t.get("direction", 1.0)) >= 0 else "1")
         waveguide_ports.append(
             (si, entry["name"],
-             _build_modal_port(ws, chosen, grid, str(face), entry["name"],
+             _build_waveguide_port(ws, chosen, grid, str(face), entry["name"],
                                waveform=waveform, circuit=circuit)))
 
     return waveguide_ports, mode_arrays, mode_meta
@@ -2178,8 +2177,9 @@ def _build_lumped_ports(ws, job):
     """Build the line element of each ``lumped_ports`` entry.
 
     A :class:`wavesim_solver.sources.LineSource` for an R/L/C network and/or an
-    analytic drive, or a :class:`wavesim_solver.sources.SpicePort` on the same
-    line for ``drive: "spice"`` (a missing netlist skips the port with a note).
+    analytic drive, or for ``drive: "spice"`` one whose circuit is a
+    :class:`wavesim_solver.circuit.SpiceCircuit` (a missing netlist skips the
+    port with a note).
     Returns a list of ``(name, port, entry)`` -- the job entry travels with the
     port so the summary can report the network without reaching into the
     solver object's internals. An entry with neither a branch nor a drive is
@@ -2200,9 +2200,10 @@ def _build_lumped_ports(ws, job):
             netlist = _netlist_or_skip(name, e)
             if netlist is None:
                 continue
-            ports.append((name, ws.SpicePort(
-                p0=tuple(e["p0"]), p1=tuple(e["p1"]), netlist=netlist,
-                **_spice_kwargs(job, e)), e))
+            ports.append((name, ws.LineSource(
+                p0=tuple(e["p0"]), p1=tuple(e["p1"]),
+                circuit=ws.SpiceCircuit(netlist=netlist,
+                                        **_spice_kwargs(job, e))), e))
             continue
         if not load and drive == "none":
             sys.stderr.write(
@@ -2774,7 +2775,7 @@ def run_job(workdir):
             result_arrays["current_{}_values".format(idx)] = np.asarray(mon.values)
             current_meta.append({"name": name})
 
-        # Waveguide ports: the V(t)/I(t) each ModalPort recorded at its own sheet, saved
+        # Waveguide ports: the V(t)/I(t) each WaveguidePort recorded at its own sheet, saved
         # in the same two-``_times``/``_values``-pairs shape as a SPICE-driven port so the
         # results tree reuses the shared 1-D plotter. Keyed by the port's *plane*
         # index, which is what ``mode_<si>_<mi>`` uses -- that is the only link

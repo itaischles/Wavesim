@@ -8,7 +8,7 @@ simulation's "Sources" child group.
 
 The port is the boundary
 ------------------------
-Solver-side this maps onto :class:`wavesim_solver.sources.ModalPort`, an **impedance
+Solver-side this maps onto :class:`wavesim_solver.sources.WaveguidePort`, an **impedance
 sheet** registered with ``Simulation.add_boundary`` (not ``add_source``): each
 step it writes the ghost tangential H just outside the face to the value a
 matched continuation of the mode would carry,
@@ -44,7 +44,7 @@ A waveguide port is driven one of two ways, chosen in its task panel
 (``ExcitationMode``):
 
 * **Waveform** -- a temporal excitation (Gaussian pulse, sine, ...). Its spec goes
-  into the job's ``waveguide_ports``, and the runner builds the ``ws.ModalPort``. The
+  into the job's ``waveguide_ports``, and the runner builds the ``ws.WaveguidePort``. The
   excitation's Amplitude is the launched **forward-wave** voltage: the solver
   calibrates ``amplitude=1`` to land one forward volt on any grid or fill, so the
   workbench applies no scaling of its own.
@@ -52,14 +52,14 @@ A waveguide port is driven one of two ways, chosen in its task panel
   On a multi-conductor cross-section the drive is a **conductor table**: one row
   per conductor the port terminates, each with its own waveform and amplitude, so
   the launch is their superposition ``Σ aᵢ·fᵢ(t)·modeᵢ``. Each row becomes its
-  own ``waveguide_ports`` entry (co-planar ``ws.ModalPort`` sheets superpose on the
+  own ``waveguide_ports`` entry (co-planar ``ws.WaveguidePort`` sheets superpose on the
   ghost H plane by construction) and records its own V(t)/I(t). Which mode a row
   drives is settled by geometry -- a point inside that conductor's cross-section,
   where the solved φ is 1 V -- not by the solver's raster-order conductor
   numbering. See the conductor-table section below.
 * **SPICE** -- an external ngspice netlist wired across the port plane, run in
   lockstep with the fields. The same impedance sheet is driven by the circuit
-  instead of a waveform (``ModalPort(circuit=...)``, see its "Circuit drive"), so
+  instead of a waveform (``WaveguidePort(circuit=...)``, see its "Circuit drive"), so
   the face is still the port: no PML, no PEC, exact at DC. The conductor table
   stays: the one driven row is the conductor the netlist drives, and every other
   row terminates its mode as usual. Its job entry carries ``"drive": "spice"``
@@ -138,7 +138,7 @@ _FACE_LABELS = {
 _EXCITATIONS = exc.EXCITATION_LABELS
 
 # How the port is driven: a temporal *Waveform* excitation, or an external
-# *SPICE* circuit. Either way the port is the impedance-sheet ``ws.ModalPort`` on
+# *SPICE* circuit. Either way the port is the impedance-sheet ``ws.WaveguidePort`` on
 # the face; only what sets its launch differs. Display labels map to these
 # tokens, stored in the object's ``ExcitationMode`` enum.
 MODE_WAVEFORM = "Waveform"
@@ -322,7 +322,7 @@ def _sync_mode_visibility(obj):
 #     E(t) = Σ_i  a_i · f_i(t) · ê_i
 #
 # with an independent amplitude and waveform per conductor. Solver-side that is
-# not one object but N: :class:`wavesim_solver.sources.ModalPort` sheets sharing a face
+# not one object but N: :class:`wavesim_solver.sources.WaveguidePort` sheets sharing a face
 # superpose on the ghost H plane by construction (``sources._GhostPlaneGroup``
 # clears it once and sums the contributors), so this port emits **one job
 # ``waveguide_ports`` entry per table row**, and the plane carries the sum. Each row
@@ -959,7 +959,7 @@ def _flow_direction(face):
 
     A port on a low face (``x0``/``y0``/``z0``) radiates in the +axis direction;
     one on a high face radiates in the -axis direction. Either way the wave flows
-    inward, away from the face. (The solver's ``ModalPort`` derives the same thing
+    inward, away from the face. (The solver's ``WaveguidePort`` derives the same thing
     from the face name; this only aims the viewport arrow.)
     """
     axis = face[0]
@@ -1009,7 +1009,7 @@ def waveguide_port_spec(obj, origin_m):
     the geometry it must cut ends; the runner then nudges it the one cell inward
     the solver's ghost-H stencil needs (``runner._interior_position``).
 
-    ``face`` is carried through verbatim: :class:`wavesim_solver.sources.ModalPort` takes
+    ``face`` is carried through verbatim: :class:`wavesim_solver.sources.WaveguidePort` takes
     the face name and derives the ghost-H plane index and sign from it, so nothing
     here has to encode a propagation direction.
     """

@@ -228,7 +228,7 @@ def main():
 
 
 def _check_spice_drive(ws):
-    """``drive: "spice"`` builds a SpicePort on the entry's own line.
+    """``drive: "spice"`` builds a LineSource with a SpiceCircuit on the entry's own line.
 
     Only the build is checked: stepping it needs PySpice and ngspice, which a
     gate cannot assume. That is still the whole of the job contract -- a
@@ -248,11 +248,14 @@ def _check_spice_drive(ws):
         ports = runner._build_lumped_ports(ws, job)
     finally:
         os.unlink(fh.name)
-    ok = (len(ports) == 1 and isinstance(ports[0][1], ws.SpicePort)
-          and ports[0][1].p0 == tuple(line["p0"])
-          and ports[0][1].p1 == tuple(line["p1"])
-          and ports[0][1].nodes == ("in", "0") and ports[0][1].sign == -1.0
-          and ports[0][1].uic and ports[0][1].library_path == "ngspice.dll")
+    port = ports[0][1] if len(ports) == 1 else None
+    circuit = getattr(port, "circuit", None)
+    ok = (isinstance(port, ws.LineSource)
+          and isinstance(circuit, ws.SpiceCircuit)
+          and port.p0 == tuple(line["p0"]) and port.p1 == tuple(line["p1"])
+          and port.resistance is None
+          and circuit.nodes == ("in", "0") and circuit.sign == -1.0
+          and circuit.uic and circuit.library_path == "ngspice.dll")
     print("  {:14s} {}".format("SPICE drive", "OK" if ok else "FAIL"))
     return ok
 

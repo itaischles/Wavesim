@@ -197,30 +197,25 @@ Original task list:
 
 ## Phase 3 — Solver consolidation
 
-1. **One line/mode injector.** Make `LineSource` take
-   `footprint = line (p0, p1) | mode (TEMMode, directional)` and a
-   **circuit law** that maps `(v_mid, κ, dt, t) → I`:
-   - analytic: ideal V (hard write), ideal I, Thévenin/Norton with an R/L/C
-     `LumpedNetwork` (today's `LineSource`), or a fixed `Z₀` (today's `TEMPort`);
-   - SPICE: `SpiceCoupler.advance(v_mid, dt)` (today's `SpicePort`).
+**Status: done on `port-cleanup` (user chose "delete").**
 
-   `inject` keeps one copy of the read-V / solve-I / add-to-E / record /
-   directional-H sequence. Today `SpicePort.inject` duplicates it.
-2. **Delete `TEMPort`, `_ModalLaunch`, `SpicePort`** as separate classes. Point
-   `TEMMode.to_source()` at the unified class, or delete it if nothing in the
-   workbench needs it (`GaussianBeam` does not use it). Update
-   `wavesim_solver/__init__.py` exports, `spectrum.py` (which lists the port
-   classes) and the module docstrings that cross-reference them.
-3. **Merge the tests:** `test_tem_port_impedance.py`,
-   `test_tem_port_nonuniform.py`, `test_directional_launch.py`, the
-   `to_source` cases in `test_gaussian_beam.py`, `test_modal_port.py` and
-   `test_homogeneous_fill.py`, and `test_conformal_threshold.py` become
-   parametrised cases of the unified class. Keep one physics check per
-   behaviour (forward-volt calibration, matched Z₀, backward rejection,
-   graded mesh, SPICE ↔ analytic golden equivalence). Drop anything that was
-   only there because there were several classes.
-4. **Rename `ModalPort` → `WaveguidePort`** in the solver (decided: full
-   rename), with runner `_build_modal_port` and its docs.
+- Deleted `TEMPort`, `_ModalLaunch`, `TEMMode.to_source()`, `SpicePort` and the
+  directional H-sheet machinery (`LineSource._lagged_current`,
+  `_inject_directional_h`). `build_port_kernel` became
+  `TEMMode.modal_voltage_weights(grid)` (read-back weights only; the κ /
+  dual-volume injection kernel served only the deleted launchers).
+- `LineSource(p0, p1, circuit=...)`: the circuit gets the line's Thevenin pair
+  `(v_mid, κ/2)` and returns the injected current; `close()` releases it. The
+  runner builds a SPICE-driven lumped port as
+  `LineSource(circuit=SpiceCircuit(...))`.
+- Solver `ModalPort` → `WaveguidePort`; runner `_build_modal_port` →
+  `_build_waveguide_port`; `test_modal_port*.py` → `test_waveguide_port*.py`.
+- Tests deleted: `test_tem_port_impedance.py`, `test_tem_port_nonuniform.py`,
+  `test_directional_launch.py`, the `to_source` cases of
+  `test_gaussian_beam.py`. Tests that used `to_source` only as a launcher now
+  launch from a z0 `WaveguidePort`. New: fake-circuit `LineSource(circuit=)` ≡
+  `resistance=R` (bit-exact) and argument exclusivity, in
+  `test_circuit_drive.py`.
 
 ## Phase 4 — Job schema and runner cleanup (no compatibility)
 
@@ -256,7 +251,7 @@ Do this last, after Phases 1–4 have removed the port-related ones.
 1. ~~Phase 2 option~~ — decided: (a), done.
 2. ~~Rename scope~~ — decided: full rename.
 3. ~~Current Port name~~ — decided: "DC Current Port".
-4. Keep `TEMMode.to_source()` as a convenience, or delete it?
+4. ~~`TEMMode.to_source()`~~ — decided: delete, done.
 
 ## Suggested order
 

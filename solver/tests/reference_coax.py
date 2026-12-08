@@ -1,7 +1,7 @@
 """The conformal-PEC reference case — build, run, measure.
 
 Air coax, a = 3 mm, b = 9 mm, 100 mm long, dz = 1 mm, Gaussian fmax = 10 GHz,
-a ModalPort at each end (amplitude 1 and 0). Analytic Z₀ = 59.9585·ln(b/a) =
+a WaveguidePort at each end (amplitude 1 and 0). Analytic Z₀ = 59.9585·ln(b/a) =
 65.871 Ω.
 
 Not a pytest module — it is the measurement harness behind the baseline table,
@@ -104,8 +104,8 @@ def run(cell, fmax=FMAX, steps_factor=6.0, verbose=True, conformal=False,
                               compute_params=True)[0]
 
     wave = waveform or ws.GaussianPulse.for_fmax(fmax)
-    launch = ws.ModalPort(mode_lo, amplitude=1.0, waveform=wave)
-    absorb = ws.ModalPort(mode_hi, amplitude=0.0)
+    launch = ws.WaveguidePort(mode_lo, amplitude=1.0, waveform=wave)
+    absorb = ws.WaveguidePort(mode_hi, amplitude=0.0)
 
     # Mid-line probes: V across the gap on a radial line, I around the inner
     # conductor. Endpoints sit inside the metal so the line spans the full gap.

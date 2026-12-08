@@ -223,13 +223,13 @@ def build_conformal_edge_masks(grid: FDTDGrid,
     answer there. It has to: if a cell touching an edge is solid metal, one of
     the faces that edge bounds is a face of that cell.
 
-    Leaving those edges alive is what broke a :class:`~wavesim_solver.sources.ModalPort`
+    Leaving those edges alive is what broke a :class:`~wavesim_solver.sources.WaveguidePort`
     on a conformal grid. The sheet's transverse divergence deposits the mode's
     induced surface charge onto its own plane every step; on a staircase grid the
     conductor swallows it, because the dilation held exactly those edges at zero.
     Without the guard it integrates with nothing to restore it: on the plan's
     reference coax the port-plane field reached 20× the physical field, static,
-    and the whole line went with it. See ``ModalPort.apply_post_E`` for the same
+    and the whole line went with it. See ``WaveguidePort.apply_post_E`` for the same
     integral one plane over, and ``tests/test_conformal_tangent_edges.py``.
 
     It also removes a mismatch the conformal H update already had on its own. A
@@ -428,7 +428,7 @@ def outward_edge_eps(eps: np.ndarray, node_pec: np.ndarray,
     used to disagree, and that is a class of bug with no symptom until a port is
     involved: the mode comes out of one material map, the leapfrog steps it on
     another, and ``ê`` stops being a null vector of the transverse curl that
-    carries it. On a ModalPort's ghost plane — which runs open loop — the
+    carries it. On a WaveguidePort's ghost plane — which runs open loop — the
     leftover then integrates into a static pile.
     """
     eps = np.asarray(eps, dtype=np.float64)
