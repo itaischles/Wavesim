@@ -263,7 +263,7 @@ one per document. It contains, in this order: `Domain`, then the
 | `FrequencyUnit` (Units) | Enumeration `Hz kHz MHz GHz THz` | `GHz` | display only |
 | `MaxTime` (Run) | Float, **seconds** | 2e-9 | simulated time span; FDTD steps = MaxTime / dt; expressions allowed (evaluated in s) |
 | `MaxFrequency` (Run) | Float, **Hz** | 1e9 | drives the default cell size `c / (fmax · CellsPerWavelength · n)`; expressions allowed |
-| `SubpixelSmoothing` (Run) | Bool | False | anisotropic dielectric interface averaging; PEC unaffected |
+| `SubpixelSmoothing` (Run) | Bool | True | anisotropic dielectric interface averaging; PEC unaffected |
 | `ConformalPEC` (Run) | Bool | True for a new simulation, False for a document that predates the property | Dey-Mittra cut cells |
 | `ConformalAreaThreshold` (Run) | Float | 0.1 (`CONFORMAL_AREA_THRESHOLD`) | clamp fraction, 0 ≤ x < 1; the solver shortens the time step for stability and raises it only as a last resort; **no panel row** (property editor only) |
 | `SolverMode` (Run) | Enumeration `Full wave (FDTD)` \| `Electrostatic` \| `Magnetostatic` | `Full wave (FDTD)` | job token `fdtd` / `electrostatic` / `magnetostatic`; an older document's two-entry enumeration is widened on restore, keeping its value |

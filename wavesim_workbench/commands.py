@@ -124,14 +124,14 @@ class SimulationContainer:
         # anti-staircases each dielectric body's boundary cells with an
         # anisotropic effective permittivity (Kottke/Meep averaging) instead of
         # snapping to whole cells -- ~2nd-order accuracy and smooth variation of
-        # results with geometry. Off by default; edited via the Simulation panel.
+        # results with geometry. On by default; edited via the Simulation panel.
         if not hasattr(obj, "SubpixelSmoothing"):
             obj.addProperty(
                 "App::PropertyBool", "SubpixelSmoothing", "Run",
                 "Anti-staircase dielectric interfaces with an anisotropic "
                 "effective permittivity (subpixel smoothing). PEC is unaffected.",
             )
-            obj.SubpixelSmoothing = False
+            obj.SubpixelSmoothing = True
 
         _ensure_conformal_props(obj)
         _ensure_solver_mode_props(obj)
@@ -657,13 +657,13 @@ if _GUI_AVAILABLE:
                 "inductances are meaningful."
             )
 
-            # Subpixel smoothing of dielectric interfaces (off for a new
+            # Subpixel smoothing of dielectric interfaces (on for a new
             # simulation).
             self._subpixel = QtWidgets.QCheckBox(
                 "Subpixel smoothing of dielectric interfaces"
             )
             self._subpixel.setChecked(
-                bool(getattr(obj, "SubpixelSmoothing", False))
+                bool(getattr(obj, "SubpixelSmoothing", True))
             )
             self._subpixel.setToolTip(
                 "Anti-staircase off-grid dielectric boundaries with an "

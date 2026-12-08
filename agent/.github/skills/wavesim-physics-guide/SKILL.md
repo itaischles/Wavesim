@@ -59,7 +59,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 | Source/port waveform default | Gaussian pulse, f_max **30 GHz** (tool default) | `excitation={"type":"gaussian","fmax":...}` | TOOLS add_source |
 | Sinusoid ramp | 3 cycles, raised cosine | `{"type":"sinusoid","frequency":...}` | Manual Table 8.1, p. 32; src `sources.py` Sinusoid |
 | Conformal PEC | on | `set_run_settings(conformal_pec=)` | Manual §7.4, p. 30 |
-| Subpixel smoothing | off | `set_run_settings(subpixel=)` | Manual §7.4, p. 30 |
+| Subpixel smoothing | on | `set_run_settings(subpixel=)` | Manual §7.4, p. 30 |
 | Loss stability | k = σΔt / (2ε₀ε_r) < 1 | `create_material` / `set_material(sigma=)` | Manual §7.3, p. 29–30 |
 | Lumped port load | R 50 Ω on; L 1 nH, C 1 pF off; series | `add_lumped_port(...)` | Manual Table 8.3, p. 35; TOOLS |
 | S-parameter reference | Z0 = 50 Ω unless set | `export_results(z0=)` | TOOLS export_results |
@@ -220,11 +220,11 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 - Not in effect when conductors lie exactly on grid lines (the staircase is
   already exact) (Manual §4.2.4, p. 16); not applied to a PEC background
   (Manual §7.5, p. 30).
-- **Subpixel smoothing** — off by default; gives cells cut by a dielectric
+- **Subpixel smoothing** — on by default; gives cells cut by a dielectric
   boundary an averaged, direction-dependent ε so results vary smoothly as the
   geometry moves; PEC unaffected (Manual §7.4, p. 30). Tool:
   `set_run_settings(subpixel=)`.
-- **When to turn subpixel on, and its accuracy limits: not covered beyond the
+- **When to turn subpixel off, and its accuracy limits: not covered beyond the
   above — treat as proposal** (e.g. parametric sweeps of dielectric geometry,
   labelled as an inference).
 

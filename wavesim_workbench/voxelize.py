@@ -2432,8 +2432,8 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
         if all(len(a) >= 2 for a in candidate):
             nodes_m = candidate
     # Subpixel smoothing of dielectric interfaces: whatever the Simulation
-    # container's checkbox says (off for a new simulation).
-    subpixel = bool(getattr(sim, "SubpixelSmoothing", False))
+    # container's checkbox says (on for a new simulation).
+    subpixel = bool(getattr(sim, "SubpixelSmoothing", True))
     # Conformal (Dey-Mittra) PEC: whatever the Simulation says (on for a new one).
     from wavesim_workbench.commands import conformal_pec
 

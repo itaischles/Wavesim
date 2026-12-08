@@ -119,7 +119,7 @@ boundaries that cut through cells:
   (typically to 70–85% of the usual step). The run summary reports the step
   used. Faces that a conductor barely clips (below 10% open) are also clamped,
   at a threshold the run summary reports.
-- `Subpixel smoothing of dielectric interfaces`, **off** in a new simulation. A
+- `Subpixel smoothing of dielectric interfaces`, **on** in a new simulation. A
   cell cut by a dielectric or magnetic boundary receives an averaged,
   direction-dependent permittivity and permeability, so results vary smoothly
   as the geometry moves. PEC is unaffected.
