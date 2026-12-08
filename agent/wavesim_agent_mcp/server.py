@@ -496,9 +496,7 @@ _PROXIES = {
     "list_materials": ("list_materials", False),
     # excitation / electrostatics / magnetostatics / port matrix
     "add_source": ("add_source", True), "add_gaussian_beam": ("add_gaussian_beam", True),
-    "add_lumped_port": ("add_lumped_port", True), "add_modal_port": ("add_modal_port", True),
-    "add_spice_line_port": ("add_spice_line_port", True),
-    "add_spice_tem_port": ("add_spice_tem_port", True),
+    "add_lumped_port": ("add_lumped_port", True), "add_waveguide_port": ("add_waveguide_port", True),
     "set_excitation": ("set_excitation", True), "set_potential": ("set_potential", True),
     "add_current_loop": ("add_current_loop", True),
     "add_current_port": ("add_current_port", True),
@@ -650,10 +648,10 @@ def validate_setup(throughput: Annotated[Optional[float], Field(description=(
 
     Errors (run refused): no geometry assigned, invalid shapes, grid above PARAMS
     MAX_NUM_CELLS, sources/monitors outside the domain, no excitation (FDTD), no
-    conductor (electrostatic), no current source or a broken Current Port
+    conductor (electrostatic), no current source or a broken DC Current Port
     (magnetostatic), non-positive max time/frequency. Warnings: solids
     without material, overlapping bodies, objects in the PML, lossy-material time
-    step, PML shell geometry, a Current Port's return path, ... Estimates: cells,
+    step, PML shell geometry, a DC Current Port's return path, ... Estimates: cells,
     memory, dt, steps, runtime."""
     resolved = ctx.resolved_params()
     max_cells = None

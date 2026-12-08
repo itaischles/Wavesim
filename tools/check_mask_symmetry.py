@@ -15,7 +15,7 @@ between +x and -x by up to the deflection. Any cell centre landing in that
 window is decided by which chord it happens to fall under, and the two mirror
 partners get opposite answers. Four stray cells per cross-section is enough --
 a ``pec_mask`` with a dipole moment scatters TEM into a mode a
-:class:`ModalPort` cannot absorb, which shows up as a static m = 1 field pinned
+:class:`WaveguidePort` cannot absorb, which shows up as a static m = 1 field pinned
 at both port planes and a DC offset the current monitor never sheds. Measured on
 the coax below at the pre-2026-08-08 tolerance: residual field at the port
 -31 dB and a 0.5%-of-peak DC current that decays with a ~110 ns time constant;

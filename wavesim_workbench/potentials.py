@@ -434,9 +434,6 @@ def write_conditions(sim, conditions, unset_mode=None):
         # switched to Default (or between the other two) comes back to what
         # was typed rather than to zero.
         materials_mod.set_conductor_mode(body, mode, volts=volts, charge=charge)
-    # Back-filled here as well as on restore, so a document from before the
-    # property existed can still be told what its unset conductors do.
-    commands_mod._ensure_solver_mode_props(sim)
     if unset_mode is not None and hasattr(sim, "UnsetConductorMode"):
         sim.UnsetConductorMode = commands_mod.UNSET_LABELS[
             1 if unset_mode == UNSET_FLOAT else 0]

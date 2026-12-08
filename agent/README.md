@@ -70,7 +70,7 @@ documentation is in the repository's [docs/agent](../docs/agent/) folder.
    | `rpc_host` / `rpc_port` | always `127.0.0.1` / default `9875` |
    | `rpc_token` | leave empty to use the token FreeCAD stores in its Wavesim settings |
    | `backend` | `auto`, `numba` or `numpy` |
-   | `ngspice_dll` | optional, for SPICE ports |
+   | `ngspice_dll` | optional, for a SPICE drive |
 
 5. **Enable the Agent bridge** in FreeCAD: switch to the Wavesim workbench and
    press *Agent Bridge On/Off* (next to *Settings*). The status bar shows

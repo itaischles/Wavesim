@@ -72,8 +72,8 @@ STAGGER_H = -0.5
 
 _INPLANE_AXES = {"z": ("x", "y"), "y": ("x", "z"), "x": ("y", "z")}
 
-_SPEC_KEY = {"modal": "modal_ports", "lumped": "lumped_ports"}
-_ARRAY_PREFIX = {"modal": "port_", "lumped": "lumped_"}
+_SPEC_KEY = {"waveguide": "waveguide_ports", "lumped": "lumped_ports"}
+_ARRAY_PREFIX = {"waveguide": "port_", "lumped": "lumped_"}
 
 
 # --------------------------------------------------------------------------- #
@@ -514,25 +514,19 @@ class Exporter(object):
         out = []
         for meta in self.summary.get("ports") or []:
             si = int(meta.get("source_index", 0))
-            out.append(("modal", str(meta.get("name") or "port {}".format(si)),
+            out.append(("waveguide", str(meta.get("name") or "port {}".format(si)),
                         "port_{}v".format(si), "port_{}i".format(si), meta))
         for idx, meta in enumerate(self.summary.get("lumped_ports") or []):
             out.append(("lumped",
                         str(meta.get("name") or "lumped port {}".format(idx)),
                         "lumped_{}v".format(idx), "lumped_{}i".format(idx),
                         meta))
-        for idx, meta in enumerate(self.summary.get("spice_ports") or []):
-            out.append(("spice",
-                        str(meta.get("name") or "spice port {}".format(idx)),
-                        "spice_{}v".format(idx), "spice_{}i".format(idx),
-                        meta))
         return out
 
     def export_ports(self):
         """Port V/I CSV + plots, V/I spectra and Z(f). Returns the Z list."""
         results = []
-        title = {"modal": "Modal port", "lumped": "Lumped port",
-                 "spice": "SPICE port"}
+        title = {"waveguide": "Waveguide port", "lumped": "Lumped port"}
         for family, name, vk, ik, meta in self._port_list():
             tv, v = self._pair(vk)
             ti, i = self._pair(ik)
@@ -629,7 +623,7 @@ class Exporter(object):
             fig, (ax_m, _ax_p) = self.viz.plot_bode(z)
             ax_m.set_title("{}: Z(f) = V(f)/I(f)".format(what))
             notes = []
-            zr = meta.get("reference_impedance") if family == "modal" else None
+            zr = meta.get("reference_impedance") if family == "waveguide" else None
             if zr:
                 notes.append("Z_ref = {:.4g} Ω".format(zr))
                 ax_m.axhline(zr, color="0.4", ls="--", lw=0.8)
@@ -663,7 +657,7 @@ class Exporter(object):
             lines = meta_lines + [
                 "Port 1: {} ({} port)".format(p["name"], p["family"]),
             ]
-            if p["family"] == "modal" and p["meta"].get("reference_impedance"):
+            if p["family"] == "waveguide" and p["meta"].get("reference_impedance"):
                 lines.append("Modal reference impedance Z_ref = {:.6g} ohm "
                              "(not used: S is referenced to Z0 = {:g} "
                              "ohm)".format(p["meta"]["reference_impedance"],
@@ -702,7 +696,7 @@ class Exporter(object):
              "resistance_ohm", "inductance_H", "capacitance_F", "c_cell_F",
              "reference_impedance_ohm", "sheet_divergence"],
             rows, "table",
-            "One row per port: family (modal/lumped/spice), lumped R/L/C, "
+            "One row per port: family (waveguide/lumped), lumped R/L/C, "
             "bridged-cell gap capacitance, modal reference impedance")
 
     def export_modes(self):
@@ -774,11 +768,6 @@ class Exporter(object):
                  if "snapshot_{}_{}_data".format(idx, c) in self.data]
         stacks = {c: self.data["snapshot_{}_{}_data".format(idx, c)]
                   for c in comps}
-        legacy = "snapshot_{}_data".format(idx)
-        if not stacks and legacy in self.data:
-            c = meta.get("component") or "field"
-            stacks = {c: self.data[legacy]}
-            comps = [c]
         if not stacks:
             return
         times = np.asarray(self.data.get("snapshot_{}_times".format(idx),
@@ -1207,7 +1196,7 @@ class Exporter(object):
         ports = []
         for k, d, _data, _s, job in runs:
             live = []
-            for fam in ("modal", "lumped"):
+            for fam in ("waveguide", "lumped"):
                 for idx, entry in enumerate(job.get(_SPEC_KEY[fam]) or []):
                     exc = entry.get("excitation") or {}
                     if fam == "lumped" and entry.get("drive", "none") == "none":
@@ -1502,7 +1491,7 @@ class Exporter(object):
         for p in summary.get("ports") or []:
             div = p.get("sheet_divergence")
             if div is not None and div > 1e-8:
-                self.warnings.append("modal port '{}': sheet divergence {:.3g} "
+                self.warnings.append("waveguide port '{}': sheet divergence {:.3g} "
                                      "(should be ~1e-14)".format(p.get("name"),
                                                                  div))
         log = os.path.join(self.run_dir, "run.log")

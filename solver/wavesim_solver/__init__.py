@@ -11,7 +11,7 @@ This top-level package re-exports the public API so a script needs only::
 
     sim = ws.Simulation(grid, cpml=cpml)
     sim.add_source(ws.PointSource('Ez', 50e-3, 50e-3, 0.0, ws.GaussianPulse.for_fmax(10e9)))
-    snap = sim.add_monitor(ws.SnapshotMonitor('Ez', at_z=0.0, every_N_steps=20))
+    snap = sim.add_monitor(ws.SnapshotMonitor('Ez', position=0.0, every_N_steps=20))
     sim.run(2000)
 
 instead of a dozen ``from wavesim_solver.<module> import ...`` lines. The individual
@@ -63,10 +63,11 @@ from wavesim_solver.stability import (
     safe_area_threshold, ensure_stable_threshold, ensure_stable_timestep,
 )
 from wavesim_solver.lumped import LumpedNetwork
+from wavesim_solver.circuit import SpiceCircuit
 from wavesim_solver.sources import (
     Waveform, GaussianPulse, Sinusoid,
     Source, PointSource, ArraySource, PlaneSource, GaussianBeam,
-    LineSource, TEMPort, ModalPort, SpicePort, VolumeSource,
+    LineSource, WaveguidePort, VolumeSource,
 )
 from wavesim_solver.monitors import (
     FieldProbe, SnapshotMonitor, PoyntingMonitor, EnergyMonitor,
@@ -147,9 +148,9 @@ __all__ = [
     # sources
     "Waveform", "GaussianPulse", "Sinusoid",
     "Source", "PointSource", "ArraySource", "PlaneSource", "GaussianBeam",
-    "LineSource", "TEMPort", "ModalPort", "SpicePort", "VolumeSource",
-    # lumped R/L/C loads
-    "LumpedNetwork",
+    "LineSource", "WaveguidePort", "VolumeSource",
+    # lumped R/L/C loads, external circuits
+    "LumpedNetwork", "SpiceCircuit",
     # monitors
     "FieldProbe", "SnapshotMonitor", "PoyntingMonitor", "EnergyMonitor",
     "DissipationMonitor", "VoltageMonitor", "CurrentMonitor", "circular_path",

@@ -16,7 +16,7 @@ Wavesim folder).
 ## 4.1 A coaxial line
 
 The first model is a 60 mm air-filled coaxial line, terminated at both ends by
-modal ports and driven with a pulse over 0–8 GHz.
+waveguide ports and driven with a pulse over 0–8 GHz.
 
 A coaxial line is used for two reasons. Its cross-section carries a pure TEM
 mode whose characteristic impedance follows from the radii alone, so the
@@ -63,19 +63,19 @@ Z_0 = \frac{\eta_0}{2\pi}\ln(b/a) = 49.94\ \Omega \qquad (b/a = 2.3).
 
 ### 4.1.2 The ports
 
-A **modal port** terminates a domain face with the mode of the PEC
+A **waveguide port** terminates a domain face with the mode of the PEC
 cross-section on that face. It launches that mode inward and absorbs what
-returns, so no absorbing boundary is needed on that face ([Section 8.3](08-full-wave.md#83-modal-ports)).
+returns, so no absorbing boundary is needed on that face ([Section 8.3](08-full-wave.md#83-waveguide-ports)).
 
-1. **Add the driven port.** Press <kbd>Add Modal Port</kbd>. In its panel
+1. **Add the driven port.** Press <kbd>Add Waveguide Port</kbd>. In its panel
    ([Figure 4.5](#figure-4-5)) set `Port face:` to `Z min (z0)`, tick **Drive** on the `Inner`
    row and choose the `Gaussian Pulse` waveform at amplitude **1.0**. The panel
    names the reference conductor below the table: `Outer` touches the edge of
    the solve region, so it is ground and carries no mode of its own.
 2. **Set the waveform's band.** Set the panel's own `Max frequency:` to
    **8 GHz**.
-3. **Add the terminating port.** Press <kbd>Add Modal Port</kbd> again, set
-   `Port face:` to `Z max (z1)` and leave **Drive** unticked. An undriven modal
+3. **Add the terminating port.** Press <kbd>Add Waveguide Port</kbd> again, set
+   `Port face:` to `Z max (z1)` and leave **Drive** unticked. An undriven waveguide
    port is a pure absorber, and it still terminates its face. [Figure 4.2](#figure-4-2) shows
    both planes, with arrows in the direction each mode enters the domain.
 
@@ -102,8 +102,8 @@ across its axis, so a mesh derived from the wavelength does not resolve the
 cross-section that carries the mode.
 
 <a id="figure-4-5"></a>
-<p align="center"><img src="images/modal-port-panel.png" width="404" alt="The Modal Port panel"></p>
-<p align="center"><em>Figure 4.5: The Modal Port panel on the Z min face. <code>Drive:</code> selects a waveform or an external SPICE circuit; the table lists one row per conductor on the plane.</em></p>
+<p align="center"><img src="images/waveguide-port-panel.png" width="404" alt="The Waveguide Port panel"></p>
+<p align="center"><em>Figure 4.5: The Waveguide Port panel on the Z min face. <code>Drive:</code> selects a waveform or an external SPICE circuit; the table lists one row per conductor on the plane.</em></p>
 
 Select `Inner` and press <kbd>Refine Body Mesh</kbd>, then do the same with
 `Outer`. Ask for **12** cells across `Inner` in X and Y and **44** across
@@ -348,8 +348,8 @@ example measures that.
 
 1. **Add the port.** Select the end face of the ring at y = 14.25 mm and,
    holding Ctrl, the one at y = 15.75 mm, and press
-   <kbd>Add Current Port</kbd>. Keep `Drive:` at `Current` and `Current:` at
-   1 A ([Section 10.4](10-magnetostatic.md#104-currents-through-a-conductor-the-current-port)).
+   <kbd>Add DC Current Port</kbd>. Keep `Drive:` at `Current` and `Current:` at
+   1 A ([Section 10.4](10-magnetostatic.md#104-currents-through-a-conductor-the-dc-current-port)).
 2. **Add a current monitor.** Draw a circle of 3 mm radius around the block,
    normal to y and centred on (28.5, 15, 1.5) mm. Press
    <kbd>Add Current Monitor</kbd> and drag the circle onto it.

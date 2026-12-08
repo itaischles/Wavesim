@@ -1,4 +1,4 @@
-"""Regression gate for :class:`~wavesim_solver.sources.ModalPort` — the modal
+"""Regression gate for :class:`~wavesim_solver.sources.WaveguidePort` — the modal
 impedance-sheet boundary that launches and/or terminates a TEM mode on a domain
 face, replacing PML for a closed cross-section.
 
@@ -12,16 +12,16 @@ What the tests lock in:
 * **Absorbs without PML, both faces.** A z1 (high-index) and a z0 (low-index)
   face each terminate the coax TEM at better than −20 dB with *no* PML — the
   ghost-H indexing/sign differ per face and both are exercised.
-* **DC-exact.** A dual modal-port line (launch at one end, absorb at the other,
+* **DC-exact.** A dual waveguide-port line (launch at one end, absorb at the other,
   no PML anywhere) leaves no static residual — the property PML cannot provide.
-* **Calibrated launch.** ``amplitude=1`` lands ≈1 forward volt, matching
-  ``TEMMode.to_source``, on more than one geometry.
+* **Calibrated launch.** ``amplitude=1`` lands ≈1 forward volt on more than
+  one geometry.
 * **No charge, no self-oscillation.** The staggered-``ê`` kernel deposits no
   divergence, and a passive absorber does not ring (it reads V and sets H; it is
   not a fed-back drive loop).
 
 Everything 3D runs on the numba backend (bit-for-bit identical to numpy, ~10×
-faster). Derivation lives in the :class:`~wavesim_solver.sources.ModalPort` and
+faster). Derivation lives in the :class:`~wavesim_solver.sources.WaveguidePort` and
 :meth:`~wavesim_solver.mode_solver.TEMMode.numerical_admittance_scale` docstrings.
 """
 import numpy as np
@@ -99,7 +99,7 @@ def test_no_constant_fallback_without_z0():
                         compute_params=False)[0]
     with pytest.raises(ValueError):
         m.numerical_admittance_scale(g)
-    port = ws.ModalPort(m, amplitude=0.0)      # setup deferred to first apply
+    port = ws.WaveguidePort(m, amplitude=0.0)      # setup deferred to first apply
     sim = ws.Simulation(g, backend=BACKEND, pec_faces=('x0', 'x1', 'y0', 'y1'))
     sim.add_boundary(port)
     with pytest.raises(ValueError):
@@ -110,7 +110,7 @@ def test_low_face_requires_one_cell_in():
     """A low-index port whose ghost-H plane would fall off the grid (k=0) raises."""
     g, *_ = _coax()
     m = solve_tem_modes(g, normal='z', position=0.0, compute_params=True)[0]
-    port = ws.ModalPort(m, amplitude=0.0, face='z0')
+    port = ws.WaveguidePort(m, amplitude=0.0, face='z0')
     with pytest.raises(ValueError):
         port._setup(g)
 
@@ -121,26 +121,25 @@ def test_low_face_requires_one_cell_in():
 
 @pytest.mark.slow
 def test_z1_face_absorbs_without_pml():
-    """High-index face terminates the coax TEM at < −28 dB, PML only on the far
-    (launch) side. The bound locks in the read-back time-shift (sampling V̄ at
+    """High-index face terminates the coax TEM at < −28 dB, launched from a z0
+    port, no PML. The bound locks in the read-back time-shift (sampling V̄ at
     n + h_tau, not the naïve n−½): reverting it lifts reflection back to ~−25 dB."""
     g, c, rp = _coax(nz=50)
-    cpml = ws.init_cpml(g, d_pml=8, faces=('z0',))
-    sim = ws.Simulation(g, cpml=cpml, pec_faces=('x0', 'x1', 'y0', 'y1'),
+    sim = ws.Simulation(g, cpml=None, pec_faces=('x0', 'x1', 'y0', 'y1'),
                         backend=BACKEND)
-    sim.add_source(_mode(g, 10).to_source(
-        ws.GaussianPulse.for_fmax(8e9), amplitude=1.0, fields='EH'))
-    sim.add_boundary(ws.ModalPort(_mode(g, g.Nz - 1), amplitude=0.0))
+    sim.add_boundary(ws.WaveguidePort(_mode(g, 1), amplitude=1.0, face='z0',
+                                      waveform=ws.GaussianPulse.for_fmax(8e9)))
+    sim.add_boundary(ws.WaveguidePort(_mode(g, g.Nz - 1), amplitude=0.0))
     mon = _vprobe(sim, g, c, rp, 25)
     for _ in range(int(round(1.2e-9 / g.dt))):
         sim.step()
-    db = _reflection_db(np.array(mon.times) * 1e9, np.array(mon.values), 0.33)
+    db = _reflection_db(np.array(mon.times) * 1e9, np.array(mon.values), 0.39)
     assert db < -28.0, f"z1 face reflection {db:.1f} dB (want < −28)"
 
 
 @pytest.mark.slow
 def test_dual_port_line_absorbs_and_is_dc_exact():
-    """A line terminated by modal ports at BOTH ends, NO PML: one launches inward,
+    """A line terminated by waveguide ports at BOTH ends, NO PML: one launches inward,
     the other absorbs. Reflection < −20 dB and — the property PML lacks — the
     late-time DC residual is essentially zero."""
     def run(f_max, sim_time, kz):
@@ -148,8 +147,8 @@ def test_dual_port_line_absorbs_and_is_dc_exact():
         sim = ws.Simulation(g, cpml=None, pec_faces=('x0', 'x1', 'y0', 'y1'),
                             backend=BACKEND)
         wf = ws.GaussianPulse.for_fmax(f_max)
-        sim.add_boundary(ws.ModalPort(_mode(g, g.Nz - 1), amplitude=1.0, waveform=wf))
-        sim.add_boundary(ws.ModalPort(_mode(g, 1), amplitude=0.0))
+        sim.add_boundary(ws.WaveguidePort(_mode(g, g.Nz - 1), amplitude=1.0, waveform=wf))
+        sim.add_boundary(ws.WaveguidePort(_mode(g, 1), amplitude=0.0))
         mon = _vprobe(sim, g, c, rp, kz)
         for _ in range(int(round(sim_time / g.dt))):
             sim.step()
@@ -162,46 +161,34 @@ def test_dual_port_line_absorbs_and_is_dc_exact():
     t2, v2 = run(2e9, 4.0e-9, 30)
     pk = np.max(np.abs(v2))
     dc = np.mean(v2[t2 > 0.85 * t2[-1]])
-    assert abs(dc) / pk < 5e-3, f"dual modal-port line left DC residual {dc/pk*100:.2f}%"
+    assert abs(dc) / pk < 5e-3, f"dual waveguide-port line left DC residual {dc/pk*100:.2f}%"
 
 
 # --------------------------------------------------------------------------- #
 # Slow: calibrated launch lands forward volts, on any geometry.
 # --------------------------------------------------------------------------- #
 
-def _launch_forward_ratio(build):
-    """‖ModalPort launch(amp=1)‖peak / ‖to_source(amp=1)‖peak at a downstream
-    monitor — 1 if the sheet launches exactly the requested forward volts."""
-    wf = ws.GaussianPulse.for_fmax(6e9)
-
+def _launched_peak(build):
+    """Peak line voltage a downstream monitor reads from an ``amplitude=1``
+    launch of a 1 V-peak pulse — 1 if the sheet launches the requested volts."""
     g, c, rp = build()
     cpml = ws.init_cpml(g, d_pml=8, faces=('z1',))
     sim = ws.Simulation(g, cpml=cpml, pec_faces=('x0', 'x1', 'y0', 'y1'),
                         backend=BACKEND)
-    sim.add_boundary(ws.ModalPort(_mode(g, 1), amplitude=1.0, waveform=wf))
+    sim.add_boundary(ws.WaveguidePort(_mode(g, 1), amplitude=1.0, face='z0',
+                                      waveform=ws.GaussianPulse.for_fmax(6e9)))
     mon = _vprobe(sim, g, c, rp, 30)
     for _ in range(int(round(1.6e-9 / g.dt))):
         sim.step()
-    v_port = np.max(np.abs(np.array(mon.values)))
-
-    g, c, rp = build()
-    cpml = ws.init_cpml(g, d_pml=8, faces=('z0', 'z1'))
-    sim = ws.Simulation(g, cpml=cpml, pec_faces=('x0', 'x1', 'y0', 'y1'),
-                        backend=BACKEND)
-    sim.add_source(_mode(g, 14).to_source(wf, amplitude=1.0, fields='EH'))
-    mon = _vprobe(sim, g, c, rp, 30)
-    for _ in range(int(round(1.6e-9 / g.dt))):
-        sim.step()
-    v_ref = np.max(np.abs(np.array(mon.values)))
-    return v_port / v_ref
+    return np.max(np.abs(np.array(mon.values)))
 
 
 @pytest.mark.slow
 def test_launch_lands_forward_volts_on_any_geometry():
-    """``amplitude=1`` lands ≈1 forward volt like ``to_source``, coax and
-    stripline agreeing — the launch calibration carries no geometry fudge."""
-    r_coax = _launch_forward_ratio(_coax)
-    r_strip = _launch_forward_ratio(_stripline)
+    """``amplitude=1`` lands ≈1 forward volt, coax and stripline agreeing — the
+    launch calibration carries no geometry fudge."""
+    r_coax = _launched_peak(_coax)
+    r_strip = _launched_peak(_stripline)
     assert r_coax == pytest.approx(1.0, abs=0.06), f"coax launch ratio {r_coax:.3f}"
     assert r_strip == pytest.approx(1.0, abs=0.06), f"stripline launch ratio {r_strip:.3f}"
     assert abs(r_coax - r_strip) < 0.06, (
@@ -217,12 +204,11 @@ def test_absorber_deposits_no_charge():
     """After a DC-heavy run with a z1 absorber, ∇·D in the dielectric gap is at
     round-off — the staggered-ê kernel is divergence-free."""
     g, c, rp = _coax(nz=50)
-    cpml = ws.init_cpml(g, d_pml=8, faces=('z0',))
-    sim = ws.Simulation(g, cpml=cpml, pec_faces=('x0', 'x1', 'y0', 'y1'),
+    sim = ws.Simulation(g, cpml=None, pec_faces=('x0', 'x1', 'y0', 'y1'),
                         backend=BACKEND)
-    sim.add_source(_mode(g, 10).to_source(
-        ws.GaussianPulse.for_fmax(2e9), amplitude=1.0, fields='EH'))
-    sim.add_boundary(ws.ModalPort(_mode(g, g.Nz - 1), amplitude=0.0))
+    sim.add_boundary(ws.WaveguidePort(_mode(g, 1), amplitude=1.0, face='z0',
+                                      waveform=ws.GaussianPulse.for_fmax(2e9)))
+    sim.add_boundary(ws.WaveguidePort(_mode(g, g.Nz - 1), amplitude=0.0))
     for _ in range(int(round(2.0e-9 / g.dt))):
         sim.step()
 
@@ -267,7 +253,7 @@ def test_current_readback_is_conductance_times_voltage():
     for k_mode, inward in ((59, -1.0), (1, +1.0)):
         g, *_ = _coax(nz=60)
         m = _mode(g, k_mode)
-        port = ws.ModalPort(m, amplitude=0.0)
+        port = ws.WaveguidePort(m, amplitude=0.0)
         for t in (0.0, g.dt):       # I^{n+½} twice: centred, both half-steps equal
             port.apply(g, t)        # writes the ghost sheet; overwrite it below
             _write_modal_h(g, m, port._h_k, V0)
@@ -292,8 +278,8 @@ def test_port_record_has_no_half_cell_offset():
                         backend=BACKEND)
     wf = ws.GaussianPulse.for_fmax(8e9)
     k1, k2 = 1, g.Nz - 1
-    p1 = ws.ModalPort(_mode(g, k1), amplitude=1.0, waveform=wf, face='z0')
-    p2 = ws.ModalPort(_mode(g, k2), face='z1')
+    p1 = ws.WaveguidePort(_mode(g, k1), amplitude=1.0, waveform=wf, face='z0')
+    p2 = ws.WaveguidePort(_mode(g, k2), face='z1')
     sim.add_boundary(p1)
     sim.add_boundary(p2)
     for _ in range(int(round(3e-9 / g.dt))):
@@ -329,8 +315,8 @@ def test_wave_amplitudes_separate_at_both_ports():
     sim = ws.Simulation(g, cpml=None, pec_faces=('x0', 'x1', 'y0', 'y1'),
                         backend=BACKEND)
     wf = ws.GaussianPulse.for_fmax(8e9)
-    drive = ws.ModalPort(_mode(g, g.Nz - 1), amplitude=1.0, waveform=wf)
-    load = ws.ModalPort(_mode(g, 1), amplitude=0.0)
+    drive = ws.WaveguidePort(_mode(g, g.Nz - 1), amplitude=1.0, waveform=wf)
+    load = ws.WaveguidePort(_mode(g, 1), amplitude=0.0)
     sim.add_boundary(drive)
     sim.add_boundary(load)
     for _ in range(int(round(1.6e-9 / g.dt))):
@@ -350,3 +336,53 @@ def test_wave_amplitudes_separate_at_both_ports():
     rho = np.max(np.abs(a_l)) / np.max(np.abs(b_l))
     assert rho < 0.1, f"matched load reflects a/b = {rho:.3f} (want < 0.1)"
     assert np.max(np.abs(b_d)) / np.max(np.abs(a_d)) < 0.1
+
+
+# --------------------------------------------------------------------------- #
+# The admittance scale does not track mesh grading.
+# --------------------------------------------------------------------------- #
+
+def _graded_axis(n, span, ratio):
+    """``n+1`` node coordinates spanning ``span``, widths growing by ``ratio``."""
+    w = ratio ** np.arange(n)
+    w *= span / w.sum()
+    return np.concatenate([[0.0], np.cumsum(w)])
+
+
+def _graded_coax(ratio, conformal, n_xy=24, n_z=6, a=3.0e-3, b=7.0e-3,
+                 half=9.0e-3):
+    """Coax on a mesh graded by ``ratio`` per cell on all three axes."""
+    from conformal_shapes import coax_fractions
+    from wavesim_solver.grid import create_grid_rectilinear
+    x = _graded_axis(n_xy, 2 * half, ratio)
+    z = _graded_axis(n_z, n_z * 1.0e-3, ratio)
+    grid = create_grid_rectilinear(x, x.copy(), z)
+    ws.set_vacuum(grid)
+    r2 = ((grid.xc[:, None, None] - half) ** 2
+          + (grid.yc[None, :, None] - half) ** 2)
+    grid.pec_mask = np.broadcast_to((r2 < a ** 2) | (r2 > b ** 2),
+                                    (n_xy, n_xy, n_z)).copy()
+    if conformal:
+        ws.set_material_arrays(grid, grid.eps_x, grid.eps_y, grid.eps_z,
+                               grid.mu_x, grid.mu_y, grid.mu_z,
+                               **coax_fractions(grid, half, half, a, b))
+    return grid
+
+
+@pytest.mark.parametrize("conformal", [False, True])
+@pytest.mark.parametrize("ratio", [1.0, 1.02, 1.05, 1.10])
+def test_the_absorber_scale_stays_one_however_the_mesh_is_graded(ratio,
+                                                                conformal):
+    """``numerical_admittance_scale`` is 1 for a homogeneous fill, always.
+
+    ``s = 1/(Z₀·G)`` is built to cancel: for a homogeneous cross-section ``Z₀``
+    and ``G`` are two readings of one energy integral, so ``s`` departs from 1
+    only through genuine inhomogeneity — there is none here at any ratio. It
+    only cancels if both readings weight an edge by ``A_dual·L_prim``; ``G``
+    used two primary widths, which made ``s`` track the *mesh* instead, drifting
+    2.4% at r = 1.05 and 4.5% at r = 1.10 with nothing physical behind it.
+    """
+    grid = _graded_coax(ratio, conformal)
+    mode = solve_tem_modes(grid, normal='z', position=grid.z[3],
+                           compute_params=True)[0]
+    assert mode.numerical_admittance_scale(grid) == pytest.approx(1.0, abs=1e-7)

@@ -24,8 +24,8 @@ Simulation
   exists, created with the Simulation and always listed first.
 - **Materials** — one entry per material, with the bodies made of it nested
   beneath.
-- **Sources** — point sources, modal, lumped and SPICE line ports, Gaussian
-  beams, and the magnetostatic Set Current loops and Current Ports.
+- **Sources** — point sources, waveguide and lumped ports, Gaussian beams, and
+  the magnetostatic Set Current loops and DC Current Ports.
 - **Monitors** — everything that records during a run.
 - **Results** — what the last run produced.
 - **Port Matrix** — the output of a <kbd>Port Matrix (Z / Y)</kbd> sweep.
@@ -79,9 +79,9 @@ same physical value — 1.5 GHz becomes 1500 MHz — and has no effect on the ru
 The domain is not drawn. It is the smallest box that contains:
 
 - every body assigned to a material;
-- every point source, and both ends of every lumped port and SPICE line port;
+- every point source, and both ends of every lumped port;
 - every voltage and current monitor path, and every snapshot plane;
-- every Set Current curve and Current Port gap;
+- every Set Current curve and DC Current Port gap;
 
 plus a **background spacing** set per face. The box is empty until a body is
 assigned to a material, and is resized whenever a body is assigned, its

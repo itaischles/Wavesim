@@ -2,7 +2,7 @@
 """Auto-generated tree labels that stop being auto once the user renames one.
 
 Most Wavesim objects carry a descriptive label built from their own properties
--- ``Probe (Ex @ 10, 0, 0)``, ``Modal Port (z0)``, ``Snapshot (E, XY)``. The
+-- ``Probe (Ex @ 10, 0, 0)``, ``Waveguide Port (z0)``, ``Snapshot (E, XY)``. The
 label is regenerated whenever the object's task panel is accepted, which is what
 keeps the tree readable as settings change.
 

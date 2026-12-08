@@ -10,9 +10,9 @@ fixes to the user; do not apply silently.
 | 2 | Response above some frequency looks wrong; nothing reported | Waveform f_max higher than the meshed Simulation f_max (tool default 30 GHz vs Simulation 1 GHz) | Set both to the same value | `set_excitation(excitation={"fmax":..})`, `set_run_settings(max_frequency=)` | Manual §8.2, p. 32; TOOLS add_source |
 | 3 | "Poor absorber" reflections | Body ends, bends or changes section inside the PML | Carry it straight out through the face, or raise that face's spacing past the PML depth | `set_domain(spacing=)` | Manual §6.3, p. 24 |
 | 4 | Radiating structure reflects / near field clipped | Spacing 0 (default) on a PML face; geometry inside the absorber | Spacing > PML depth + near-field margin (margin size: proposal) | `set_domain(spacing=, pml_cells=)` | Manual §6.3, p. 24 |
-| 5 | Modal port reports mode of empty space | Line stops short of the port face | Geometry must reach the face; spacing 0 there | geometry tools, `set_domain(spacing=)` | Manual §8.3, p. 33 |
-| 6 | Run rings for many round trips | Conductor passes through its modal port | End the conductor at the port plane | geometry tools | Manual §8.3, p. 33 |
-| 7 | Mode reflects at a passive port | Conductor row deleted instead of left undriven | Keep the row with drive off | `add_modal_port(conductors=[{"body":..,"drive":false}])` | Manual §8.3.2, p. 34 |
+| 5 | Waveguide port reports mode of empty space | Line stops short of the port face | Geometry must reach the face; spacing 0 there | geometry tools, `set_domain(spacing=)` | Manual §8.3, p. 33 |
+| 6 | Run rings for many round trips | Conductor passes through its waveguide port | End the conductor at the port plane | geometry tools | Manual §8.3, p. 33 |
+| 7 | Mode reflects at a passive port | Conductor row deleted instead of left undriven | Keep the row with drive off | `add_waveguide_port(conductors=[{"body":..,"drive":false}])` | Manual §8.3.2, p. 34 |
 | 8 | Lumped port shows large spurious series C | Port line inside a conductor | Use the faces bounding the gap | `add_lumped_port(plus=, minus=)` with `{"normal":..}` selectors | Manual §8.4, p. 36 |
 | 9 | Lumped port reads kΩ at high f | Line stops short of a conductor (sliver gap in series) | Make the line reach both conductors | `add_lumped_port` | Manual §8.4, p. 36 |
 | 10 | R–C port behaves as pure C / short | Unticked branch is absent, not zero | Set every intended branch explicitly | `add_lumped_port(resistance=, capacitance=, topology=)` | Manual §8.4, p. 36 |
@@ -38,12 +38,12 @@ fixes to the user; do not apply silently.
 | 30 | First run pauses at "Loading solver" | Numba JIT compile, once per session | Wait | — | Manual §2.4, p. 4; §8.6, p. 38 |
 | 31 | Solver import error | Missing numpy/scipy/numba or wrong repo path | Fix environment | `check_environment`, `set_config` | Manual §2.4, p. 4; SETUP §6 |
 | 32 | Snapshot shows one colour | A few hot cells dominate the scale | Lower Clip / log scale in the viewer (GUI) | `load_results` | Manual Table 10.1, p. 49 |
-| 33 | MS run refused: Current Port has no return path | A terminal touches no conductor, the two terminals' conductors never meet, or a resistor at or below 1000 S/m is left on `auto` | Close the circuit; `carries_current="conductor"` on the resistor's material | `set_material(carries_current=)`, geometry tools | Manual v0.3 §10.4, p. 43; §10.5, p. 43 |
-| 34 | MS ring or resistor carries no current | A static field induces none: no Current Port in that loop, or the body sits beside the circuit | Cut a gap in the loop and put a Current Port across it | `add_current_port` | Manual v0.3 §10.5, p. 44 |
+| 33 | MS run refused: DC Current Port has no return path | A terminal touches no conductor, the two terminals' conductors never meet, or a resistor at or below 1000 S/m is left on `auto` | Close the circuit; `carries_current="conductor"` on the resistor's material | `set_material(carries_current=)`, geometry tools | Manual v0.3 §10.4, p. 43; §10.5, p. 43 |
+| 34 | MS ring or resistor carries no current | A static field induces none: no DC Current Port in that loop, or the body sits beside the circuit | Cut a gap in the loop and put a DC Current Port across it | `add_current_port` | Manual v0.3 §10.5, p. 44 |
 | 35 | MS voltage-driven port refused | All-PEC circuit: R = 0 | Add the resistive body, or drive by current | `add_current_port(current=)` | Manual v0.3 §10.5, p. 43–44 |
-| 36 | MS self-inductance grows with mesh refinement | A Set Current filament has no thickness | Quote only its mutual inductances; use a Current Port for a real conductor | `add_current_port` | Manual v0.3 §10.1, p. 41; §10.3, p. 42 |
+| 36 | MS self-inductance grows with mesh refinement | A Set Current filament has no thickness | Quote only its mutual inductances; use a DC Current Port for a real conductor | `add_current_port` | Manual v0.3 §10.1, p. 41; §10.3, p. 42 |
 | 37 | MS inductance depends strongly on the box | Flux walls lower L, symmetry walls raise it; no open boundary | Bracket with both boundaries, grow the spacing until they agree | `set_domain(ms_boundaries=, spacing=)` | Manual v0.3 §10.6, p. 44; Table 4.3, p. 16 |
-| 38 | MS Current Port warned or left out of the run | The gap holds no whole cell | Refine across the gap, or widen it | `refine_body`, `set_mesh` | Manual v0.3 §10.4, p. 43 |
+| 38 | MS DC Current Port warned or left out of the run | The gap holds no whole cell | Refine across the gap, or widen it | `refine_body`, `set_mesh` | Manual v0.3 §10.4, p. 43 |
 | 39 | MS current monitor a few % off the source current | Curve off the grid (e.g. a circle) | Expected; a curve through cell centres is exact | `add_current_monitor(path=)` | Manual v0.3 §10.7, p. 45 |
 
 **Not covered by the sources:** numerical instability (blow-up) diagnosis other

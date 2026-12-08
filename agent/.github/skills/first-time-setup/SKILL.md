@@ -71,7 +71,7 @@ description: 'Guided, step-by-step first-time configuration of the Wavesim agent
    though FreeCAD's Settings dialog still lists it). → `set_config`.
 8. **Optional extras** (do not block):
    - SPICE co-simulation ports: PySpice in the Wavesim Python + the ngspice DLL →
-     `set_config("ngspice_dll", ...)`. Only if the user needs SPICE ports.
+     `set_config("ngspice_dll", ...)`. Only if the user needs a SPICE drive.
    - MP4 animations: `ffmpeg` on PATH (GIFs work without it).
 9. **Verify.** `check_environment`. For each failing **required** item, show its
     `detail` and `fix` hint and walk through it (back to the matching step).

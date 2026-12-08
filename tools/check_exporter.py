@@ -13,7 +13,7 @@ checked too):
 
 1. ``fdtd`` -- point source, E/H probes, an E snapshot, energy + dissipation,
    voltage and current monitors: time-series CSVs, spectra, plots, a GIF.
-2. ``coax`` -- a square air coax terminated by a modal port on z0 and PML on z1:
+2. ``coax`` -- a square air coax terminated by a waveguide port on z0 and PML on z1:
    port V/I, Z(f), a mode plot and ``sparams/coax.s1p``.
 3. ``electrostatic`` -- two cubes, capacitance matrix, phi/E slices and a field
    line.
@@ -130,7 +130,7 @@ def job_coax():
         "boundary": {"d_pml": 8, "faces": ["z1"],
                      "pec_faces": ["x0", "x1", "y0", "y1"]},
         "source": None,
-        "modal_ports": [{
+        "waveguide_ports": [{
             "name": "P1", "normal": "z", "position": 0.0, "face": "z0",
             "conductor_point": [10.0 * dx, 10.0 * dx],
             "excitation": {"type": "gaussian", "fmax": 20.0e9,
@@ -369,7 +369,7 @@ def case_fdtd(root):
 
 
 def case_coax(root):
-    print("2. modal port (coax): Z(f), S11 Touchstone")
+    print("2. waveguide port (coax): Z(f), S11 Touchstone")
     rd = os.path.join(root, "coax", "runs", "20261102-1041_coax")
     _write(rd, *job_coax())
     summary = runner.run_job(rd)
@@ -378,7 +378,7 @@ def case_coax(root):
     code, last, _ = run_exporter(rd, out, "--z0", "50")
     check("exit code 0", code == 0, str(code))
     common_checks(out, "coax")
-    zcsv = os.path.join(out, "csv", "modal_p1_impedance.csv")
+    zcsv = os.path.join(out, "csv", "waveguide_p1_impedance.csv")
     if check("impedance csv", os.path.isfile(zcsv)):
         h, rows = read_csv(zcsv)
         check("impedance header",
@@ -400,14 +400,14 @@ def case_coax(root):
         mags = [abs(complex(a, b)) for a, b in zip(tok[1::3], tok[2::3])]
         check("|S11| <= 1 (passive)", max(mags) <= 1.0 + 1e-6,
               "{:.4g}".format(max(mags)))
-    for name in ("modal_p1.png", "modal_p1_impedance.png",
-                 "modal_p1_spectrum.png", "coax_s_db.png", "mode_p1_0.png"):
+    for name in ("waveguide_p1.png", "waveguide_p1_impedance.png",
+                 "waveguide_p1_spectrum.png", "coax_s_db.png", "mode_p1_0.png"):
         check("plot " + name, os.path.isfile(os.path.join(out, "plots", name)))
-    for name in ("modal_p1.csv", "modal_p1_v_spectrum.csv",
-                 "modal_p1_i_spectrum.csv", "ports.csv", "modes.csv"):
+    for name in ("waveguide_p1.csv", "waveguide_p1_v_spectrum.csv",
+                 "waveguide_p1_i_spectrum.csv", "ports.csv", "modes.csv"):
         check("csv " + name, os.path.isfile(os.path.join(out, "csv", name)))
     check("port V/I header",
-          header(os.path.join(out, "csv", "modal_p1.csv")) == "t_s,V_V,I_A")
+          header(os.path.join(out, "csv", "waveguide_p1.csv")) == "t_s,V_V,I_A")
 
 
 def case_electrostatic(root):

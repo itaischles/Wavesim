@@ -176,7 +176,7 @@ $Z_0$,
 \boldsymbol{S} = (\boldsymbol{Z} - Z_0\mathbf{1})(\boldsymbol{Z} + Z_0\mathbf{1})^{-1},
 ```
 
-with $Z_0$ set by `--z0`, **50 Ω** by default. A modal port's own reference
+with $Z_0$ set by `--z0`, **50 Ω** by default. A waveguide port's own reference
 impedance is not used. From an ordinary run, each port gives a one-port file,
 `.s1p`, holding its $S_{11}$ with every other port in its own termination. Only
 a `matrix` folder gives the full $N$-port matrix, in one `.sNp` file. The files

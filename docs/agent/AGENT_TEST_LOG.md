@@ -19,7 +19,7 @@ running).
 | Every snake_case tool name referenced in the agent/skills exists among the 87 server tools | OK (all others are argument/field names) |
 | Every server tool is reachable from at least one skill | OK (`unbind_param` only on explicit user request) |
 | Physics guide rules cite manual section + printed page or doc/source file | OK (silent topics marked "Not covered by the sources") |
-| Independent review of agent + skills against the design brief | 7 findings, all fixed: non-bindable values go through the missing-tool template + user decision; plain-number-only setup arguments listed with a `bind_param` fallback; floating charge has no PARAMS unit (MISSING_TOOLS 11c); run gate re-validates when the run length differs from the approved one; `unset_default` is an argument; sweep comparison plots reported as missing; SPICE modal port face is PML. |
+| Independent review of agent + skills against the design brief | 7 findings, all fixed: non-bindable values go through the missing-tool template + user decision; plain-number-only setup arguments listed with a `bind_param` fallback; floating charge has no PARAMS unit (MISSING_TOOLS 11c); run gate re-validates when the run length differs from the approved one; `unset_default` is an argument; sweep comparison plots reported as missing; SPICE waveguide port face is PML. |
 | Specification and model iterate together (build during the spec conversation; gate = spec + model approval before setup) | OK (agent rule 5, phase table, `spec-definition`, `build-model`, `setup-simulation`, `resume-project`) |
 
 ## Scenarios

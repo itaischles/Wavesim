@@ -174,7 +174,7 @@ task panel. The API supplies the values the panel would have collected.
 | New/Edit Material panel OK | `materials.create_material` |
 | Tree drag & drop onto a material | `materials.assign_body` |
 | Refine Body panel | `refine.set_body_cell_counts` |
-| Add source / beam / ports | `source.create_source`, `gaussian_beam.create_gaussian_beam`, `lumped_port.create_lumped_port`, `modal_port.create_modal_port`, `spice_port.create_spice_line_port` / `create_spice_tem_port`, plus `auto_label` and the forced-BC helpers (see [3.7](#37-excitation-sources-ports-potentials-port-matrix)) |
+| Add source / beam / ports | `source.create_source`, `gaussian_beam.create_gaussian_beam`, `lumped_port.create_lumped_port`, `waveguide_port.create_waveguide_port`, plus `auto_label` and the forced-BC helpers (see [3.7](#37-excitation-sources-ports-potentials-port-matrix)) |
 | Set Potential panel OK | `potentials.write_conditions` |
 | Port Matrix run | `portmatrix.build_sweep`, `prepare_sweep_dir`, `export_drive_jobs` |
 | Add monitors / drop a curve onto a monitor | `monitors.new_probe`, `new_snapshot`, `new_energy_monitor`, `new_dissipation_monitor`, `new_path_monitor`, `new_field_line_monitor`, `attach_path` |
@@ -201,15 +201,12 @@ open on a double-click and the GUI-only buttons. "VP" means view provider.
 | Tree drag & drop of a body onto / off a material | `Material.Bodies` (LinkList); body tint; PEC body gets potential properties | `assign_material`, `unassign_material` | [`materials.py`](../../wavesim_workbench/materials.py) |
 | `Wavesim_RefineBody` (Refine Body Mesh) | `WavesimCellsX/Y/Z` integer properties on the **body**; `TaskRefinePanel` | `refine_body` | [`refine.py`](../../wavesim_workbench/refine.py) |
 | `Wavesim_AddSource` (Add Point Source) | "Source" / `SourceObject` / `SourceViewProvider` | `add_source`, `set_excitation` | [`source.py`](../../wavesim_workbench/source.py) |
-| `Wavesim_AddModalPort` (Add Modal Port) | "ModalPort" / `ModalPortObject` / `ModalPortViewProvider` | `add_modal_port`, `set_excitation` | [`modal_port.py`](../../wavesim_workbench/modal_port.py) |
-| `Wavesim_AddTEMSource` (legacy id of the same command) | same as `Wavesim_AddModalPort`; `tem_source.TEMSourceObject` is kept as an unpickling alias | `add_modal_port` | [`modal_port.py`](../../wavesim_workbench/modal_port.py), [`tem_source.py`](../../wavesim_workbench/tem_source.py) |
+| `Wavesim_AddWaveguidePort` (Add Waveguide Port) | "WaveguidePort" / `WaveguidePortObject` / `WaveguidePortViewProvider` | `add_waveguide_port`, `set_excitation` | [`waveguide_port.py`](../../wavesim_workbench/waveguide_port.py) |
 | `Wavesim_AddGaussianBeam` (Add Gaussian Beam) | "GaussianBeam" / `GaussianBeamObject` / `GaussianBeamViewProvider` | `add_gaussian_beam`, `set_excitation` | [`gaussian_beam.py`](../../wavesim_workbench/gaussian_beam.py) |
 | `Wavesim_AddLumpedPort` (Add Lumped Port) | "LumpedPort" / `LumpedPortObject` / `LumpedPortViewProvider` | `add_lumped_port`, `set_excitation` | [`lumped_port.py`](../../wavesim_workbench/lumped_port.py) |
-| `Wavesim_AddSpiceLinePort` (Add SPICE Line Port) | "SpiceLinePort" / `SpiceLinePortObject` / `SpiceLinePortViewProvider` | `add_spice_line_port` | [`spice_port.py`](../../wavesim_workbench/spice_port.py) |
-| `Wavesim_AddSpiceTEMPort` (Add SPICE TEM Port) | "SpiceTEMPort" / `SpiceTEMPortObject` / `SpiceTEMPortViewProvider` (legacy) | `add_spice_tem_port` (new work: `add_modal_port(drive_mode="spice")`) | [`spice_port.py`](../../wavesim_workbench/spice_port.py) |
 | `Wavesim_SetPotential` (Set Potential) | no object: `WavesimConductorMode` / `WavesimPotential` / `WavesimFloatingCharge` on PEC bodies, `Simulation.UnsetConductorMode` | `set_potential` | [`potentials.py`](../../wavesim_workbench/potentials.py) |
 | `Wavesim_SetCurrent` (Set Current) + curve drop | "CurrentLoop" / `CurrentLoopObject` / `CurrentLoopViewProvider` | `add_current_loop` | [`current_loop.py`](../../wavesim_workbench/current_loop.py) |
-| `Wavesim_AddCurrentPort` (Add Current Port) | "CurrentPort" / `CurrentPortObject` / `CurrentPortViewProvider` | `add_current_port` | [`current_port.py`](../../wavesim_workbench/current_port.py) |
+| `Wavesim_AddCurrentPort` (Add DC Current Port) | "CurrentPort" / `CurrentPortObject` / `CurrentPortViewProvider` | `add_current_port` | [`current_port.py`](../../wavesim_workbench/current_port.py) |
 | `Wavesim_AddProbe` (Add Probe) | "Probe" / `ProbeObject` / `ProbeViewProvider` | `add_probe` | [`monitors.py`](../../wavesim_workbench/monitors.py) |
 | `Wavesim_AddSnapshot` (Add Snapshot) | "Snapshot" / `SnapshotObject` / `SnapshotViewProvider` | `add_snapshot` | [`monitors.py`](../../wavesim_workbench/monitors.py) |
 | `Wavesim_AddEnergyMonitor` (Add Energy Monitor) | "EnergyMonitor" / `EnergyObject` / `EnergyViewProvider` | `add_energy_monitor` | [`monitors.py`](../../wavesim_workbench/monitors.py) |
@@ -223,7 +220,7 @@ open on a double-click and the GUI-only buttons. "VP" means view provider.
 | `Wavesim_CrossSectionGrid` (Mesh Grid On/Off) | same state (`WavesimXSecGrid`) | `cross_section(grid=True/False)` | [`crosssection.py`](../../wavesim_workbench/crosssection.py) |
 | `Wavesim_Settings` (Settings...) | `wavesim_settings.json` (no document object) | **not exposed**; `export_job(backend=)` overrides the backend per job | [`wavesim_workbench/settings.py`](../../wavesim_workbench/settings.py) |
 | `Wavesim_AgentBridge` (Agent Bridge On/Off), new | XML-RPC listener; nothing in the document | **not exposed** (it is the transport, see [§4](#4-agent-bridge)) | [`bridge.py`](../../wavesim_workbench/bridge.py) |
-| Modal-port / SPICE-TEM panel **Compute Mode** button | out-of-process mode solve (`modal_port.run_mode_solve`), modes plotted without touching the document | **not exposed** (`voxel_preview` is a different thing: an image of a voxelized material slice) | [`modal_port.py`](../../wavesim_workbench/modal_port.py), [`spice_port.py`](../../wavesim_workbench/spice_port.py) |
+| Waveguide-port panel **Compute Mode** button | out-of-process mode solve (`waveguide_port.run_mode_solve`), modes plotted without touching the document | **not exposed** (`voxel_preview` is a different thing: an image of a voxelized material slice) | [`waveguide_port.py`](../../wavesim_workbench/waveguide_port.py) |
 | Property editor edits, tree *Delete* on setup objects | any setup object | `get_object_props`, `set_object_props`, `delete_setup_object`, `list_setup`, `validate_setup` | [`api_simulation.py`](../../wavesim_workbench/api_simulation.py) |
 | f(x) expression editor, Spreadsheet workbench | `Params` sheet, `ExpressionEngine` | `sync_params_to_spreadsheet`, `read_params_sheet`, `bind_param`, `unbind_param`, `list_bindings`, `property_dimension_of`, `model_fingerprint` | [`api_params.py`](../../wavesim_workbench/api_params.py) |
 | Part / Draft workbench modelling (no Wavesim command) | `Part::Box`, `Part::Cylinder`, …, Draft arrays | `create_*`, `boolean`, `transform`, `mirror`, `*_array`, `fillet`, `chamfer`, `import_step`, `measure`, `check_geometry`, `delete_object`, `rename_object`, `list_objects` | [`api_geometry.py`](../../wavesim_workbench/api_geometry.py) |
@@ -266,7 +263,7 @@ one per document. It contains, in this order: `Domain`, then the
 | `FrequencyUnit` (Units) | Enumeration `Hz kHz MHz GHz THz` | `GHz` | display only |
 | `MaxTime` (Run) | Float, **seconds** | 2e-9 | simulated time span; FDTD steps = MaxTime / dt; expressions allowed (evaluated in s) |
 | `MaxFrequency` (Run) | Float, **Hz** | 1e9 | drives the default cell size `c / (fmax · CellsPerWavelength · n)`; expressions allowed |
-| `SubpixelSmoothing` (Run) | Bool | False | anisotropic dielectric interface averaging; PEC unaffected |
+| `SubpixelSmoothing` (Run) | Bool | True | anisotropic dielectric interface averaging; PEC unaffected |
 | `ConformalPEC` (Run) | Bool | True for a new simulation, False for a document that predates the property | Dey-Mittra cut cells |
 | `ConformalAreaThreshold` (Run) | Float | 0.1 (`CONFORMAL_AREA_THRESHOLD`) | clamp fraction, 0 ≤ x < 1; the solver shortens the time step for stability and raises it only as a last resort; **no panel row** (property editor only) |
 | `SolverMode` (Run) | Enumeration `Full wave (FDTD)` \| `Electrostatic` \| `Magnetostatic` | `Full wave (FDTD)` | job token `fdtd` / `electrostatic` / `magnetostatic`; an older document's two-entry enumeration is widened on restore, keeping its value |
@@ -367,13 +364,13 @@ How the box is sized:
   positions and snapshot planes, and adds the per-face spacing.
 * **The PML is inside the box**: the outer `PMLThickness` cells of each
   absorbing face.
-* At export, the faces that carry a modal port, Gaussian beam or SPICE-TEM
-  port are forced by `domain_grid_params`:
-  * a modal-port face gets no PML, no PEC and no gap;
-  * a beam or SPICE-TEM face is forced to PML.
+* At export, the faces that carry a waveguide port or a Gaussian beam are
+  forced by `domain_grid_params`:
+  * a waveguide-port face (either drive) gets no PML, no PEC and no gap;
+  * a beam face is forced to PML.
 
-  The panel shows those faces locked, labelled `Modal port` or
-  `Port / beam (absorbing)`.
+  The panel shows those faces locked, labelled `Waveguide port` or
+  `Gaussian beam (absorbing)`.
 
 | Property (group) | Type | Default | Notes |
 |---|---|---|---|
@@ -480,7 +477,7 @@ also handles drag & drop, and a double-click opens `TaskMaterialPanel`.
 | `Pec` | Bool | False | perfect electric conductor (overrides Eps/Mu/Sigma) |
 | `Color` | Color | (0.30, 0.60, 0.90) | tint applied to every assigned body |
 | `Bodies` | LinkList | empty | assigned solids; a body belongs to one material |
-| `MSConductor` (group Magnetostatics) | Enumeration `Auto` \| `Conductor` \| `Insulator` | Auto (back-filled on restore) | magnetostatic: does the body carry a Current Port's DC current? Auto = above 1000 S/m (the solver's rule); Conductor = any σ > 0 (a resistor); Insulator = never. Resolved by `materials.ms_carries_current`; the voxeliser writes the `ms_conductor` mask from it |
+| `MSConductor` (group Magnetostatics) | Enumeration `Auto` \| `Conductor` \| `Insulator` | Auto (back-filled on restore) | magnetostatic: does the body carry a DC Current Port's DC current? Auto = above 1000 S/m (the solver's rule); Conductor = any σ > 0 (a resistor); Insulator = never. Resolved by `materials.ms_carries_current`; the voxeliser writes the `ms_conductor` mask from it |
 
 A body assigned to a PEC material gains the following properties (group
 Wavesim, `materials.ensure_potential_prop`):
@@ -661,7 +658,7 @@ check. None of them corresponds to a command.
     * zero cells, or more than `max_cells`;
     * a source or monitor `Position` outside the domain;
     * electrostatic mode: no PEC body;
-    * magnetostatic mode: no Set Current loop or Current Port, or one that
+    * magnetostatic mode: no Set Current loop or DC Current Port, or one that
       cannot drive a run (`loop_problem` / `port_problem`);
     * full wave: `MaxTime` ≤ 0, max frequency ≤ 0, or no source/port.
   * Warnings:
@@ -754,8 +751,8 @@ beams, electrostatic potentials and the port matrix.
 - Every `add_*` = the command's `Activated()` **plus OK in its task panel**:
   the object is created by the *same module-level helper* the command now
   calls (`source.create_source`, `gaussian_beam.create_gaussian_beam`,
-  `lumped_port.create_lumped_port`, `modal_port.create_modal_port`,
-  `spice_port.create_spice_line_port` / `create_spice_tem_port`), the settings
+  `lumped_port.create_lumped_port`, `waveguide_port.create_waveguide_port`), the
+  settings
   are written, then the panel's commit side effects follow:
   `labels.retitle(old_auto, new_auto)` (or an explicit unique `label`),
   forced boundary conditions, `doc.recompute()` and
@@ -776,7 +773,7 @@ beams, electrostatic potentials and the port matrix.
 ##### Excitation dict (all driven objects)
 
 `{"type": ..., <params>}` → the shared excitation property set
-(`excitation.ensure_object_props`; row *i* > 0 of a modal port uses suffixed
+(`excitation.ensure_object_props`; row *i* > 0 of a waveguide port uses suffixed
 names `Excitation2`, `Fmax2`, …).
 
 | type (aliases) | `Excitation` enum label | params used |
@@ -849,7 +846,7 @@ Side effects (panel `_commit`, now `gaussian_beam.force_launch_bc`): launch
 face BC set to **PML**; `notify_domain_inputs_changed`. Auto label
 `Gaussian Beam (<face>, <angle>°, w0 <waist|auto>, <excitation>)`.
 
-##### Wavesim_AddLumpedPort → `add_lumped_port(sim, *, label, plus, minus, points, reverse=False, resistance=50, inductance=None, capacitance=None, topology='series', drive='none', excitation=None)`
+##### Wavesim_AddLumpedPort → `add_lumped_port(sim, *, label, plus, minus, points, reverse=False, resistance=50, inductance=None, capacitance=None, topology='series', drive='none', excitation=None, netlist=None, node_plus='port1p', node_minus='0', use_initial_conditions=False, invert_port_current=False)`
 
 `App::FeaturePython` "LumpedPort", proxy `LumpedPortObject`, VP
 `LumpedPortViewProvider`. `WavesimType = "LumpedPort"`.
@@ -862,42 +859,44 @@ face BC set to **PML**; `notify_domain_inputs_changed`. Auto label
 | UseInductance / Inductance | Bool / Float (H) | False / 1 nH | `inductance` |
 | UseCapacitance / Capacitance | Bool / Float (F) | False / 1 pF | `capacitance` |
 | Topology | Enumeration Series\|Parallel | Series | `series`/`parallel` |
-| Drive | Enumeration None (passive load)\|Voltage source\|Current source | None | `none`/`voltage`/`current` (also `thevenin`/`norton`, labels) |
-| Excitation + params | hidden while passive (`sync_drive_visibility`) | | `excitation` (refused with drive none) |
+| Drive | Enumeration None (passive load)\|Voltage source\|Current source\|External SPICE circuit | None | `none`/`voltage`/`current`/`spice` (also `thevenin`/`norton`/`circuit`/`netlist`, labels) |
+| Excitation + params | hidden unless voltage/current (`sync_drive_visibility`) | | `excitation` (refused with drive none or spice) |
+| Netlist / NodePlus / NodeMinus | File / String / String, shown only with the SPICE drive | '' / port1p / 0 | `netlist`, `node_plus`, `node_minus` |
+| UseInitialConditions / InvertPortCurrent | Bool, SPICE drive only | False | `use_initial_conditions`, `invert_port_current` |
 | P0 / P1 | Vector, hidden | resolved endpoints (`resolve_line`) | |
 
 Terminal rules (`resolve_line`): two planar facing faces → line from the '+'
 face centre projected normal onto the '−' plane; two vertices → joined; one
 edge / curve object (plus only) → its ends, '+' at its start. Validation:
 the terminals must resolve to a line (else `ApiError` with the resolver's
-reason); a passive port needs a load; values > 0. Resolver warnings
+reason); a passive port needs a load; values > 0; the SPICE drive needs a
+netlist and hides the R/L/C network (`spice_drive`); `netlist` with any other
+drive is refused. Resolver warnings
 (oblique line, projection off the face, curved edge) are printed to the
 console. Dimensions registered: Resistance (resistance), Inductance
 (inductance), Capacitance (capacitance) for `LumpedPort`. Side effects:
 `notify_domain_inputs_changed`. Auto label `Lumped Port (<network>[, <mode>
-drive])`, e.g. `Lumped Port (R 75 ohm + C 1 pF (parallel), voltage drive)`.
+drive])`, e.g. `Lumped Port (R 75 ohm + C 1 pF (parallel), voltage drive)`,
+or `Lumped Port (SPICE <netlist>, <+>/<−>)` with the SPICE drive.
 
-##### Wavesim_AddModalPort (+ legacy id Wavesim_AddTEMSource) → `add_modal_port(sim, *, label, face='z0', drive_mode='waveform', conductors=None, excitation=None, bounds=None, conductor_index=0, fields='EH', netlist=None, node_plus='port1p', node_minus='0', use_initial_conditions=False, invert_port_current=False)`
+##### Wavesim_AddWaveguidePort → `add_waveguide_port(sim, *, label, face='z0', drive_mode='waveform', conductors=None, excitation=None, bounds=None, netlist=None, node_plus='port1p', node_minus='0', use_initial_conditions=False, invert_port_current=False)`
 
-`App::FeaturePython` "ModalPort", proxy `ModalPortObject` (unpickling alias
-`tem_source.TEMSourceObject`), VP `ModalPortViewProvider`.
-`WavesimType = "ModalPort"` (legacy `TEMSource` accepted).
+`App::FeaturePython` "WaveguidePort", proxy `WaveguidePortObject`, VP
+`WaveguidePortViewProvider`. `WavesimType = "WaveguidePort"`.
 
 | property | type | default | API |
 |---|---|---|---|
 | Face | Enumeration x0…z1 | z0 | `face` |
 | ExcitationMode | Enumeration Waveform\|SPICE | Waveform | `drive_mode` (`waveform`/`spice`, or the panel labels) |
-| Conductors / ConductorFaces / Energized | LinkList / StringList / BoolList (read-only, the table) | empty (= legacy whole-face drive) | `conductors` |
-| Conductor | Integer | 0 | `conductor_index` (0 … 999; written with no table, and in SPICE mode) |
+| Conductors / ConductorFaces / Energized | LinkList / StringList / BoolList (read-only, the table) | empty (= whole face, dominant mode) | `conductors` |
 | BoundsSel | LinkSub, hidden | None | `bounds` = `{"object", "edge"|"face": selector}` |
-| Fields | Enumeration EH\|E | EH | `fields` (SPICE drive only) |
 | Netlist / NodePlus / NodeMinus | File / String / String | '' / port1p / 0 | SPICE drive |
 | UseInitialConditions / InvertPortCurrent | Bool | False | SPICE drive |
 | Excitation[_n] + params[_n] | one set per table row | Gaussian, 30 GHz | `excitation` (all rows) + per-row `excitation` |
 | Corners | VectorList, hidden | | |
 
 Conductor table: `conductors=None` replicates what the panel opens a fresh
-port with (`modal_port.scan_port_plane` + `default_drive_rows`, now shared
+port with (`waveguide_port.scan_port_plane` + `default_drive_rows`, now shared
 with the panel): every PEC region the plane cuts that does not touch the
 solve region's edge (the grounded reference is excluded), largest first,
 only row 0 energized; no PEC on the plane → no table. Explicit rows: body
@@ -910,43 +909,22 @@ single-region body), duplicates (same region) refused. The plane is scanned
 after the port exists and the domain is re-synced (a waveform port's face has
 no background gap), exactly as the panel sees it after the command's commit.
 
-Side effects: waveform drive → the face becomes a modal-port boundary
-(`domain.modal_port_faces`, no PML/PEC/gap); SPICE drive →
-`modal_port.force_spice_bc` (face → PML). `_sync_mode_visibility`,
-`notify_domain_inputs_changed`. Validation: SPICE drive requires a netlist
-and refuses waveform excitations; `netlist` with the waveform drive is
-refused. Auto label `Modal Port (<face>, <conductor>, <excitation>)` /
+Side effects: the face becomes a waveguide-port boundary, whichever the
+drive (`domain.waveguide_port_faces`, no PML/PEC/gap). `_sync_mode_visibility`,
+`notify_domain_inputs_changed`. Validation: SPICE drive requires a netlist,
+refuses waveform excitations and, with a table, exactly one driven row (the
+conductor the netlist drives; the others terminate); `netlist` with the
+waveform drive is refused. Auto label `Waveguide Port (<face>, <conductor>, <excitation>)` /
 `(<face>, N conductors driven)` / `(<face>, <netlist file>)`.
 
 *Compute Mode* (out-of-process mode preview, `run_mode_solve`) is a GUI-only
 viewer and has no API counterpart here.
 
-##### Wavesim_AddSpiceLinePort → `add_spice_line_port(sim, *, label, curve=None, points=None, netlist, node_plus='port1p', node_minus='0', use_initial_conditions=False, invert_port_current=False)`
-
-`App::FeaturePython` "SpiceLinePort", proxy `SpiceLinePortObject`, VP
-`SpiceLinePortViewProvider`. Properties: `Sketch` (Link: curve whose chord
-is the port, '+' at its start; GUI: panel combo or tree drag-and-drop),
-`Netlist`, `NodePlus`, `NodeMinus`, `UseInitialConditions`,
-`InvertPortCurrent`, hidden `P0`/`P1`. Exactly one of `curve` (an object with
-edges and no solids) / `points` (hidden `Part::Line`); netlist required.
-Side effects: retitle `SPICE Line Port (<netlist>, <+>/<−>)`,
-`notify_domain_inputs_changed`.
-
-##### Wavesim_AddSpiceTEMPort → `add_spice_tem_port(sim, *, label, face='z0', fields='EH', conductor_index=0, bounds=None, netlist, node_plus, node_minus, use_initial_conditions, invert_port_current)`
-
-Legacy object kept because the command is still registered.
-`App::FeaturePython` "SpiceTEMPort", proxy `SpiceTEMPortObject`, VP
-`SpiceTEMPortViewProvider`. Properties: `Face`, `Fields` (EH\|E),
-`Conductor`, hidden `BoundsSel`, SPICE props, hidden `Corners`. Side
-effects: `spice_port.force_tem_bc` (face → PML), retitle `SPICE TEM Port
-(<face>, <netlist>)`, `notify_domain_inputs_changed`. New work: use
-`add_modal_port(drive_mode="spice")`.
-
 ##### (no command) `set_excitation(sim, *, obj, excitation, index=0)`
 
-Rewrites the waveform of a Source / Gaussian beam / LumpedPort / ModalPort
-(the panels' excitation block). `index` = modal-port table row
-(0 … rows−1); 0 elsewhere. SPICE ports refused. Retitles the auto label,
+Rewrites the waveform of a Source / Gaussian beam / LumpedPort / WaveguidePort
+(the panels' excitation block). `index` = waveguide-port table row
+(0 … rows−1); 0 elsewhere. A SPICE-driven lumped port is refused. Retitles the auto label,
 re-syncs visibility (`sync_drive_visibility` / `_sync_mode_visibility`).
 
 ##### Wavesim_SetPotential → `set_potential(sim, *, body, mode='potential', volts=None, charge=None, unset_default=None)`
@@ -1025,11 +1003,10 @@ property editor, so `configure_port_matrix` stores nothing and returns a
 validated plan (`port_matrix_plan` is the same function, unregistered):
 `{ports, available, runs, matrix, excitation, sweep_dir, notes}`.
 Port names are the spec names (`portmatrix.document_ports`): a lumped port's
-label, a modal port's label, or `"<label> — <conductor>"` per table row (the
+label, a waveguide port's label, or `"<label> — <conductor>"` per table row (the
 port label alone selects all its rows). Refusals: electrostatic mode, < 2
-ports, unknown/duplicate names, SPICE ports in the document
-(`portmatrix.document_spice_ports`, mirroring `spice_ports` in the job), no
-waveform on any selected port.
+ports, unknown/duplicate names, SPICE-driven ports in the document
+(`portmatrix.document_spice_ports`), no waveform on any selected port.
 
 `export_port_matrix_jobs` = the GUI's preparation without the runs, via the
 shared GUI-free helpers now also used by `run_sweep`:
@@ -1056,9 +1033,8 @@ one live excitation in each `drive_<k>/job.json`.
 |---|---|
 | Lumped port: selection at *Add* / *Set from selection* (vertex, planar face, edge, dropped curve) | `plus`/`minus` = `{"object", "vertex"|"edge"|"face": selector}` or object ref; `points` |
 | Lumped port *Swap + / −* | `reverse=True` |
-| Modal port *Add selected face* / *Refresh from geometry* | `conductors=[{"body", "face": selector}]` / `conductors=None` |
-| Modal / SPICE TEM *Select bounding edge/face* | `bounds={"object", "edge"|"face": selector}` |
-| SPICE line port curve combo / tree drop | `curve=ref` or `points` |
+| Waveguide port *Add selected face* / *Refresh from geometry* | `conductors=[{"body", "face": selector}]` / `conductors=None` |
+| Waveguide port *Select bounding edge/face* | `bounds={"object", "edge"|"face": selector}` |
 | Netlist *Browse…* | `netlist="path"` |
 | Port matrix check boxes | `ports=[names]` |
 
@@ -1068,12 +1044,12 @@ one live excitation in each `drive_<k>/job.json`.
   which holds the exact former body (addObject, proxy, label, view provider
   when `_GUI_AVAILABLE and ViewObject`, Sources group); the command keeps its
   transaction, recompute and `created=True` panel.
-- `auto_label(obj)` per module (`line_auto_label`/`tem_auto_label` for SPICE)
-  returns the same string the panels format inline.
+- `auto_label(obj)` per module returns the same string the panels format
+  inline.
 - Forced BCs moved into helpers the panels call: `gaussian_beam.force_launch_bc`,
-  `modal_port.force_spice_bc`, `spice_port.force_tem_bc`.
-- Modal panel `_face_conductors`/`_stored_rows` use
-  `modal_port.scan_port_plane`/`default_drive_rows` (same scan, same order).
+  `waveguide_port.force_spice_bc`.
+- Waveguide port panel `_face_conductors`/`_stored_rows` use
+  `waveguide_port.scan_port_plane`/`default_drive_rows` (same scan, same order).
 - Potential panel `accept` calls `potentials.write_conditions`.
 - Port matrix `run_sweep` calls `portmatrix.build_sweep` (identical refusal
   texts); `prepare_sweep_dir` gained an optional `sweep` root;
@@ -1365,9 +1341,8 @@ Wavesim command):
   * `offset` defaults to the domain centre.
   * Returns `{path, plane, offset_mm, index, cells, pec_cells_in_slice, materials_seen}`.
 
-**Not exposed: the *Compute Mode* button** of the Modal Port panel and the
-SPICE TEM Port panel. It runs an out-of-process 2D mode solve of that port
-(`modal_port.run_mode_solve`, in a dedicated work folder) and plots the modes
+**Not exposed: the *Compute Mode* button** of the Waveguide Port panel. It runs an out-of-process 2D mode solve of that port
+(`waveguide_port.run_mode_solve`, in a dedicated work folder) and plots the modes
 without touching the document. No API function solves or plots port modes.
 `voxel_preview` is unrelated: it renders an image of the voxelized
 **materials** on a plane, as the solver will see them.
@@ -1569,13 +1544,11 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `add_energy_monitor` | monitor | `sim=null, label=null, interior=true, full=false` | Add the total-energy monitor and return it (*Add Energy Monitor*). |
 | `add_field_line_monitor` | monitor | `sim=null, label=null, path=null, circle=null, field="E", start_vertex=0, end_vertex=-1, reversed=false` | Add a field-along-curve monitor and return it (*Add Field Along Curve*). |
 | `add_gaussian_beam` | excitation | `sim=null, label=null, face="z0", angle=0.0, waist=0.0, directional=true, excitation=null` | Add a Gaussian-beam boundary source on a domain face and return it. |
-| `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null` | Add a lumped R/L/C port (optionally a voltage/current source) across a gap. |
-| `add_modal_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, conductor_index=0, fields="EH", netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a modal (TEM) waveguide port on a domain face and return it. |
+| `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit. |
+| `add_waveguide_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a waveguide (TEM) port on a domain face and return it. |
 | `add_probe` | monitor | `sim=null, label=null, position=null, component="Ez"` | Add a point field probe and return it (*Wavesim -> Add Probe*). |
 | `add_snapshot` | monitor | `sim=null, label=null, field=null, normal="z", offset=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
 | `add_source` | excitation | `sim=null, label=null, component="Ez", position=null, excitation=null` | Add a soft point source and return it. |
-| `add_spice_line_port` | excitation | `sim=null, label=null, curve=null, points=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a straight lumped port coupled to an ngspice netlist (co-simulation). |
-| `add_spice_tem_port` | excitation | `sim=null, label=null, face="z0", fields="EH", conductor_index=0, bounds=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a legacy SPICE TEM port (a TEM plane driven by an ngspice netlist). |
 | `add_voltage_monitor` | monitor | `sim=null, label=null, path=null` | Add a voltage monitor V(t) = integral of E.dl and return it. |
 | `assign_material` | material | `sim=null, bodies=null, material=null` | Assign one or more solid bodies to *material*. |
 | `bind_param` | params | `doc=null, obj=null, prop=null, expression=null` | Drive ``obj.prop`` by an expression over PARAMS names. |

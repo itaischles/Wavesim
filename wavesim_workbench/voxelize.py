@@ -39,8 +39,8 @@ then matplotlib's vectorised point-in-polygon over that layer's cell centres
 original ``isInside``-per-cell sweep, which was O(N^3) BREP point queries.
 
 The geometry is left to stop where the CAD stops -- nothing is extruded to meet a
-port. A modal port's face carries no PML shell and no background gap (see
-``domain.modal_port_faces``), so the domain face lands exactly on the material
+port. A waveguide port's face carries no PML shell and no background gap (see
+``domain.waveguide_port_faces``), so the domain face lands exactly on the material
 bound and the port plane cuts the real cross-section. The port then terminates
 the line at Z0 there; a conductor carried *past* it would put a second Z0 in
 parallel with the port and reflect about a third of the wave back.
@@ -128,7 +128,7 @@ def materials_bbox_mm(materials):
 _AXIS_IDX = {"x": 0, "y": 1, "z": 2}
 
 # The two transverse axes of a normal in the solver's mode-slice order (matching
-# ``mode_solver._NORMAL_CFG`` and ``modal_port._TRANSVERSE``).
+# ``mode_solver._NORMAL_CFG`` and ``waveguide_port._TRANSVERSE``).
 _TRANSVERSE_AXES = {"x": ("y", "z"), "y": ("x", "z"), "z": ("x", "y")}
 
 
@@ -191,21 +191,6 @@ def path_monitor_points_mm(sim):
     return monitors_mod.path_monitor_points_mm(sim)
 
 
-def spice_line_port_points_mm(sim):
-    """World-mm endpoints of every SPICE line port's curve under *sim*."""
-    if sim is None:
-        return []
-    from wavesim_workbench import spice_port as spice_mod
-
-    pts = []
-    for port in spice_mod.find_spice_line_ports(sim):
-        ends = spice_mod._line_endpoints_mm(port)
-        if ends is not None:
-            pts.append((ends[0].x, ends[0].y, ends[0].z))
-            pts.append((ends[1].x, ends[1].y, ends[1].z))
-    return pts
-
-
 def lumped_port_points_mm(sim):
     """World-mm endpoints of every lumped R/L/C port's line under *sim*."""
     if sim is None:
@@ -219,14 +204,13 @@ def combined_bbox_mm(sim, materials):
     """Material union-bbox (mm) grown to include sources and monitor geometry.
 
     The domain auto-sizes to this combined box, so a source, snapshot slice,
-    voltage/current monitor curve, SPICE line port or lumped port placed outside
+    voltage/current monitor curve or lumped port placed outside
     the material bounds enlarges the domain to contain it.
     Returns ``None`` when there is nothing to bound.
     """
     bbox = materials_bbox_mm(materials)
     bbox = _expand_bbox_points(bbox, source_points_mm(sim))
     bbox = _expand_bbox_points(bbox, path_monitor_points_mm(sim))
-    bbox = _expand_bbox_points(bbox, spice_line_port_points_mm(sim))
     bbox = _expand_bbox_points(bbox, lumped_port_points_mm(sim))
     bbox = _expand_bbox_points(bbox, current_loop_points_mm(sim))
     bbox = _expand_bbox_points(bbox, current_port_points_mm(sim))
@@ -249,7 +233,7 @@ def current_loop_points_mm(sim):
 
 
 def current_port_points_mm(sim):
-    """World-mm bbox corners of every Current Port's gap, in every mode.
+    """World-mm bbox corners of every DC Current Port's gap, in every mode.
 
     The gap lies between faces of bodies the materials already bound, so this
     normally changes nothing; it is here for the same reason as
@@ -289,11 +273,10 @@ def _sizing_for(sim, default_padding):
     """Resolve ``(spacing_lo, spacing_hi, pad_lo, pad_hi, domain)`` for *sim*.
 
     Uses the Domain object's per-face spacing and PML padding when one exists
-    (with beam / SPICE-TEM faces forced to PML and modal-port faces stripped of
+    (with beam faces forced to PML and waveguide-port faces stripped of
     their pad and gap, matching the drawn box and the run so the derived cell
-    counts are the ones the job will use); otherwise falls back to the legacy
-    uniform ``default_padding`` cells on every side with no background spacing
-    (so a document without a domain runs as before).
+    counts are the ones the job will use); otherwise (no simulation or domain)
+    ``default_padding`` cells on every side with no background spacing.
     """
     from wavesim_workbench import domain as domain_mod
     from wavesim_workbench.commands import is_static
@@ -302,8 +285,8 @@ def _sizing_for(sim, default_padding):
     if dom is not None:
         p = domain_mod.domain_grid_params(
             dom,
-            force_pml_faces=domain_mod.pml_port_faces(sim),
-            modal_faces=domain_mod.modal_port_faces(sim),
+            force_pml_faces=domain_mod.beam_faces(sim),
+            waveguide_faces=domain_mod.waveguide_port_faces(sim),
             static=is_static(sim),
         )
         return p["spacing_lo"], p["spacing_hi"], p["pad_lo"], p["pad_hi"], dom
@@ -400,7 +383,7 @@ def _section_nudge(body_shape, sub_mm):
 #   at r = 9.00000 along +x against 8.98214 along -x. Cell centres landing in
 #   that 0.018 mm window get opposite answers on the two sides, which put 4
 #   stray cells per cross-section into the mask -- and a mask with a dipole
-#   moment scatters TEM into a mode the modal port cannot absorb, leaving a
+#   moment scatters TEM into a mode the waveguide port cannot absorb, leaving a
 #   static m = 1 pile at both port planes (-31 dB) and a DC current the current
 #   monitor reads forever. Tightening is the only lever: the error is bounded by
 #   the deflection but *not* monotone in it (0.05 measured worse than 0.25), so
@@ -1217,7 +1200,7 @@ def _smooth_dielectric_body(arrays, body_shape, eps_r, mu_r,
 # Conformal (Dey-Mittra / PBA) PEC open fractions
 #
 # A staircased conductor is only first-order accurate and, on the reference
-# coax's modal port, reads Z0 14% high and leaves a parasitic TE11 mode rattling
+# coax's waveguide port, reads Z0 14% high and leaves a parasitic TE11 mode rattling
 # between the ports forever. The cure is to let the solver's Faraday
 # contour integrate the *cut* geometry, which needs six dimensionless arrays: the
 # fraction of each Yee E edge, and of each Yee H face, that is NOT inside metal.
@@ -1613,7 +1596,7 @@ def _fill_pec_materials(arrays, pec_mask, keys):
     on the reference coax the live edges hugging one side of each conductor read
     eps_r = 1 while their mirror partners read the fill's 2.3.
 
-    That is enough to break the modal port. With eps non-uniform over the live
+    That is enough to break the waveguide port. With eps non-uniform over the live
     edge set the mode's e-hat stops being a null vector of the FDTD's own
     transverse curl at the conductor-adjacent **free** nodes (measured: residual
     0.46 of scale at 18 nodes, against 5e-15 when eps is uniform there), so the
@@ -1721,7 +1704,7 @@ def voxelize_materials(materials, cell_size_m,
         Per-axis PML depth in cells at the low/high face of x, y, z, taken from
         **inside** the box (they add no extent, only a floor of
         ``pad_lo + pad_hi + 1`` cells per axis). From the Domain's per-face
-        boundary settings; the legacy default is 8 cells all round.
+        boundary settings; 8 cells all round without a Domain.
     extra_points_mm : iterable of (x, y, z)
         Extra world-mm points the grid must contain (the source positions). The
         bounding box is grown to include them so a source outside the material
@@ -1778,7 +1761,7 @@ def voxelize_materials(materials, cell_size_m,
         this many samples, so it is quantised to ``1/conformal_oversample``.
     ms_conductor_bodies : list of str, optional
         Magnetostatic mode only: the ``Name`` of every body whose material
-        carries a Current Port's DC current (see
+        carries a DC Current Port's DC current (see
         :func:`wavesim_workbench.materials.ms_carries_current`). When given, the
         arrays gain an ``ms_conductor`` cell mask, true where one of these
         bodies is the last to write its cells, and those bodies are
@@ -2381,26 +2364,25 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     cell_size_m = domain_mod.cell_sizes_m(dom)
 
     # Number of time steps: derived from the simulation's maximum time and the
-    # CFL step, unless an explicit count was passed. Fall back to a fixed count
-    # for older documents that predate the MaxTime setting.
+    # CFL step, unless an explicit count was passed; a fixed count when MaxTime
+    # is unset.
     if steps is None:
         max_time_s = float(getattr(sim, "MaxTime", 0.0))
         steps = domain_mod.time_steps_for(dom, max_time_s) or 800
 
-    from wavesim_workbench import modal_port as modal_mod
-    from wavesim_workbench import spice_port as spice_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
 
     # The geometry is left to stop where the CAD stops -- nothing is extruded to
-    # meet a port. A **modal port** face carries no PML shell and no background gap
+    # meet a port. A **waveguide port** face carries no PML shell and no background gap
     # (below), so the domain face lands exactly on the material bound and the port
     # plane cuts the real cross-section, which is what the mode solve needs; the
     # port then terminates the line there, and a conductor carried *past* it would
     # hang a second Z0 in parallel with the port instead (Z0||Z0, a measured
     # reflection of about -1/3 that rings for many round trips).
 
-    # Faces launching a beam or a SPICE-TEM port are forced to PML (they drive an
-    # interior plane and need the absorber behind it); faces carrying a modal port
-    # lose their PML shell, PEC wall and background gap entirely. Both go through
+    # Faces launching a beam are forced to PML (it drives an interior plane and
+    # needs the absorber behind it); faces carrying a waveguide port lose their
+    # PML shell, PEC wall and background gap entirely. Both go through
     # the single source of truth, so the grid padding *and* the emitted boundary
     # (below) agree with the drawn box and node arrays, which are built from the
     # same two face lists.
@@ -2415,8 +2397,8 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     electrostatic = is_electrostatic(sim)
     grid_params = domain_mod.domain_grid_params(
         dom,
-        force_pml_faces=domain_mod.pml_port_faces(sim),
-        modal_faces=domain_mod.modal_port_faces(sim),
+        force_pml_faces=domain_mod.beam_faces(sim),
+        waveguide_faces=domain_mod.waveguide_port_faces(sim),
         static=static,
     )
     spacing_lo = grid_params["spacing_lo"]
@@ -2450,12 +2432,9 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
         if all(len(a) >= 2 for a in candidate):
             nodes_m = candidate
     # Subpixel smoothing of dielectric interfaces: whatever the Simulation
-    # container's checkbox says. A new simulation is created with it **off**;
-    # the getattr default is True only for legacy documents that predate the
-    # property, which were smoothed.
+    # container's checkbox says (on for a new simulation).
     subpixel = bool(getattr(sim, "SubpixelSmoothing", True))
-    # Conformal (Dey-Mittra) PEC: off unless the Simulation asks for it, and off
-    # for legacy documents that predate the property.
+    # Conformal (Dey-Mittra) PEC: whatever the Simulation says (on for a new one).
     from wavesim_workbench.commands import conformal_pec
 
     want_conformal, area_threshold = conformal_pec(sim)
@@ -2525,7 +2504,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     dx, dy, dz = grid["dx"], grid["dy"], grid["dz"]
     origin_m = vox["origin_m"]
 
-    # Sources: the user-defined point source and the modal ports,
+    # Sources: the user-defined point source and the waveguide ports,
     # converted to the solver frame (the domain origin is baked into the voxel
     # arrays). With no point source and no port, fall back to a centre Gaussian
     # pulse so a bare run still works; a port is excitation enough, so the
@@ -2534,21 +2513,14 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     from wavesim_workbench import lumped_port as lumped_mod
     from wavesim_workbench import gaussian_beam as beam_mod
 
-    # Modal ports split by drive mode: waveform-driven ones go into
-    # ``modal_ports`` (the runner builds a ``ws.ModalPort`` boundary from each);
-    # SPICE-driven ones are co-simulated, so they join the SPICE ports below (as
-    # ``kind: "tem"`` entries) instead.
-    port_objs = modal_mod.find_modal_ports(sim)
-    modal_wave_objs = [p for p in port_objs
-                       if modal_mod.excitation_mode(p) == modal_mod.MODE_WAVEFORM]
-    modal_spice_objs = [p for p in port_objs
-                        if modal_mod.excitation_mode(p) == modal_mod.MODE_SPICE]
-    # One entry per *drive row*, not per port object: a multi-conductor port
-    # energizes several modes on one face and the solver superposes the sheets
-    # (see ``modal_port.modal_port_specs``). A port with no conductor table still
-    # yields exactly one entry, unchanged.
-    modal_ports = [spec for p in modal_wave_objs
-                   for spec in modal_mod.modal_port_specs(p, origin_m)]
+    # Waveguide ports, whichever their drive: the runner builds a ``ws.WaveguidePort``
+    # boundary from each entry (a SPICE-driven one with its circuit). One entry
+    # per *drive row*, not per port object: a multi-conductor port energizes
+    # several modes on one face and the solver superposes the sheets (see
+    # ``waveguide_port.waveguide_port_specs``). A port with no conductor table
+    # yields exactly one entry.
+    waveguide_ports = [spec for p in waveguide_mod.find_waveguide_ports(sim)
+                       for spec in waveguide_mod.waveguide_port_specs(p, origin_m)]
 
     # Boundary Gaussian beams: launched from a (forced-PML) domain face; the
     # runner places the sheet from the face + the boundary's PML depth, so no
@@ -2557,18 +2529,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     gaussian_beams = [beam_mod.gaussian_beam_spec(b, origin_m)
                       for b in beam_mod.find_gaussian_beams(sim)]
 
-    # SPICE co-simulation ports (line + TEM); drop any that could not serialise
-    # (e.g. a line port with no curve assigned).
-    spice_line_specs = [spice_mod.spice_line_port_spec(p, origin_m)
-                        for p in spice_mod.find_spice_line_ports(sim)]
-    # SPICE-driven TEM ports = legacy SpiceTEMPort objects + modal ports whose
-    # drive mode is SPICE. Both share the same TEM-plane spec builder.
-    spice_tem_objs = spice_mod.find_spice_tem_ports(sim) + modal_spice_objs
-    spice_tem_specs = [spice_mod.spice_tem_port_spec(p, origin_m)
-                       for p in spice_tem_objs]
-    spice_ports = [s for s in (spice_line_specs + spice_tem_specs) if s]
-
-    # Lumped R/L/C ports: the analytic sibling of a SPICE line port. Ports that
+    # Lumped ports (R/L/C network, analytic source or SPICE netlist). Ports that
     # could not serialise (no terminals, or neither a load nor a drive) are
     # dropped with a warning by the spec builder.
     lumped_ports = [s for s in (lumped_mod.lumped_port_spec(p, origin_m)
@@ -2585,37 +2546,23 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     sources = source_mod.find_sources(sim)
     if sources:
         source = source_mod.source_spec(sources[0], origin_m)
-    elif modal_ports or spice_ports or gaussian_beams or driven_lumped:
-        # A modal port, a Gaussian beam, a (driven) SPICE port or a driven
-        # lumped port is excitation enough; skip the centre-Gaussian fallback.
+    elif waveguide_ports or gaussian_beams or driven_lumped:
+        # A waveguide port, a Gaussian beam or a driven lumped port is
+        # excitation enough; skip the centre-Gaussian fallback.
         source = None
     else:
         source = {
             "component": "Ez",
             "x": (Nx // 2) * dx, "y": (Ny // 2) * dy, "z": (Nz // 2) * dz,
-            "fmax": fmax,
-            "amplitude": 1.0,
+            "excitation": {"type": "gaussian", "fmax": fmax, "amplitude": 1.0},
         }
 
-    # Boundary: from the Domain's per-face settings when one exists (with beam /
-    # SPICE-TEM faces already forced to PML and modal-port faces already stripped
-    # of both lists in ``grid_params`` above, so padding and boundary condition
-    # agree), else the legacy auto heuristic (in-plane faces for a thin domain,
-    # all six otherwise; no PEC walls).
-    if dom is not None:
-        pml_faces = grid_params["pml_faces"]
-        pec_faces = grid_params["pec_faces"]
-        d_pml = grid_params["d_pml"]
-    else:
-        if Nz == 1:
-            pml_faces = ["x0", "x1", "y0", "y1"]
-        else:
-            pml_faces = ["x0", "x1", "y0", "y1", "z0", "z1"]
-        pec_faces = []
-        # PML thickness: scale gently with the in-plane size, clamped to a sane
-        # band and never thicker than a quarter of the smallest absorbing axis.
-        d_pml = max(4, min(10, min(Nx, Ny) // 6))
-        d_pml = min(d_pml, min(Nx, Ny) // 4)
+    # Boundary: from the Domain's per-face settings (with beam faces already
+    # forced to PML and waveguide-port faces already stripped of both lists in
+    # ``grid_params`` above, so padding and boundary condition agree).
+    pml_faces = grid_params["pml_faces"]
+    pec_faces = grid_params["pec_faces"]
+    d_pml = grid_params["d_pml"]
 
     # Monitors: the user-defined probes/snapshots/energy, converted to
     # the solver frame. With none defined the job records nothing -- add an Energy
@@ -2651,9 +2598,8 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
             "pec_faces": pec_faces,
         },
         "source": source,
-        "modal_ports": modal_ports,
+        "waveguide_ports": waveguide_ports,
         "gaussian_beams": gaussian_beams,
-        "spice_ports": spice_ports,
         "lumped_ports": lumped_ports,
         "monitors": monitors,
     }
@@ -2673,7 +2619,7 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
     what is done with them changes. Full-wave inputs are left in the job, not
     stripped, so switching the mode back has discarded nothing.
 
-    The sources -- Set Current loops and Current Ports -- are the ``loops`` and
+    The sources -- Set Current loops and DC Current Ports -- are the ``loops`` and
     ``ports`` lists; the runner hands them to ``wavesim_solver.Magnetostatics``. The
     Current Monitors' closed paths are read from ``monitors.currents``, where the
     full-wave job already puts them: in this mode each one is evaluated as the
@@ -2825,7 +2771,7 @@ def _pack_mask(lo, mask):
 
 
 def _current_port_spec(obj, vox):
-    """The job.json port dict for one Current Port, or ``None`` (warned)."""
+    """The job.json port dict for one DC Current Port, or ``None`` (warned)."""
     import numpy as np
 
     from wavesim_workbench import current_port as port_mod
@@ -2875,7 +2821,7 @@ def _magnetostatic_warnings(sim, boundary, loops, ports, shape):
     filament through metal, a channel touching another conductor.
     """
     from wavesim_workbench import source as source_mod
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
     from wavesim_workbench import monitors as monitors_mod
     from wavesim_workbench import lumped_port as lumped_mod
 
@@ -2885,7 +2831,7 @@ def _magnetostatic_warnings(sim, boundary, loops, ports, shape):
     if not loops and not ports:
         out.append(
             "magnetostatic run with no current source: nothing drives the "
-            "field. Add a Set Current loop or a Current Port.")
+            "field. Add a Set Current loop or a DC Current Port.")
     for mat in materials_mod.find_materials(sim):
         problem = materials_mod.ms_conductor_problem(mat)
         if problem is not None and getattr(mat, "Bodies", None):
@@ -2920,8 +2866,8 @@ def _magnetostatic_warnings(sim, boundary, loops, ports, shape):
     ignored = []
     if source_mod.find_sources(sim):
         ignored.append("point sources")
-    if modal_mod.find_modal_ports(sim):
-        ignored.append("modal ports")
+    if waveguide_mod.find_waveguide_ports(sim):
+        ignored.append("waveguide ports")
     if lumped_mod.find_lumped_ports(sim):
         ignored.append("lumped ports")
     if monitors_mod.find_probes(sim):
@@ -2941,7 +2887,7 @@ def _electrostatic_spec(sim, dom, vox, monitors):
     Layered on top of the ordinary spec rather than replacing it: the grid,
     materials, conformal geometry and snapshot planes are the same objects
     meaning the same things, and only what is *done* with them changes. The
-    runner ignores ``source``/``modal_ports``/``spice_ports`` and the time-series
+    runner ignores ``source``/``waveguide_ports`` and the time-series
     monitors in this mode, so they are left in the job rather than stripped --
     switching the mode back must not have quietly discarded them.
     """
@@ -3028,7 +2974,7 @@ def _electrostatic_warnings(sim, dom, potentials, floating, boundary,
     once it has the voxelised geometry in front of it.
     """
     from wavesim_workbench import source as source_mod
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
     from wavesim_workbench import monitors as monitors_mod
     from wavesim_workbench import materials as materials_mod
     from wavesim_workbench import lumped_port as lumped_mod
@@ -3071,8 +3017,8 @@ def _electrostatic_warnings(sim, dom, potentials, floating, boundary,
     ignored = []
     if source_mod.find_sources(sim):
         ignored.append("point sources")
-    if modal_mod.find_modal_ports(sim):
-        ignored.append("modal ports")
+    if waveguide_mod.find_waveguide_ports(sim):
+        ignored.append("waveguide ports")
     if lumped_mod.find_lumped_ports(sim):
         ignored.append("lumped ports")
     if monitors_mod.find_probes(sim):

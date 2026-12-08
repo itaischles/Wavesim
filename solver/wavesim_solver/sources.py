@@ -445,9 +445,8 @@ def _gaussian_aperture(coord0: np.ndarray, coord1: np.ndarray,
 class _PlaneLaunch(Source):
     """Full-slice E (and, when directional, paired H) launch with the corrected
     co-indexed H time shift. The engine behind :class:`GaussianBeam`. It writes the
-    profiles straight into the field arrays each step, so — unlike the calibrated
-    current kernel a :class:`TEMPort` / :meth:`TEMMode.to_source` uses — the
-    launched amplitude is *not* calibrated (it scales as ≈ 1/S_n × the waveform).
+    profiles straight into the field arrays each step, so the launched amplitude
+    is *not* calibrated (it scales as ≈ 1/S_n × the waveform).
 
     Both sheets sit on the *same* slice (index ``k``). E is driven by
     ``waveform(t)``; the directional H sheet by ``waveform(t + τ)`` with
@@ -459,10 +458,8 @@ class _PlaneLaunch(Source):
     ``dn/(2·v_num)`` the half-cell that the co-indexed H sheet sits ahead of E
     along +normal (``dn`` = the normal cell width, ``v_num`` the numerical phase
     velocity). Because the correction is a *positive* shift — H sampled in the
-    future — it can only be built from an analytic waveform, which is exactly why
-    a circuit-driven port (:meth:`TEMMode.build_port_kernel`) instead puts its H
-    sheet one cell behind and lags it. The two are the same launch shifted by one
-    cell (``+dn/v``): both reject the backward wave to ≈ -150 dB on a 1D test.
+    future — it can only be built from an analytic waveform. It rejects the
+    backward wave to ≈ -150 dB on a 1D test.
 
     Subclasses supply the geometry lazily (the grid is only seen at first
     ``inject``): ``_plane_index(grid)`` and ``_transverse_profiles(grid)``.
@@ -669,10 +666,11 @@ class LineSource(Source):
 
     The **load** is any one of ``resistance`` / ``inductance`` / ``capacitance``,
     or several of them wired ``topology='series'`` (default) or ``'parallel'``
-    — the lumped R, L, C and their combinations, without needing the ngspice
-    round trip of a :class:`SpicePort`. Exactly one of ``voltage`` / ``current``
-    selects the drive, and composes with the load (or omit both, for a purely
-    passive element):
+    — the lumped R, L, C and their combinations. Exactly one of ``voltage`` /
+    ``current`` selects the drive, and composes with the load (or omit both, for
+    a purely passive element). A ``circuit`` (e.g. a
+    :class:`~wavesim_solver.circuit.SpiceCircuit` netlist) replaces load and drive
+    alike:
 
     ==========================  =============================================
     Arguments                   Element
@@ -689,6 +687,11 @@ class LineSource(Source):
     load only                   Passive lumped element: a resistor
                                 ``I = −V/R`` (e.g. a matched termination), a
                                 capacitor, an inductor, or a network of them.
+    ``circuit=c``               External circuit: each step ``c`` gets the
+                                port's Thevenin pair ``(v_mid, κ/2)`` and
+                                returns the current it pushes into the port.
+                                A resistor netlist injects exactly what
+                                ``resistance=R`` does.
     ==========================  =============================================
 
     Reactive branches are integrated with the trapezoidal companion model —
@@ -781,13 +784,12 @@ class LineSource(Source):
     topology : {'series', 'parallel'}
         How several of R/L/C are wired between the two terminals; irrelevant
         with a single one. Default ``'series'``.
+    circuit : optional
+        An external circuit across the line (``connect(resistance, dt)`` once,
+        then ``advance(v_thevenin, dt) -> current`` each step, ``close()``), e.g.
+        a :class:`~wavesim_solver.circuit.SpiceCircuit`. Excludes every other
+        drive and load argument.
     """
-
-    #: Fixed series impedance presented by subclasses that bypass this
-    #: ``__init__`` (a mode's Z₀, or None for an ideal impressed source).
-    #: :class:`LineSource` itself uses ``_element`` instead.
-    impedance: float | None = None
-    _element: LumpedNetwork | None = None
 
     def __init__(self, *,
                  p0: Tuple[float, float, float], p1: Tuple[float, float, float],
@@ -796,17 +798,24 @@ class LineSource(Source):
                  resistance: float | None = None,
                  inductance: float | None = None,
                  capacitance: float | None = None,
-                 topology: str = 'series') -> None:
+                 topology: str = 'series',
+                 circuit=None) -> None:
         if voltage is not None and current is not None:
             raise ValueError(
                 "LineSource takes either voltage= or current=, not both.")
         has_load = (resistance is not None or inductance is not None
                     or capacitance is not None)
-        if voltage is None and current is None and not has_load:
+        if circuit is not None and (has_load or voltage is not None
+                                    or current is not None):
+            raise ValueError(
+                "LineSource takes a circuit= instead of a drive and load, not "
+                "with them.")
+        if voltage is None and current is None and not has_load \
+                and circuit is None:
             raise ValueError(
                 "LineSource needs a drive (voltage= or current=) and/or a load "
                 "(resistance=, inductance=, capacitance=; a load alone gives a "
-                "passive lumped element).")
+                "passive lumped element), or a circuit=.")
         drive = voltage if voltage is not None else current
         super().__init__(drive if drive is not None else (lambda t: 0.0))
         self.p0 = tuple(p0)
@@ -824,36 +833,13 @@ class LineSource(Source):
                           capacitance=capacitance, topology=topology)
             if has_load else None)
         self.topology = topology
+        self.circuit = circuit
         # Port record (see class docstring).
         self.times: list = []
         self.voltages: list = []
         self.currents: list = []
         self._port: dict | None = None      # quadrature + coefficients, built once
         self._v_prev = 0.0                  # port V at end of previous step (Vⁿ)
-        self._h_lag_steps = 0.0             # directional H-sheet shift (see below)
-
-    def _lagged_current(self, lag_steps: float) -> float:
-        """Port current ``lag_steps`` (in units of dt, ≥ 0) into the past.
-
-        A directional launch's H sheet must be driven by the incident wave as
-        sampled at *its* place and time, which trails the E sheet's by a fraction
-        of a step (:meth:`~wavesim_solver.mode_solver.TEMMode.build_port_kernel`). The
-        port current is only known implicitly at the present step, so the shift
-        is built by interpolating the recorded history — which is exactly why the
-        H sheet is placed behind the E plane rather than ahead, making the
-        required shift a lag instead of a lead. Call this only after the present
-        step's current has been appended; values from before the run read zero.
-        """
-        hist = self.currents
-        if not hist:
-            return 0.0
-        if lag_steps <= 0.0:
-            return hist[-1]
-        whole = int(np.floor(lag_steps))
-        frac = lag_steps - whole
-        near = hist[-1 - whole] if len(hist) > whole else 0.0
-        far = hist[-2 - whole] if len(hist) > whole + 1 else 0.0
-        return (1.0 - frac) * near + frac * far
 
     # ------------------------------------------------------------------ #
     # Geometry compilation (once per grid)
@@ -941,14 +927,14 @@ class LineSource(Source):
     def inject(self, grid: FDTDGrid, t: float) -> None:
         if self._port is None:
             self._port = self._build_port(grid)
+            if self.circuit is not None:
+                self.circuit.connect(0.5 * self._port['kappa'], grid.dt)
         edges = self._port['edges']
         kappa = self._port['kappa']
         elem = self._element
         if elem is None:
-            # No R/L/C network: either an ideal source, or a subclass that
-            # bypasses __init__ and presents a fixed series impedance of its
-            # own (a mode's Z₀; None for a pure impressed source).
-            Z, v_hist = self.impedance, 0.0
+            # No R/L/C network: an ideal source, or an external circuit.
+            Z, v_hist = None, 0.0
         else:
             # The load, linearised over this step: V_load = −Z·I + V_hist.
             # Reactive branches hide their memory in V_hist, so the solve below
@@ -960,7 +946,7 @@ class LineSource(Source):
         for comp, (ii, jj, kk, w, _coef) in edges.items():
             v_before += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
 
-        if self.voltage is not None and Z is None:
+        if self.voltage is not None and elem is None:
             # Ideal voltage source: hard-set the line edges so ∫E·dl = Vs(t).
             vs = self.waveform(t)
             wsq = self._port['wsq']
@@ -974,7 +960,9 @@ class LineSource(Source):
             # this step's curl update), the "new" is v_before + κ·I.
             v_mid = 0.5 * (self._v_prev + v_before)
             drive = self.waveform(t)
-            if self.voltage is not None:        # Thevenin: load in series
+            if self.circuit is not None:        # the circuit solves the port
+                i_port = self.circuit.advance(v_mid, grid.dt)
+            elif self.voltage is not None:      # Thevenin: load in series
                 i_port = (drive + v_hist - v_mid) / (Z + 0.5 * kappa)
             elif Z is None:                     # ideal current source
                 i_port = drive
@@ -1002,235 +990,15 @@ class LineSource(Source):
         self.voltages.append(v_after)
         self.currents.append(i_port)
 
-    def _inject_directional_h(self, grid: FDTDGrid) -> None:
-        """Drive the paired directional H sheet, if the port has one.
-
-        Shared by :class:`TEMPort` and :class:`_ModalLaunch`. The sheet is
-        driven by the port current sampled at *its* space-time point, which
-        trails the E plane by ``_h_lag_steps`` (built from the kernel's
-        ``h_tau``); the shift is read out of the recorded current history, so
-        this must be called only after the present step's current has been
-        appended (see :meth:`_lagged_current`)."""
-        hedges = self._port.get('hedges') if self._port else None
-        if not hedges:
-            return
-        i_port = self._lagged_current(self._h_lag_steps)
-        for comp, (ii, jj, kk, coefH) in hedges.items():
-            getattr(grid, comp)[ii, jj, kk] += coefH * i_port
-
-
-class TEMPort(LineSource):
-    """Distributed TEM-mode port: a Thévenin ``(Vs, Z₀)`` drive of a solved mode.
-
-    Where :class:`LineSource` drives a straight p0→p1 line, a :class:`TEMPort`
-    drives the frozen transverse profile of a
-    :class:`~wavesim_solver.mode_solver.TEMMode`. The mode is solved once; each step the
-    port reads the modal voltage (an ε-weighted overlap projection of the plane
-    field onto the mode), runs the same time-centred (Piket-May) circuit law with
-    series impedance ``Z₀`` (the mode's characteristic impedance by default), and
-    injects the resulting impressed current back over the whole profile —
-    launching / terminating the mode. See
-    :meth:`~wavesim_solver.mode_solver.TEMMode.build_port_kernel`.
-
-    The port presents its internal series resistance ``z_int = Z₀`` to the field
-    in both roles — as a *terminator* (a wave arriving sees ``z_int``) and as a
-    *source* (its own launched wave divides by ``z_int``) — so a matched line sees
-    a matched source with no κ correction. The semi-implicit denominator carries a
-    ``κ/2`` stability term, but it self-cancels for smooth excitation and does not
-    appear in the presented impedance; a spectral mid-line reflection sweep puts
-    the matched (``Γ = −1/3``) value at ``z_int = Z₀`` to within a few percent.
-    (An earlier revision pre-compensated to ``Z₀ − κ/2`` on the theory that an
-    arriving wave sees ``z_int + κ/2``; a clean spectral measurement did not bear
-    that out and the compensation *under*-matched the terminator by ~κ/2.)
-
-    ``voltage`` is the launched **forward-wave** voltage, not the raw Thévenin
-    EMF: ``V_fwd = Vs·Z_load/(z_int + Z_load)`` where ``Z_load`` is what the source
-    drives into — the one-way line ``Z₀`` (directional) or the two halves in
-    parallel ``Z₀/2`` (bidirectional). The port drives its EMF at the reciprocal
-    ``(z_int + Z_load)/Z_load`` so ``voltage(t)`` lands on the line — with
-    ``z_int = Z₀`` the clean, geometry-independent factors 2 (directional) and 3
-    (bidirectional) — matching
-    :meth:`~wavesim_solver.mode_solver.TEMMode.to_source`'s ``amplitude`` convention.
-
-    With ``directional=True`` (default) the port also drives a paired H sheet,
-    biasing energy into +normal. That sheet sits one cell *behind* the E plane and
-    is driven by the port current lagged onto its own space-time sample point,
-    which is what makes the backward wave cancel rather than merely shrink — see
-    :meth:`~wavesim_solver.mode_solver.TEMMode.build_port_kernel`. Measured backward
-    rejection on a driven coax: ≈ -30 dB with the sheets naively co-indexed and
-    unlagged, ≈ -48 dB corrected. A passive matched termination (no drive) is
-    usually best left bidirectional (``directional=False``).
-
-    Driving with a waveform that advertises a ``center_frequency`` (e.g.
-    :class:`Sinusoid`) tunes the lag to the numerical phase velocity at that
-    frequency; a broadband drive falls back to the continuum velocity, which costs
-    little — the lag varies only ~3% over a 4× frequency range.
-
-    Parameters
-    ----------
-    mode : TEMMode
-        A mode from :func:`~wavesim_solver.mode_solver.solve_tem_modes` (solve with
-        ``compute_params=True`` for its ``impedance``/Z₀).
-    voltage, current : Callable[[float], float], optional
-        Drive (mutually exclusive); omit both for a passive matched termination.
-        ``voltage`` is the launched forward-wave voltage (see above), amplitude-
-        calibrated like ``to_source``. ``current`` is the raw Norton ``Is(t)``.
-    impedance : float, optional
-        Series/source impedance in ohms; defaults to the mode's ``Z₀``. Present
-        this = the line's Z₀ for a matched port (the default already does).
-    directional : bool
-        Also drive the H sheet for a one-way launch (default True).
-    """
-
-    def __init__(self, *, mode,
-                 voltage: Callable[[float], float] | None = None,
-                 current: Callable[[float], float] | None = None,
-                 impedance: float | None = None,
-                 directional: bool = True) -> None:
-        if voltage is not None and current is not None:
-            raise ValueError(
-                "TEMPort takes either voltage= or current=, not both.")
-        z0 = impedance if impedance is not None else getattr(mode, 'impedance', None)
-        if z0 is None or not z0 > 0:
-            raise ValueError(
-                "TEMPort needs a positive impedance: the mode has no Z₀ (solve "
-                "with compute_params=True) or pass impedance= explicitly.")
-        # ``voltage`` is the launched forward-wave voltage, not the raw Thévenin
-        # EMF; the EMF is scaled up by the launch-divider reciprocal (2 directional
-        # / 3 bidirectional) so it lands ``voltage`` volts forward. The scaling is
-        # applied in _build_port alongside the impedance; until then ``waveform``
-        # holds the raw drive.
-        drive = voltage if voltage is not None else current
-        Source.__init__(self, drive if drive is not None else (lambda t: 0.0))
-        self.mode = mode
-        self.voltage = voltage
-        self.current = current
-        self._z0 = float(z0)
-        self.directional = bool(directional)
-        self.impedance = None       # finalised in _build_port (= Z₀)
-        self.p0 = self.p1 = None    # not a straight-line port
-        self.times: list = []
-        self.voltages: list = []
-        self.currents: list = []
-        self._port: dict | None = None
-        self._v_prev = 0.0
-
-    def _build_port(self, grid: FDTDGrid) -> dict:
-        # A Sinusoid (or any waveform advertising a spectral centre) lets the
-        # launch tune its H-sheet shift to the numerical phase velocity at that
-        # frequency; a broadband drive falls back to the continuum velocity.
-        drive = self.voltage if self.voltage is not None else self.current
-        freq = getattr(drive, 'center_frequency', None)
-        kernel = self.mode.build_port_kernel(
-            grid, directional=self.directional, frequency=freq)
-        self._h_lag_steps = -kernel.get('h_tau', 0.0) / grid.dt
-        # The port presents its internal series resistance z_int = Z₀ to the field
-        # in BOTH roles — as a terminator (a wave arriving sees z_int) and as a
-        # source (its own launched wave divides by z_int). The semi-implicit
-        # denominator's κ/2 is an internal stability term that self-cancels for
-        # smooth excitation and does NOT appear in the presented impedance: a
-        # spectral mid-line reflection sweep puts the matched (Γ = −1/3) value at
-        # z_int = Z₀ to within a few %. So no κ/2 pre-compensation, and with
-        # z_int = Z₀ > 0 the scheme is stable on any grid.
-        self.impedance = self._z0
-        z_int = self.impedance
-        # Forward-volts calibration: the port's own launched wave divides by z_int,
-        #   V_fwd = Vs·Z_load/(z_int + Z_load),
-        # with Z_load = Z₀ (directional, one-way line) or Z₀/2 (bidirectional, the
-        # two halves in parallel). Drive the EMF at the reciprocal so ``voltage``
-        # lands forward; with z_int = Z₀ these are the clean factors 2 and 3.
-        if self.voltage is not None:
-            z_load = self._z0 if self.directional else 0.5 * self._z0
-            scale = (z_int + z_load) / z_load
-            raw = self.voltage
-            self.waveform = lambda t, _r=raw, _s=scale: _s * _r(t)
-        return kernel
-
-    def inject(self, grid: FDTDGrid, t: float) -> None:
-        # Modal V* read-back, Piket-May law, E-injection and recording are all
-        # inherited from LineSource; only the paired directional H sheet is new.
-        super().inject(grid, t)
-        self._inject_directional_h(grid)
-
-
-class _ModalLaunch(LineSource):
-    """Amplitude-calibrated impressed launch of a solved TEM mode.
-
-    The engine behind :meth:`~wavesim_solver.mode_solver.TEMMode.to_source`. Unlike a
-    :class:`TEMPort` — a *terminated* Thévenin/Norton port that also absorbs the
-    returning wave — this is a pure soft source: it impresses the modal current
-    that a matched line turns into the requested forward voltage, and reflects
-    nothing.
-
-    Calibration comes from the very same
-    :meth:`~wavesim_solver.mode_solver.TEMMode.build_port_kernel` current kernel a port
-    uses (``E += κ·Ê·I``, the paired one-cell-behind, lagged ``H += κ·Ĥ·I``), so
-    the launched amplitude is correct by construction on any grid or fill — the
-    older additive field write (a straight ``E += waveform·Ê``) ignored the FDTD
-    update coefficient ``dt/(ε·dV)`` and came out √ε_r / S_c too large.
-
-    The forward voltage of a matched-line launch relates to the impressed modal
-    current by ``V = I·Z₀`` for a directional (one-way) launch and ``V = I·Z₀/2``
-    for a bidirectional one (the current splits both ways). So to put
-    ``amplitude·waveform(t)`` volts into the forward wave the impressed current is
-    ``amplitude·waveform(t)/Z₀`` directional, twice that bidirectional. Because
-    the mode is normalised to a 1 V drive, ``amplitude`` is just that forward
-    voltage in volts.
-
-    Like a port it self-records ``times``/``voltages``/``currents`` (the injected
-    impressed current and the resulting plane voltage), so it can double as a
-    launch monitor.
-    """
-
-    def __init__(self, mode, waveform: Callable[[float], float], *,
-                 amplitude: float = 1.0, directional: bool = True) -> None:
-        z0 = getattr(mode, 'impedance', None)
-        if z0 is None or not z0 > 0:
-            raise ValueError(
-                "TEMMode.to_source needs the mode's characteristic impedance to "
-                "calibrate the launch amplitude; solve with compute_params=True.")
-        # Impressed modal current I(t) = amplitude·waveform(t)·scale/Z₀ that a
-        # matched line turns into amplitude·waveform(t) volts forward.
-        scale = 1.0 if directional else 2.0
-        current = lambda t: amplitude * scale * waveform(t) / z0
-        # Bypass LineSource.__init__ (its p0/p1/load validation): this is an
-        # ideal impressed *current* source (Z=None) on a modal footprint, not a
-        # straight line. Mirror the state _build_port / inject need.
-        Source.__init__(self, current)
-        self.mode = mode
-        self.base_waveform = waveform
-        self.amplitude = float(amplitude)
-        self.directional = bool(directional)
-        self._z0 = float(z0)
-        self.voltage = None
-        self.current = current
-        self.impedance = None       # ideal (soft) current source: no absorption
-        self.p0 = self.p1 = None    # not a straight-line port
-        self.times: list = []
-        self.voltages: list = []
-        self.currents: list = []
-        self._port: dict | None = None
-        self._v_prev = 0.0
-        self._h_lag_steps = 0.0
-
-    def _build_port(self, grid: FDTDGrid) -> dict:
-        freq = getattr(self.base_waveform, 'center_frequency', None)
-        kernel = self.mode.build_port_kernel(
-            grid, directional=self.directional, frequency=freq)
-        self._h_lag_steps = -kernel.get('h_tau', 0.0) / grid.dt
-        return kernel
-
-    def inject(self, grid: FDTDGrid, t: float) -> None:
-        # Ideal-current E-injection, V read-back and recording come from
-        # LineSource; the paired directional H sheet is added on top.
-        super().inject(grid, t)
-        self._inject_directional_h(grid)
-
+    def close(self) -> None:
+        """Release the circuit, if any (an ngspice instance)."""
+        if self.circuit is not None:
+            self.circuit.close()
 
 # --------------------------------------------------------------------------- #
-# Co-planar ModalPort bookkeeping
+# Co-planar WaveguidePort bookkeeping
 # --------------------------------------------------------------------------- #
-# Every ModalPort *assigns* its sheet onto the ghost H plane, because the sheet
+# Every WaveguidePort *assigns* its sheet onto the ghost H plane, because the sheet
 # must replace what ``update_H`` left there rather than add to it (``update_H``
 # writes that plane too, in both the staircase and the conformal branch). With
 # two ports on the same face — the multi-conductor S-parameter case — plain
@@ -1260,7 +1028,7 @@ _GHOST_GROUPS: dict = {}
 
 
 class _GhostPlaneGroup:
-    """The ModalPorts writing one ghost H plane, and their sum for this step."""
+    """The WaveguidePorts writing one ghost H plane, and their sum for this step."""
 
     __slots__ = ('t', 'contrib', 'plans')
 
@@ -1307,7 +1075,7 @@ class _GhostPlaneGroup:
 
 
 def _ghost_group(grid: FDTDGrid, normal: str, h_k: int) -> _GhostPlaneGroup:
-    """The accumulator shared by every ModalPort writing this grid's ``h_k``
+    """The accumulator shared by every WaveguidePort writing this grid's ``h_k``
     plane along ``normal`` (created on first use)."""
     key = (id(grid), normal, h_k)
     entry = _GHOST_GROUPS.get(key)
@@ -1319,12 +1087,11 @@ def _ghost_group(grid: FDTDGrid, normal: str, h_k: int) -> _GhostPlaneGroup:
     return group
 
 
-class ModalPort:
-    """One-way modal impedance-sheet port: a TEM absorber / launcher on a face.
+class WaveguidePort:
+    """Waveguide port: a TEM-mode impedance-sheet absorber / launcher on a face.
 
-    Where a :class:`TEMPort` is a *lumped, distributed* Thévenin drive injected on
-    an interior plane, a ``ModalPort`` is an **impedance-sheet boundary** placed on
-    a domain face. Each step it sets the ghost tangential H just outside the face
+    A ``WaveguidePort`` is an **impedance-sheet boundary** placed on a domain
+    face. Each step it sets the ghost tangential H just outside the face
     to the value a matched continuation of the mode would carry, so the face
     absorbs the mode with **no reflection and no DC error** — replacing PML for a
     closed cross-section, and (unlike PML) exact at DC. With ``amplitude > 0`` the
@@ -1344,9 +1111,10 @@ class ModalPort:
     where ``ê`` is the 1 V-normalised staggered mode E-profile
     (:meth:`~wavesim_solver.mode_solver.TEMMode._staggered_port_fields`), ``Y₀ = 1/η`` the
     local wave admittance, ``V̄`` the modal voltage (ε-weighted overlap
-    projection, :meth:`build_port_kernel`) sampled at ``n + h_tau`` — the E↔H
-    space-time offset ``dt/2 − dn/(2·v)`` the launch already applies to its H
-    sheet, interpolated from the read-back history — ``a = amplitude·waveform(t)``
+    projection, :meth:`~wavesim_solver.mode_solver.TEMMode.modal_voltage_weights`)
+    sampled at ``n + h_tau`` — the E↔H space-time offset ``dt/2 − dn/(2·v)``
+    between the mode plane and the ghost-H sheet, interpolated from the
+    read-back history — ``a = amplitude·waveform(t)``
     the drive, and ``s`` the numerical-admittance correction ``admittance_scale``.
     Sampling ``V̄`` at the shifted instant rather than the naïve ``½(Vⁿ+Vⁿ⁻¹)``
     (n−½) removes an O(ω·dt) phase error and is the difference between a ~−25 dB
@@ -1361,7 +1129,7 @@ class ModalPort:
     least one cell in).
 
     **Co-planar ports.** A multi-conductor cross-section is terminated by one
-    ``ModalPort`` per conductor mode, all writing the *same* ghost plane. They
+    ``WaveguidePort`` per conductor mode, all writing the *same* ghost plane. They
     superpose there,
 
         ``H_ghost = Σ_m s_m·(V̄_m − 2·a_m)·ĥ_m``
@@ -1429,10 +1197,9 @@ class ModalPort:
         =True`` gives its ``impedance``, not required for a pure absorber). Solve
         it *on the face plane* you want to terminate.
     amplitude : float
-        Forward-wave launch voltage in volts (0 ⇒ pure absorber). Calibrated like
-        :meth:`~wavesim_solver.mode_solver.TEMMode.to_source`: ``amplitude=1`` launches a
-        wave a downstream :class:`~wavesim_solver.monitors.VoltageMonitor` reads as
-        ``waveform(t)`` volts.
+        Forward-wave launch voltage in volts (0 ⇒ pure absorber): ``amplitude=1``
+        launches a wave a downstream :class:`~wavesim_solver.monitors.VoltageMonitor`
+        reads as ``waveform(t)`` volts.
     waveform : Callable[[float], float], optional
         Temporal profile of the launch; required if ``amplitude != 0``.
     face : str, optional
@@ -1445,15 +1212,39 @@ class ModalPort:
         float to override. It is ``1.0`` for an ideal 1-D mode and departs from it
         only through transverse-discretisation error, shrinking toward 1 as the
         cross-section is refined.
+    circuit : optional
+        An external circuit across the port plane instead of a waveform, e.g. a
+        :class:`~wavesim_solver.circuit.SpiceCircuit`. Mutually exclusive with
+        ``amplitude``. See "Circuit drive" below.
+
+    **Circuit drive.** Seen from a circuit wired across the plane, the domain is
+    a Thevenin source ``2b`` behind ``Z_ref``, where ``b = (V - Z_ref*I)/2`` is
+    the wave arriving at the port. Each step the circuit gets that pair
+    (:meth:`connect` once with ``Z_ref``, then ``advance(2b, dt)``) and returns
+    the current ``I`` it pushes into the domain; the sheet then launches the
+    forward wave ``a = b + Z_ref*I``, which is what makes the plane carry the
+    circuit's own ``V`` and ``I``. A matched source (EMF ``Vs`` behind
+    ``Z_ref``) therefore launches ``Vs/2`` and reflects nothing, as a real
+    matched generator does, and a resistor ``R`` reflects
+    ``(R - Z_ref)/(R + Z_ref)``. The face stays the port: no PML behind it,
+    exact at DC. ``b`` is taken from the previous step's ``(V, I)`` record, so
+    the circuit sees the field one step late -- a pure delay on a passive
+    reflection, which cannot destabilise the loop.
     """
 
     def __init__(self, mode, *, amplitude: float = 0.0,
                  waveform: Callable[[float], float] | None = None,
                  face: str | None = None,
-                 admittance_scale: float | None = None) -> None:
+                 admittance_scale: float | None = None,
+                 circuit=None) -> None:
         if amplitude != 0.0 and waveform is None:
             raise ValueError(
-                "ModalPort with amplitude != 0 needs a waveform= to launch.")
+                "WaveguidePort with amplitude != 0 needs a waveform= to launch.")
+        if circuit is not None and amplitude != 0.0:
+            raise ValueError(
+                "WaveguidePort takes either a circuit= or a launch amplitude, not "
+                "both.")
+        self.circuit = circuit
         self.mode = mode
         self.amplitude = float(amplitude)
         self.waveform = waveform
@@ -1492,15 +1283,14 @@ class ModalPort:
         else:
             if k < 1:
                 raise ValueError(
-                    f"A low-index ModalPort needs its ghost-H plane one cell "
+                    f"A low-index WaveguidePort needs its ghost-H plane one cell "
                     f"inside the domain, but the mode sits at {normal}-index {k}. "
                     f"Solve the mode at least one cell in.")
             self._h_k = k - 1
             self._sign = -1.0
 
         # V read-back edges (ε-weighted modal projection at the face plane k).
-        ker = self.mode.build_port_kernel(grid, directional=False)
-        self._edges = ker['edges']
+        self._edges = self.mode.modal_voltage_weights(grid)
 
         # Staggered H pattern (n̂ × ê)/η, mapped to grid indices on the ghost plane.
         E_stag, H = self.mode._staggered_port_fields(grid)
@@ -1537,7 +1327,7 @@ class ModalPort:
         self.sheet_divergence = port_sheet_divergence(self.mode, grid)
         if self.sheet_divergence > _SHEET_DIVERGENCE_TOL:
             warnings.warn(
-                f"ModalPort on the {normal}-plane at index {k}: the injected "
+                f"WaveguidePort on the {normal}-plane at index {k}: the injected "
                 f"sheet has a transverse divergence of {self.sheet_divergence:.3g} "
                 f"(relative; round-off is ~1e-14) at nodes where the mode solver "
                 f"solved for phi and so drove it to zero. The ghost plane is open "
@@ -1564,7 +1354,7 @@ class ModalPort:
         self._i_k = self._h_k - int(self._sign)
         if not 0 <= self._i_k < n_along:
             raise ValueError(
-                f"A ModalPort needs an interior H plane to read its current "
+                f"A WaveguidePort needs an interior H plane to read its current "
                 f"from, but the mode at {normal}-index {k} puts it at "
                 f"{self._i_k}. Solve the mode at least one cell in.")
         # Weights ±ê·dA on the *paired* H component: Ĥa = sa·êb/η and
@@ -1619,19 +1409,20 @@ class ModalPort:
 
         # Read-back time-shift. The ghost H written here is consumed by the E
         # update as H^{n+½}, so the matched modal voltage must be sampled at
-        # n + h_tau, where ``h_tau = dt/2 − dn/(2·v)`` is the *same* E↔H
-        # space-time offset the directional launch already applies to its H
-        # sheet (:meth:`build_port_kernel`). The naive n−½ average left an
+        # n + h_tau, where ``h_tau = dt/2 − dn/(2·v)`` is the E↔H space-time
+        # offset between the mode plane and the ghost sheet. The naive n−½ average left an
         # O(ω·dt) phase error that was the dominant reflection floor (~−25 dB on
         # a coax; ~−33 dB once shifted). ``read_tau`` is that offset in steps
         # (≤ 0). DC-safe: at DC ``V`` is constant, so the shift changes nothing
         # and the DC-exact termination is preserved. ``frequency=None`` keeps the
-        # broadband continuum velocity, matching the mode's launch counterpart.
+        # broadband continuum velocity.
         v_ph = self.mode.v_phase if self.mode.v_phase else C0
         dn = float(_normal_width(grid, normal)[self._h_k])
         self._read_tau = _launch_time_shift(grid.dt, dn, v_ph, None) / grid.dt
         self._hist_len = int(np.ceil(max(-self._read_tau, 0.0))) + 2
         self._v_hist = []
+        if self.circuit is not None:
+            self.circuit.connect(self.reference_impedance, grid.dt)
         self._ready = True
 
     # -- per-step boundary hook (runs between update_H and update_E) ---------- #
@@ -1639,7 +1430,7 @@ class ModalPort:
         if not self._ready:
             self._setup(grid)
         V = 0.0
-        for comp, (ii, jj, kk, w, coef) in self._edges.items():
+        for comp, (ii, jj, kk, w) in self._edges.items():
             V += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
         # Modal voltage sampled at n + read_tau (read_tau ≤ 0), by linear
         # interpolation over the recent history (newest sample = V^n). Reading a
@@ -1656,11 +1447,32 @@ class ModalPort:
         n = len(h)
         v_shift = ((1.0 - frac) * h[-1 - min(i0, n - 1)]
                    + frac * h[-1 - min(i0 + 1, n - 1)])
-        a = self.amplitude * (self.waveform(t) if self.waveform is not None else 0.0)
+        if self.circuit is not None:
+            a = self._circuit_wave(grid.dt)
+        else:
+            a = self.amplitude * (self.waveform(t) if self.waveform is not None
+                                  else 0.0)
         amp = self._sign * self._scale * (v_shift - 2.0 * a)
         self._write_ghost_h(grid, t, amp)
         self.times.append(t)
         self.voltages.append(V)
+
+    def _circuit_wave(self, dt: float) -> float:
+        """The forward wave the circuit launches this step (see "Circuit drive").
+
+        Reads the arriving wave ``b`` off the previous step's record (both lists
+        are one step behind here: ``V`` is appended after this call and ``I`` in
+        :meth:`apply_post_E`); zero before the first step.
+        """
+        z_ref = self.reference_impedance
+        b = (0.5 * (self.voltages[-1] - z_ref * self.currents[-1])
+             if self.currents else 0.0)
+        return b + z_ref * self.circuit.advance(2.0 * b, dt)
+
+    def close(self) -> None:
+        """Release the circuit, if any (an ngspice instance)."""
+        if self.circuit is not None:
+            self.circuit.close()
 
     def _read_current(self, grid: FDTDGrid) -> None:
         """Append ``Iⁿ`` on the mode plane (see "Port record" above).
@@ -1682,7 +1494,7 @@ class ModalPort:
 
     def _write_ghost_h(self, grid: FDTDGrid, t: float, amp: float) -> None:
         """Put this port's sheet on the ghost plane, summed with any co-planar
-        peers' (see the ``_GhostPlaneGroup`` notes above ``ModalPort``).
+        peers' (see the ``_GhostPlaneGroup`` notes above ``WaveguidePort``).
 
         The write stays a fancy-index **assignment** on ``grid.<comp>``, exactly
         as the single-port path always did, so it makes no new demand of the
@@ -1741,7 +1553,7 @@ class ModalPort:
         What is left for this hook is the case that rule cannot see: it needs a
         covered face, and a conductor that varies along the port normal need not
         present one. On every cross-section in the test suite the two agree and
-        this is redundant (``tests/test_modal_port_ghost_plane.py``); it is kept
+        this is redundant (``tests/test_waveguide_port_ghost_plane.py``); it is kept
         because the plane it guards is open loop, where being wrong is unbounded.
 
         Measured on the reference coax at ``d`` = 0.5 mm with a 1 GHz
@@ -1779,149 +1591,6 @@ class ModalPort:
             comp, ii, jj, kk = self._pin
             getattr(grid, comp)[ii, jj, kk] = 0.0
         self._read_current(grid)
-
-
-class SpicePort(LineSource):
-    """Lumped port coupled to an ngspice circuit (SPICE co-simulation).
-
-    A :class:`SpicePort` is a :class:`LineSource` whose per-step circuit law is
-    replaced by a live ngspice solve. Geometry, the self-coupling κ, the
-    time-centred (Piket-May) injection and the port recording are all inherited
-    unchanged — the *only* difference is where the impressed current comes from:
-    each step the FDTD port hands ngspice its Thévenin equivalent (voltage
-    ``v_mid`` behind ``κ/2``) and reads the resulting branch current back (see
-    :mod:`wavesim_solver.spice`). If the ngspice circuit reduces to a Thévenin
-    ``(Vs, Z)`` the injected current matches ``LineSource(voltage=Vs,
-    resistance=Z)`` exactly — the golden equivalence test.
-
-    The port geometry is **either** a straight line (``p0``/``p1``, as in
-    :class:`LineSource`) **or** a solved TEM mode (``mode=``, as in
-    :class:`TEMPort`, with the same distributed projection / κ / directional H
-    sheet). Exactly one of the two must be given.
-
-    The two ``nodes`` must already exist in the netlist (the user's circuit
-    connects to them); wavesim splices the Thévenin companion across them.
-    ``p0``/``nodes[0]`` are the "+" terminal. For a ``mode=`` port put the
-    matched source resistance ``Z₀`` in the netlist itself.
-
-    Parameters
-    ----------
-    netlist : str
-        Path to the SPICE netlist file.
-    nodes : (str, str)
-        Port node names ``(plus, minus)`` in the netlist.
-    p0, p1 : tuple of float, optional
-        Line endpoints ``(x, y, z)`` in metres (``p0`` is the "+" terminal).
-        Mutually exclusive with ``mode``.
-    mode : TEMMode, optional
-        A solved mode to drive as a distributed port. Mutually exclusive with
-        ``p0``/``p1``.
-    directional : bool
-        For a ``mode=`` port, also drive the paired H sheet (one-way launch);
-        ignored for a line port. Default True.
-    library_path : str, optional
-        Full path to the ngspice shared library (else PySpice's own search /
-        ``NGSPICE_LIBRARY_PATH``).
-    sign : float
-        ±1 branch-current orientation (fixed by the golden test); default +1.
-    uic : bool
-        Pass ``uic`` to ngspice's ``.tran`` (skip the DC operating point).
-    """
-
-    def __init__(self, *,
-                 netlist: str, nodes: Tuple[str, str],
-                 p0: Tuple[float, float, float] | None = None,
-                 p1: Tuple[float, float, float] | None = None,
-                 mode=None, directional: bool = True,
-                 library_path: str | None = None,
-                 sign: float = 1.0, uic: bool = False) -> None:
-        # Bypass LineSource.__init__ (which validates the analytic modes'
-        # voltage/current/load); replicate just the state _build_port / inject
-        # need. The drive is supplied by ngspice, so there is no waveform.
-        Source.__init__(self, lambda t: 0.0)
-        if mode is None and (p0 is None or p1 is None):
-            raise ValueError(
-                "SpicePort needs either mode= or both p0= and p1=.")
-        if mode is not None and (p0 is not None or p1 is not None):
-            raise ValueError(
-                "SpicePort takes either mode= or p0=/p1=, not both.")
-        self.mode = mode
-        self.directional = bool(directional)
-        self.p0 = tuple(p0) if p0 is not None else None
-        self.p1 = tuple(p1) if p1 is not None else None
-        self.voltage = None
-        self.current = None
-        self.impedance = None
-        self.times: list = []
-        self.voltages: list = []
-        self.currents: list = []
-        self._port: dict | None = None
-        self._v_prev = 0.0
-        # SPICE side.
-        self.netlist = netlist
-        self.nodes = (str(nodes[0]), str(nodes[1]))
-        self.library_path = library_path
-        self.sign = float(sign)
-        self.uic = bool(uic)
-        self._coupler = None    # wavesim_solver.spice.SpiceCoupler, built on first inject
-
-    def _build_port(self, grid: FDTDGrid) -> dict:
-        if self.mode is not None:
-            # The drive is a netlist, so there is no single frequency to tune
-            # the launch to; the continuum velocity is used (see build_port_kernel).
-            kernel = self.mode.build_port_kernel(
-                grid, directional=self.directional)
-            self._h_lag_steps = -kernel.get('h_tau', 0.0) / grid.dt
-            return kernel
-        return super()._build_port(grid)
-
-    def inject(self, grid: FDTDGrid, t: float) -> None:
-        if self._port is None:
-            self._port = self._build_port(grid)
-        if self._coupler is None:
-            # Import here so `import wavesim_solver` never requires PySpice/ngspice.
-            from wavesim_solver.spice import SpiceCoupler
-            self._coupler = SpiceCoupler(
-                netlist=self.netlist, nodes=self.nodes,
-                kappa=self._port['kappa'], dt=grid.dt,
-                library_path=self.library_path, sign=self.sign, uic=self.uic)
-            self._coupler.start()
-
-        edges = self._port['edges']
-        kappa = self._port['kappa']
-
-        # Port voltage before injection: V* = Σ E·dl (p0 → p1), post curl update.
-        v_before = 0.0
-        for comp, (ii, jj, kk, w, _coef) in edges.items():
-            v_before += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
-
-        # Time-centred port voltage handed to ngspice as the Thévenin source.
-        v_mid = 0.5 * (self._v_prev + v_before)
-        i_port = self._coupler.advance(v_mid, grid.dt)
-
-        for comp, (ii, jj, kk, w, coef) in edges.items():
-            getattr(grid, comp)[ii, jj, kk] += coef * i_port
-        v_after = v_before + kappa * i_port
-
-        self._v_prev = v_after
-        self.times.append(t)
-        self.voltages.append(v_after)
-        self.currents.append(i_port)
-
-        # Directional (EH) launch for a mode port: the paired H sheet, driven by
-        # the port current lagged onto the sheet's own space-time sample point.
-        # Placed after the history append so _lagged_current sees this step.
-        hedges = self._port.get('hedges')
-        if hedges:
-            i_h = self._lagged_current(self._h_lag_steps)
-            for comp, (ii, jj, kk, coefH) in hedges.items():
-                getattr(grid, comp)[ii, jj, kk] += coefH * i_h
-
-    def close(self) -> None:
-        """Tear down the ngspice instance (optional; also freed on GC)."""
-        if self._coupler is not None:
-            self._coupler.close()
-            self._coupler = None
 
 
 class VolumeSource(Source):

@@ -27,8 +27,9 @@ In the workbench you assign materials (permittivity, permeability,
 conductivity or PEC) to bodies, set up a graded mesh that follows the geometry
 (with per-body refinement), and add:
 
-- **sources and ports**: point sources, Gaussian beams, modal (TEM) ports,
-  lumped R/L/C ports, and SPICE line and TEM ports co-simulated with ngspice;
+- **sources and ports**: point sources, Gaussian beams, waveguide (TEM) ports
+  and lumped R/L/C ports; either port can instead be driven by an ngspice
+  circuit (SPICE co-simulation);
 - **static drives**: conductor potentials (electrostatic), and currents around
   curves or through conductors (magnetostatic);
 - **monitors**: field probes, field snapshots, energy, dissipation, voltage and
@@ -64,8 +65,9 @@ details.
 - A separate **Python 3.10 or newer** for the solver, with `numpy`, `scipy`,
   `numba`, `matplotlib` and `pillow`. FreeCAD's own Python lacks these, so the
   workbench runs the solver in this second Python as a separate process.
-- Optional: `PySpice` and the ngspice shared library (`ngspice.dll`) for SPICE
-  ports; `ffmpeg` on `PATH` for MP4 animations.
+- Optional: `PySpice` and the ngspice shared library for a SPICE drive
+  (`tools\install_ngspice.py` installs the library on Windows); `ffmpeg` on
+  `PATH` for MP4 animations.
 
 ## Installation
 

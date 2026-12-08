@@ -28,8 +28,8 @@ The geometry never changes between drives, so the **voxelisation is paid once**
 and only the solve repeats. Moving the drive is a pure ``job.json`` edit:
 :func:`drive_job` copies the spec and sets one excitation's amplitude, because
 the runner already treats an amplitude-0 port as a pure passive termination --
-that is how an unenergized row of a multi-conductor modal port works (see
-:func:`wavesim_workbench.modal_port.modal_port_specs`). No geometry is re-cut, no
+that is how an unenergized row of a multi-conductor waveguide port works (see
+:func:`wavesim_workbench.waveguide_port.waveguide_port_specs`). No geometry is re-cut, no
 materials array is rewritten, and the N runs share one ``materials.npz``.
 
 The one thing that must hold
@@ -48,7 +48,7 @@ port's voltage drive as a **Thévenin** source (load in series with the EMF) and
 its current drive as a **Norton** one (load in parallel), so amplitude 0 leaves
 precisely the load -- which also means a passive load-only lumped port can be
 enrolled: give it a voltage drive, and in the runs where it is not driving it
-behaves exactly as it does today. A modal port's sheet absorbs whether it is
+behaves exactly as it does today. A waveguide port's sheet absorbs whether it is
 driven or not. Every port therefore presents the *same* termination in all N
 runs, which is what makes the N excitation states independent by construction.
 
@@ -74,25 +74,25 @@ import FreeCAD
 
 
 __all__ = [
-    "MatrixPort", "FAMILY_MODAL", "FAMILY_LUMPED",
+    "MatrixPort", "FAMILY_WAVEGUIDE", "FAMILY_LUMPED",
     "spec_ports", "document_ports", "select_ports", "common_excitation",
     "drive_job", "SweepError", "assemble", "drive_dir_name",
     "document_spice_ports", "build_sweep", "export_drive_jobs", "document_spec",
 ]
 
 
-FAMILY_MODAL = "modal"
+FAMILY_WAVEGUIDE = "waveguide"
 FAMILY_LUMPED = "lumped"
 
 # family -> (job.json list key, results.npz key prefix). Both indices are the
 # entry's position in the job spec list, which is exactly what the runner uses
-# for its result keys (``port_{si}v`` counts modal_ports; ``lumped_{idx}v``
+# for its result keys (``port_{si}v`` counts waveguide_ports; ``lumped_{idx}v``
 # counts lumped_ports), so a port's identity survives from the spec we write to
 # the arrays we read back -- provided the lists keep their length and order,
 # which they do because a drive only ever edits an amplitude in place.
-_SPEC_KEY = {FAMILY_MODAL: "modal_ports", FAMILY_LUMPED: "lumped_ports"}
-_ARRAY_PREFIX = {FAMILY_MODAL: "port_", FAMILY_LUMPED: "lumped_"}
-_FAMILY_LABEL = {FAMILY_MODAL: "Modal", FAMILY_LUMPED: "Lumped"}
+_SPEC_KEY = {FAMILY_WAVEGUIDE: "waveguide_ports", FAMILY_LUMPED: "lumped_ports"}
+_ARRAY_PREFIX = {FAMILY_WAVEGUIDE: "port_", FAMILY_LUMPED: "lumped_"}
+_FAMILY_LABEL = {FAMILY_WAVEGUIDE: "Waveguide", FAMILY_LUMPED: "Lumped"}
 
 
 class SweepError(Exception):
@@ -143,12 +143,12 @@ class MatrixPort(object):
 def spec_ports(spec):
     """Every matrix-capable port in a built job *spec*, in job.json order.
 
-    Authoritative: the indices here are the ones the runner will use. Modal
+    Authoritative: the indices here are the ones the runner will use. Waveguide
     ports come first (matching the runner's own ``planes`` ordering), then
     lumped ports.
     """
     ports = []
-    for family in (FAMILY_MODAL, FAMILY_LUMPED):
+    for family in (FAMILY_WAVEGUIDE, FAMILY_LUMPED):
         for index, entry in enumerate(spec.get(_SPEC_KEY[family]) or []):
             ports.append(MatrixPort(
                 family, index,
@@ -179,25 +179,23 @@ def document_ports(sim):
 
 
 def document_spec(sim):
-    """The ``modal_ports``/``lumped_ports`` part of the job, built from the
+    """The ``waveguide_ports``/``lumped_ports`` part of the job, built from the
     document without voxelising -- see :func:`document_ports` for why only
     the names, families and excitations in it are meaningful."""
     from wavesim_workbench import lumped_port as lumped_mod
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
 
     if sim is None:
-        return {"modal_ports": [], "lumped_ports": []}
+        return {"waveguide_ports": [], "lumped_ports": []}
     origin = (0.0, 0.0, 0.0)
-    modal_specs = []
-    for obj in modal_mod.find_modal_ports(sim):
-        if modal_mod.excitation_mode(obj) != modal_mod.MODE_WAVEFORM:
-            # A SPICE-driven modal port is co-simulated, not amplitude-driven.
-            continue
-        modal_specs.extend(modal_mod.modal_port_specs(obj, origin))
+    # SPICE-driven ports keep their job indices (the runner counts them), so
+    # they stay in the lists; :func:`build_sweep` refuses the document anyway.
+    waveguide_specs = [spec for obj in waveguide_mod.find_waveguide_ports(sim)
+                       for spec in waveguide_mod.waveguide_port_specs(obj, origin)]
     lumped_specs = [s for s in
                     (lumped_mod.lumped_port_spec(obj, origin)
                      for obj in lumped_mod.find_lumped_ports(sim)) if s]
-    return {"modal_ports": modal_specs, "lumped_ports": lumped_specs}
+    return {"waveguide_ports": waveguide_specs, "lumped_ports": lumped_specs}
 
 
 def select_ports(spec, names):
@@ -241,13 +239,19 @@ def common_excitation(spec, ports):
 
     All N runs must illuminate the same band or the matrix is only valid on the
     intersection, and a matrix whose entries are trustworthy over different
-    spans is a trap. So one waveform is taken -- the first enrolled port that
-    carries one -- and stamped onto every drive.
+    spans is a trap. So one waveform is taken and stamped onto every drive: the
+    first enrolled port that actually drives (non-zero amplitude), else the
+    first that carries a waveform at all, driven at amplitude 1. An undriven
+    waveguide row carries its waveform at amplitude 0, and a zero-amplitude
+    sweep would excite nothing.
     """
-    for port in ports:
-        exc = _excitation_of(port.entry(spec))
-        if exc is not None:
-            return copy.deepcopy(exc)
+    found = [exc for exc in (_excitation_of(p.entry(spec)) for p in ports)
+             if exc is not None]
+    live = [exc for exc in found if exc.get("amplitude", 1.0)]
+    if live:
+        return copy.deepcopy(live[0])
+    if found:
+        return dict(copy.deepcopy(found[0]), amplitude=1.0)
     raise SweepError(
         "None of the selected ports carries an excitation waveform to drive "
         "the sweep with. Give at least one of them a waveform (any drive "
@@ -264,7 +268,7 @@ def _silence(spec):
     """
     n = 0
     targets = [spec.get("source")]
-    for key in ("modal_ports", "lumped_ports", "gaussian_beams"):
+    for key in ("waveguide_ports", "lumped_ports", "gaussian_beams"):
         targets.extend(spec.get(key) or [])
     for entry in targets:
         if not isinstance(entry, dict):
@@ -540,37 +544,44 @@ def _log(message):
 _NO_STRUCTURE = ("This document has no materials assigned, so there is no "
                  "structure to extract a matrix from.")
 _SPICE_REFUSAL = (
-    "This document has SPICE co-simulation ports. The sweep cannot silence a "
+    "This document has SPICE-driven ports. The sweep cannot silence a "
     "netlist-driven source, and one left running would corrupt every entry of "
-    "the matrix.\n\nRemove the SPICE ports, or drive them from a Modal or "
-    "Lumped port instead.")
+    "the matrix.\n\nSwitch those ports to a waveform drive (Waveguide Port) "
+    "or to an R/L/C load or analytic source (Lumped Port).")
 
 
 def document_spice_ports(sim):
-    """Labels of the objects that would put a ``spice_ports`` entry in the job.
+    """Labels of the ports whose drive is a SPICE netlist.
 
-    Mirrors :func:`wavesim_workbench.voxelize.build_job_from_document`: SPICE line
-    ports with a usable curve, legacy SPICE TEM ports, and modal ports whose
-    drive mode is SPICE. Lets a caller refuse a sweep before voxelising.
+    Waveguide ports and lumped ports with the SPICE drive (lumped ones only when
+    their terminals resolve, as the voxeliser skips them otherwise). Lets a
+    caller refuse a sweep before voxelising.
     """
-    from wavesim_workbench import modal_port as modal_mod
-    from wavesim_workbench import spice_port as spice_mod
+    from wavesim_workbench import lumped_port as lumped_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
 
     if sim is None:
         return []
-    out = [o.Label for o in spice_mod.find_spice_line_ports(sim)
-           if spice_mod._line_endpoints_mm(o) is not None]
-    out += [o.Label for o in spice_mod.find_spice_tem_ports(sim)]
-    out += [o.Label for o in modal_mod.find_modal_ports(sim)
-            if modal_mod.excitation_mode(o) == modal_mod.MODE_SPICE]
+    out = [o.Label for o in waveguide_mod.find_waveguide_ports(sim)
+           if waveguide_mod.excitation_mode(o) == waveguide_mod.MODE_SPICE]
+    out += [o.Label for o in lumped_mod.find_lumped_ports(sim)
+            if lumped_mod.drive_mode(o) == "spice"
+            and lumped_mod.line_endpoints_mm(o) is not None]
     return out
+
+
+def _has_spice(spec):
+    """True when the job *spec* carries any SPICE-driven port."""
+    return any(e.get("drive") == "spice"
+               for key in ("waveguide_ports", "lumped_ports")
+               for e in spec.get(key) or [])
 
 
 def build_sweep(doc, names, progress=None):
     """Voxelise *doc* once and bind the chosen port *names* to its job spec.
 
     Returns ``(spec, arrays, ports, excitation)``. Raises :class:`SweepError`
-    for a document that cannot be swept (no structure, SPICE ports, a missing
+    for a document that cannot be swept (no structure, SPICE-driven ports, a missing
     port, fewer than two ports, no waveform), and lets the voxeliser's own
     ``VoxelizationCancelled`` / ``GridRequiredError`` through.
     """
@@ -579,7 +590,7 @@ def build_sweep(doc, names, progress=None):
     spec, arrays = vox_mod.build_job_from_document(doc, progress=progress)
     if spec is None:
         raise SweepError(_NO_STRUCTURE)
-    if spec.get("spice_ports"):
+    if _has_spice(spec):
         # Its drive lives in a netlist this module cannot zero, and a source
         # left running in every run corrupts every entry of the matrix without
         # any visible symptom.
@@ -656,7 +667,7 @@ if _GUI_AVAILABLE:
         return QtCore, QtWidgets
 
     class PortMatrixDialog(object):
-        """Modal port picker: which ports the matrix should span.
+        """Waveguide port picker: which ports the matrix should span.
 
         Deliberately a plain dialog rather than a task panel: it configures one
         action and then that action runs, with nothing left on the document
@@ -842,7 +853,7 @@ if _GUI_AVAILABLE:
                 _refuse(main,
                         "A port matrix needs at least two ports that record "
                         "their own V(t) and I(t).\n\nThis document has {}. Add "
-                        "Modal Ports or Lumped Ports and try again."
+                        "Waveguide Ports or Lumped Ports and try again."
                         .format(len(picker.ports)))
                 return
             if not picker.exec_():

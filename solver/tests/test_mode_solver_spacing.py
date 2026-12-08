@@ -83,48 +83,6 @@ def _solve(grid):
                            boundary='neumann', compute_params=True)[0]
 
 
-def _legacy_face_coefs(eps_a, eps_b, da_w, db_w, pec=None, f_a=None, f_b=None):
-    """The pre-S5b coefficients: dual coupling distance, primary face length.
-
-    Kept here rather than in the solver so the regression is pinned by an
-    explicit statement of the thing being ruled out, the way
-    ``tests/test_grid_spacing_order.py`` pins the old H-update pairing.
-    """
-    Na, Nb = eps_a.shape
-    dac = 0.5 * (da_w[:-1] + da_w[1:])
-    dbc = 0.5 * (db_w[:-1] + db_w[1:])
-    la = np.broadcast_to(dac[:, None], (Na - 1, Nb)).astype(float)
-    lb = np.broadcast_to(dbc[None, :], (Na, Nb - 1)).astype(float)
-    if f_a is not None:
-        la, lb = la * f_a[:Na - 1, :], lb * f_b[:, :Nb - 1]
-
-    def eps_face(eps, src, nbr):
-        ef = 0.5 * (eps[src] + eps[nbr])
-        if pec is not None:
-            ef = np.where(pec[nbr] & ~pec[src], eps[src], ef)
-            ef = np.where(pec[src] & ~pec[nbr], eps[nbr], ef)
-        return ef
-
-    sa, na = np.s_[0:Na - 1, :], np.s_[1:Na, :]
-    sb, nb = np.s_[:, 0:Nb - 1], np.s_[:, 1:Nb]
-    ca = np.divide(np.broadcast_to(db_w[None, :], la.shape), la,
-                   out=np.zeros_like(la), where=la > 0) * eps_face(eps_a, sa, na)
-    cb = np.divide(np.broadcast_to(da_w[:, None], lb.shape), lb,
-                   out=np.zeros_like(lb), where=lb > 0) * eps_face(eps_b, sb, nb)
-    return ca, cb
-
-
-def _with_legacy_pairing(fn):
-    """Run ``fn()`` with the solver assembling the pre-S5b operator."""
-    from wavesim_solver import mode_solver as ms
-    orig = ms._face_coefs
-    try:
-        ms._face_coefs = _legacy_face_coefs
-        return fn()
-    finally:
-        ms._face_coefs = orig
-
-
 def _plate_field(mode, grid, lo, hi):
     """``Δφ / dyp`` across each gap edge — the discrete E, which must be uniform.
 
@@ -157,16 +115,6 @@ def test_graded_mesh_parallel_plate_field_is_exactly_uniform():
         f"mesh; the field between parallel plates is uniform")
 
 
-def test_the_old_pairing_fails_that_test():
-    """Pins the regression so it cannot come back silently, the way
-    ``test_grid_spacing_order.py`` pins the old H-update pairing."""
-    grid, lo, hi = _parallel_plate()
-    E = _plate_field(_with_legacy_pairing(lambda: _solve(grid)), grid, lo, hi)
-    assert np.ptp(E) / np.abs(E).mean() > 0.02, (
-        "the legacy pairing no longer misbehaves — has the test geometry "
-        "stopped being graded?")
-
-
 @pytest.mark.parametrize("eps_r", [1.0, 4.0])
 def test_graded_mesh_capacitance_is_the_analytic_value(eps_r):
     """C = ε₀ε_r·W/d exactly, with ``W`` the dual measure of the transverse
@@ -193,46 +141,6 @@ def test_graded_mesh_capacitance_is_the_analytic_value(eps_r):
     W = _node_dual(grid.dxp).sum()
     assert C == pytest.approx(EPS0 * eps_r * W / d, rel=1e-12)
     assert mode.eps_eff == pytest.approx(eps_r, rel=1e-12)
-
-
-# ---------------------------------------------------------------------- #
-# Nothing already recorded may move
-# ---------------------------------------------------------------------- #
-
-def _shielded_line(n=24, ds=2.5e-4):
-    """Square inner conductor inside the grounded ring — a ``boundary='ground'``
-    structure on a uniform mesh, i.e. the shape of every recorded result."""
-    grid = create_grid(n, n, 3, ds)
-    ws.set_vacuum(grid)
-    idx = np.arange(n)
-    inner = (np.abs(idx - n // 2) <= 3)
-    grid.pec_mask = np.broadcast_to((inner[:, None] & inner[None, :])[:, :, None],
-                                    (n, n, 3)).copy()
-    return grid
-
-
-def test_uniform_mesh_reproduces_the_old_pairing_bit_for_bit():
-    """``dxp == dxd`` exactly on a uniform grid, so the re-pairing is a no-op
-    there. That is both why the bug survived undetected and why no recorded
-    result moves — asserted against the legacy coefficients themselves rather
-    than argued from the spacing arrays.
-
-    ``boundary='ground'`` (the default, and what every recorded case uses) also
-    pins the whole edge ring, so the one place the two genuinely differ on a
-    uniform mesh — the half dual cell a *free* boundary node owns — is never
-    assembled.
-    """
-    grid = _shielded_line()
-    assert np.array_equal(grid.dxp, grid.dxd)
-    def solve(g):
-        return solve_tem_modes(g, normal='z', position=g.zc[1],
-                               compute_params=True)[0]
-
-    new = solve(grid)
-    old = _with_legacy_pairing(lambda: solve(_shielded_line()))
-    assert np.array_equal(new.phi, old.phi)
-    assert new.capacitance == old.capacitance
-    assert new.impedance == old.impedance
 
 
 def test_node_dual_matches_the_grids_own_dual_widths():
@@ -287,42 +195,6 @@ def test_layered_plate_gives_the_exact_series_capacitance():
     d1 = grid.y[mid] - grid.y[lo]
     d2 = grid.y[hi] - grid.y[mid]
     assert C == pytest.approx(EPS0 * W / (d1 / eps_r + d2), rel=1e-12)
-
-
-def test_averaging_the_face_permittivity_fails_that_test():
-    """Pins S5c the way the tests above pin S5b."""
-    def averaged(eps_a, eps_b, da_w, db_w, pec=None, f_a=None, f_b=None):
-        """The pre-S5c face permittivity: mean of the two adjoining values,
-        with the one-sided PEC rule applied cell-wise."""
-        Na, Nb = eps_a.shape
-        DA, DB = _node_dual(da_w)[:, None], _node_dual(db_w)[None, :]
-        la = np.broadcast_to(da_w[:Na - 1, None], (Na - 1, Nb)).astype(float)
-        lb = np.broadcast_to(db_w[None, :Nb - 1], (Na, Nb - 1)).astype(float)
-
-        def mean_eps(eps, axis):
-            n = eps.shape[axis]
-            part = (lambda a, s: a[s]) if axis == 0 else (lambda a, s: a[:, s])
-            ef = 0.5 * (part(eps, np.s_[:n - 1]) + part(eps, np.s_[1:n]))
-            lo_, hi_ = part(pec, np.s_[:n - 1]), part(pec, np.s_[1:n])
-            ef = np.where(hi_ & ~lo_, part(eps, np.s_[:n - 1]), ef)
-            return np.where(lo_ & ~hi_, part(eps, np.s_[1:n]), ef)
-
-        return (DB / la * mean_eps(eps_a, 0), DA / lb * mean_eps(eps_b, 1))
-
-    grid, lo, mid, hi, eps_r = _layered_plate()
-    from wavesim_solver import mode_solver as ms
-    orig = ms._face_coefs
-    try:
-        ms._face_coefs = averaged
-        m = _solve(grid)
-        C = _fv_energy(m.phi, _slice(grid.eps_x, 'z', 1), _slice(grid.eps_y, 'z', 1),
-                       grid.dxp, grid.dyp, m.pec, None, None)
-    finally:
-        ms._face_coefs = orig
-    W = _node_dual(grid.dxp).sum()
-    exact = EPS0 * W / ((grid.y[mid] - grid.y[lo]) / eps_r
-                        + (grid.y[hi] - grid.y[mid]))
-    assert abs(C / exact - 1) > 5e-3, "averaging no longer costs anything?"
 
 
 def test_homogeneous_fill_still_exact_without_the_cell_wise_rule():

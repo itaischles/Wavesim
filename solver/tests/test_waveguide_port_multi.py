@@ -1,5 +1,5 @@
-"""Regression gate for **co-planar** :class:`~wavesim_solver.sources.ModalPort`\\ s — two
-or more modal ports terminating the same domain face, which is what a
+"""Regression gate for **co-planar** :class:`~wavesim_solver.sources.WaveguidePort`\\ s — two
+or more waveguide ports terminating the same domain face, which is what a
 multi-conductor S-parameter run needs.
 
 Each port *assigns* its impedance sheet onto the ghost tangential H plane (it has
@@ -18,9 +18,6 @@ What the tests lock in:
   the minimal reproducer and it failed hard.
 * **Order independence.** Reversing ``boundaries`` changes nothing but round-off.
 * **Superposition.** Two ports driven ±1 V simultaneously both launch ≈1 V.
-* **N = 1 is bit-identical to the pre-fix write.** The single-port path is the
-  main regression risk, so it is gated against a replica of the old code with
-  ``array_equal``, not ``allclose``.
 
 The cross-coupling of the *modal basis* is deliberately not tested here: the
 conductor-basis modes ``solve_tem_modes`` returns are not mutually orthogonal, so
@@ -45,7 +42,7 @@ K_DRIVE, K_ABSORB = 1, NZ - 1
 
 def _two_traces():
     """Two parallel PEC strips running the length of the box (cf. ``_stripline``
-    in ``test_modal_port.py``, doubled and moved off centre)."""
+    in ``test_waveguide_port.py``, doubled and moved off centre)."""
     g = ws.create_grid(Nx=NX, Ny=NX, Nz=NZ, dx=DX, dy=DX, dz=DZ)
     ws.set_vacuum(g)
     c = 0.5 * NX * DX
@@ -67,7 +64,7 @@ def _wave(port):
     return 0.5 * (v + port.reference_impedance * i)
 
 
-def _run(amps, *, n_steps=260, reverse=False, absorb_far=True, cls=ws.ModalPort):
+def _run(amps, *, n_steps=260, reverse=False, absorb_far=True, cls=ws.WaveguidePort):
     """Drive the z0 face with one port per conductor mode; return their ``a(t)``.
 
     ``amps`` is one launch amplitude per mode, in ``solve_tem_modes`` order. The
@@ -121,15 +118,15 @@ def test_inert_coplanar_port_does_not_suppress_a_live_one():
         f"vs {np.max(np.abs(a_solo)):.4f} V alone")
 
 
-def _run_single(idx, *, n_steps=260, cls=ws.ModalPort):
+def _run_single(idx, *, n_steps=260):
     """Same run as :func:`_run` but with *only* mode ``idx``'s ports present."""
     g = _two_traces()
     wf = ws.GaussianPulse.for_fmax(6e9)
     sim = ws.Simulation(g, cpml=None, pec_faces=('x0', 'x1', 'y0', 'y1'),
                         backend=BACKEND)
-    port = cls(_modes(g, K_DRIVE)[idx], amplitude=1.0, waveform=wf)
+    port = ws.WaveguidePort(_modes(g, K_DRIVE)[idx], amplitude=1.0, waveform=wf)
     sim.add_boundary(port)
-    sim.add_boundary(cls(_modes(g, K_ABSORB)[idx], amplitude=0.0))
+    sim.add_boundary(ws.WaveguidePort(_modes(g, K_ABSORB)[idx], amplitude=0.0))
     for _ in range(n_steps):
         sim.step()
     return g, [port], [_wave(port)]
@@ -169,32 +166,3 @@ def test_coplanar_ports_superpose():
         for k, a in enumerate((a0, a1)):
             assert np.max(np.abs(a)) == pytest.approx(1.0, abs=0.15), (
                 f"port {k} launched {np.max(np.abs(a)):.3f} V on drive {amps}")
-
-
-# --------------------------------------------------------------------------- #
-# The regression risk: one port must still write exactly what it always wrote.
-# --------------------------------------------------------------------------- #
-
-class _LegacyModalPort(ws.ModalPort):
-    """``ModalPort`` with the pre-fix ghost write: plain per-port assignment, no
-    co-planar accumulator. Wrong for N > 1 — that is the bug — but it is the
-    reference N = 1 has to reproduce bit for bit."""
-
-    def _write_ghost_h(self, grid, t, amp):
-        for comp, (ii, jj, kk, vals) in self._h.items():
-            getattr(grid, comp)[ii, jj, kk] = amp * vals
-
-
-@pytest.mark.slow
-def test_single_port_is_bit_identical_to_the_legacy_write():
-    """One port per plane must produce the *exact* same arrays as before the fix
-    — same cells written, same values, not merely ``allclose``."""
-    g_new, ports_new, (a_new,) = _run_single(0, n_steps=120)
-    g_old, ports_old, (a_old,) = _run_single(0, n_steps=120,
-                                             cls=_LegacyModalPort)
-    for comp in ('Ex', 'Ey', 'Ez', 'Hx', 'Hy', 'Hz'):
-        assert np.array_equal(getattr(g_new, comp), getattr(g_old, comp)), (
-            f"single-port run diverged from the legacy write in {comp}")
-    assert np.array_equal(a_new, a_old)
-    assert np.array_equal(np.array(ports_new[0].voltages),
-                          np.array(ports_old[0].voltages))

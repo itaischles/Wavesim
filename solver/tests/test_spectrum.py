@@ -60,7 +60,7 @@ class CurrentMonitor(_FakeMonitor):
 
 
 class _FakePort:
-    """Stand-in for LineSource/TEMPort/ModalPort/SpicePort's port record."""
+    """Stand-in for LineSource/WaveguidePort's port record."""
     def __init__(self, times, voltages, currents):
         self.times = list(times)
         self.voltages = list(voltages)

@@ -62,7 +62,7 @@ it changes.
 | Geometry (shapes, dimensions, positions, imports) | `## Geometry` | `## Model` |
 | Materials (eps, mu, sigma, PEC; which body is what) | `## Materials` | `## Materials` |
 | Sources & waveforms (type, location, waveform, band) | `## Sources & Waveforms` | `## Excitation` |
-| Ports (lumped / modal / SPICE, impedances, port matrix?) | `## Ports` | `## Ports` |
+| Ports (lumped / waveguide, SPICE drive, impedances, port matrix?) | `## Ports` | `## Ports` |
 | Monitors & probes (what is measured where) | `## Monitors & Probes` | `## Monitors` |
 | Boundaries & domain (PML/PEC faces, padding, PML cells, symmetry) | `## Boundaries & Domain` | `## Simulation` |
 | Mesh & accuracy (cells per wavelength / cell size, grading, refinement, subpixel, conformal PEC) | `## Mesh & Accuracy` | `## Simulation` |
@@ -76,7 +76,7 @@ to extract the capacitance matrix, and field-along-curve monitors.
 
 Magnetostatic mode: Sources & Waveforms / Ports are "not applicable"; instead
 specify the DC currents (`## Sources & Waveforms` → "Currents"): each Set
-Current loop (curve, current, direction) and each Current Port (the two faces
+Current loop (curve, current, direction) and each DC Current Port (the two faces
 of its gap, current or voltage drive), the circuit each current returns
 through, which materials carry current (`carries_current`), PEC vs conductive
 conductors (high-frequency vs DC inductance: ask which the user wants),

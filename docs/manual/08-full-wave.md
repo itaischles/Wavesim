@@ -84,7 +84,7 @@ rows: `Field component:`, one of `Ex`…`Hz` (default **Ez**), and
 `Position X/Y/Z:`, a point in world coordinates that is snapped to the nearest
 grid cell at run time. A point source suits illuminating a resonator or probing
 a structure's response. It does not suit driving a transmission line: that
-calls for a modal port ([Section 8.3](#83-modal-ports)), which launches a known mode at a known
+calls for a waveguide port ([Section 8.3](#83-waveguide-ports)), which launches a known mode at a known
 impedance.
 
 Below those rows is the waveform, which every drivable object shares.
@@ -120,16 +120,16 @@ Waveform parameters are stored in seconds and hertz, whatever the display
 units. An expression on one of them is therefore written in SI: `8e9`, not `8`
 ([Section 3.2](03-concepts.md#32-units-cad-length-units-and-the-solvers-si)).
 
-## 8.3 Modal ports
+## 8.3 Waveguide ports
 
-A **modal port** covers a whole domain face and terminates it with the TEM mode
+A **waveguide port** covers a whole domain face and terminates it with the TEM mode
 of the conductor cross-section on that face. It launches that mode inward and
 absorbs what comes back, exactly and down to DC. For the mode it solved, it is
 a matched load, not an approximation of one. Because the port itself
 terminates the face, the face has no absorber, no PEC wall and no background
 spacing ([Section 6.2](06-domain-and-mesh.md#62-boundary-conditions)). [Figure 4.5](04-quick-start.md#figure-4-5) shows its panel.
 
-A modal port and a PML both terminate a face, but they are different kinds of
+A waveguide port and a PML both terminate a face, but they are different kinds of
 object.
 
 At each step the port sets the magnetic field just outside its face to the
@@ -145,13 +145,13 @@ radiation or an evanescent field; such a face is better terminated by a PML
 behind the structure.
 
 The two also differ in what the face records. A PML is a passive absorber: it
-reports nothing and cannot be driven. A modal port carries the mode's field
+reports nothing and cannot be driven. A waveguide port carries the mode's field
 distribution, its characteristic impedance and its
 $\varepsilon_{\mathrm{eff}}$, and integrates the modal voltage and current on
 its plane at every step. Those two series give $Z(f)$ ([Section 11.4](11-results.md#114-frequency-domain-impedance)) and the
 entries of a port-matrix sweep ([Section A.3](a-advanced-features.md#a3-the-port-matrix-z--y)). When the port is driven, the same
 plane also launches the mode inward. A PML therefore suits a face that a wave
-only has to leave, and a modal port a face at which a line is driven or
+only has to leave, and a waveguide port a face at which a line is driven or
 measured.
 
 > [!CAUTION]
@@ -249,7 +249,7 @@ $Z_{\mathrm{ref}}$ is the mode's own $Z_0$, and the impedance plots mark it
 ([Section 11.4](11-results.md#114-frequency-domain-impedance)).
 
 <a id="figure-8-1"></a>
-<p align="center"><img src="images/modal-port-differential.png" width="367" alt="A two-conductor port driven differentially"></p>
+<p align="center"><img src="images/waveguide-port-differential.png" width="367" alt="A two-conductor port driven differentially"></p>
 <p align="center"><em>Figure 8.1: A two-conductor port driven differentially. The reference conductor is named beneath the table.</em></p>
 
 ## 8.4 Lumped ports
@@ -277,7 +277,9 @@ The three branches are independent, each with a tick and a value:
 `Branches wired:` is `Series` or `Parallel`, and has no effect with a single
 branch. `Drive:` defaults to **None (passive load)**; the alternatives are
 `Voltage source` (Thévenin, in series with the load) and `Current source`
-(Norton, in parallel with it), each taking a waveform from [Section 8.2](#82-sources-and-excitation-waveforms).
+(Norton, in parallel with it), each taking a waveform from [Section 8.2](#82-sources-and-excitation-waveforms), and
+`External SPICE circuit`, where an ngspice netlist replaces the load and the
+source ([Section A.2](a-advanced-features.md#a2-spice-co-simulation)).
 
 > [!CAUTION]
 > **An unticked branch is absent, not zero**

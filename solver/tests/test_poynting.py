@@ -31,7 +31,7 @@ def test_static_field_frame_is_exact_cross_product():
     g.Ex[...] = 2.0
     g.Hy[...] = 3.0
 
-    mon = PoyntingMonitor(at_z=0.0, every_N_steps=1, normal='z')
+    mon = PoyntingMonitor(position=0.0, every_N_steps=1, normal='z')
     # Step 0 stashes; step 1 completes frame 0 (fields are static, so the
     # t±dt/2 H average is exact).
     g.time_step = 0
@@ -57,7 +57,7 @@ def test_snapshots_and_times_stay_the_same_length():
     g.Ex[...] = 1.0
     g.Hy[...] = 1.0
 
-    mon = PoyntingMonitor(at_z=0.0, every_N_steps=5, normal='z')
+    mon = PoyntingMonitor(position=0.0, every_N_steps=5, normal='z')
     for n in range(21):                     # stop ON recording step 20
         g.time_step = n
         record_poynting(mon, g)
@@ -80,7 +80,7 @@ def test_plane_wave_carries_power_in_propagation_direction():
     pw = ws.GaussianBeam('x0', angle=0.0, waveform=ws.Sinusoid(frequency=15e9),
                          waist=10.0, d_pml=12, directional=True)
     cpml = ws.init_cpml(g, d_pml=12, faces=('x0', 'x1'))
-    mon = ws.PoyntingMonitor(at_z=0.0, every_N_steps=10, normal='z')
+    mon = ws.PoyntingMonitor(position=0.0, every_N_steps=10, normal='z')
     sim = ws.Simulation(g, cpml=cpml, sources=[pw], pec_faces=('y0', 'y1'),
                         monitors=[mon])
     sim.run(700)

@@ -12,7 +12,7 @@ def _tools():
 
 def test_catalog_tools_registered():
     tools = _tools()
-    for name in ("create_box", "fillet", "add_modal_port", "add_probe", "set_mesh",
+    for name in ("create_box", "fillet", "add_waveguide_port", "add_probe", "set_mesh",
                  "validate_setup", "screenshot", "start_run", "get_progress",
                  "export_results", "read_output", "run_sweep", "write_params",
                  "check_environment", "modify_object", "get_object",

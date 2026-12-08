@@ -124,34 +124,24 @@ class SimulationContainer:
         # anti-staircases each dielectric body's boundary cells with an
         # anisotropic effective permittivity (Kottke/Meep averaging) instead of
         # snapping to whole cells -- ~2nd-order accuracy and smooth variation of
-        # results with geometry. Off by default; edited via the Simulation panel.
+        # results with geometry. On by default; edited via the Simulation panel.
         if not hasattr(obj, "SubpixelSmoothing"):
             obj.addProperty(
                 "App::PropertyBool", "SubpixelSmoothing", "Run",
                 "Anti-staircase dielectric interfaces with an anisotropic "
                 "effective permittivity (subpixel smoothing). PEC is unaffected.",
             )
-            obj.SubpixelSmoothing = False
+            obj.SubpixelSmoothing = True
 
-        _ensure_conformal_props(obj, enabled=True)
+        _ensure_conformal_props(obj)
         _ensure_solver_mode_props(obj)
 
     def onDocumentRestored(self, obj):
         # Re-assert the back-reference after a reload.
         obj.Proxy = self
         self.Type = getattr(self, "Type", _SIM_TYPE)
-        # Documents saved while these were read-only come back locked (property
-        # status travels in the file), which would deny them the property
-        # editor's f(x) button. Open them up again.
-        expressions.allow_expressions(obj, "MaxTime", "MaxFrequency")
-        # Drop the retired mode-convergence properties from documents that carry
-        # them (see :func:`_drop_mode_convergence_props`).
-        _drop_mode_convergence_props(obj)
         _ensure_conformal_props(obj)
         _ensure_solver_mode_props(obj)
-        # Documents created before the Domain was ordered first still have it
-        # after the child groups; hoist it so it sits directly under Simulation.
-        _ensure_domain_first(obj)
 
     def execute(self, obj):
         # Pure container; nothing to recompute.
@@ -186,63 +176,14 @@ def active_simulation(doc):
     return None
 
 
-def _ensure_domain_first(sim):
-    """Reorder *sim*'s children so the Domain is the first (top) entry.
-
-    New simulations create the Domain before the child groups, so it already
-    leads; this fixes up older documents where it trails the Materials/Sources/
-    Monitors groups. Idempotent and a no-op when there is no Domain yet; guarded
-    so a reorder that a FreeCAD build disallows can never break restore.
-    """
-    if sim is None:
-        return
-    try:
-        from wavesim_workbench import domain as domain_mod
-
-        group = list(getattr(sim, "Group", []) or [])
-        domain = next((c for c in group if domain_mod.is_domain(c)), None)
-        if domain is None or group[0] is domain:
-            return
-        sim.Group = [domain] + [c for c in group if c is not domain]
-    except Exception:
-        pass
-
-
 def max_frequency_hz(sim):
     """Return the Simulation container's maximum frequency in hertz.
 
-    Falls back to the 1 GHz default when *sim* is missing the property (e.g. a
-    document created before this property existed).
+    Falls back to the 1 GHz default when *sim* is missing the property.
     """
     if sim is None:
         return 1.0e9
     return float(getattr(sim, "MaxFrequency", 1.0e9))
-
-
-# Properties of the retired mode-mesh impedance-convergence study. It refined
-# each port's transverse mode mesh until Z0 settled -- but the Z0 so found is not
-# the Z0 the FDTD grid actually presents, and the modal port's profile has to be
-# built on the simulation grid to stay divergence-free, so the whole ladder was
-# removed. Listed here only to be stripped off documents that still carry them.
-_RETIRED_MODE_CONV_PROPS = (
-    "ConvergeModeImpedance", "MaxModeIterations", "ModeImpedanceTolPct",
-    "MaxModeFaceCells",
-)
-
-
-def _drop_mode_convergence_props(obj):
-    """Remove the retired mode-convergence properties from *obj*, if present.
-
-    A document saved while the study existed would otherwise keep four dead
-    entries in its property editor for good. Guarded: a FreeCAD build that
-    refuses ``removeProperty`` must not break restore.
-    """
-    for prop in _RETIRED_MODE_CONV_PROPS:
-        if hasattr(obj, prop):
-            try:
-                obj.removeProperty(prop)
-            except Exception:
-                pass
 
 
 # Small-cut area threshold handed to the solver with conformal PEC. Matches
@@ -251,18 +192,11 @@ def _drop_mode_convergence_props(obj):
 CONFORMAL_AREA_THRESHOLD = 0.1
 
 
-def _ensure_conformal_props(obj, enabled=False):
+def _ensure_conformal_props(obj):
     """Add the conformal-PEC properties to *obj* if it does not carry them.
 
     Idempotent, and called from ``__init__``, ``onDocumentRestored`` and the task
-    panel, so a document saved before the feature existed picks them up without
-    the caller having to know which.
-
-    ``ConformalPEC`` is on for a new simulation and off for a document that
-    predates the property -- hence *enabled*, which only the ``__init__`` caller
-    passes. A run made before the feature existed was staircased, so restoring it
-    with conformal PEC silently on would change its numbers; a new simulation has
-    no such history and gets the accurate scheme.
+    panel. ``ConformalPEC`` starts on.
 
     ``ConformalAreaThreshold`` deliberately gets **no panel row**. It is now only
     a *starting* value for the solver's own stability probe, so a spin box in the
@@ -277,9 +211,9 @@ def _ensure_conformal_props(obj, enabled=False):
             "of staircased whole cells: the solver integrates each partly "
             "covered Yee face over its open area. Fixes the O(h) impedance "
             "error and the parasitic higher-order mode a staircased conductor "
-            "launches at a modal port. Dielectrics are unaffected.",
+            "launches at a waveguide port. Dielectrics are unaffected.",
         )
-        obj.ConformalPEC = bool(enabled)
+        obj.ConformalPEC = True
     if not hasattr(obj, "ConformalAreaThreshold"):
         obj.addProperty(
             "App::PropertyFloat", "ConformalAreaThreshold", "Run",
@@ -295,27 +229,21 @@ def _ensure_conformal_props(obj, enabled=False):
 
 
 def conformal_pec(sim):
-    """``(enabled, area_threshold)`` for *sim* -- the conformal PEC settings.
-
-    Legacy documents that predate the properties read as off -- the scheme they
-    were run with -- while a new simulation is created with it on.
-    """
+    """``(enabled, area_threshold)`` for *sim* -- the conformal PEC settings."""
     if sim is None:
         return False, CONFORMAL_AREA_THRESHOLD
     threshold = float(getattr(sim, "ConformalAreaThreshold",
                               CONFORMAL_AREA_THRESHOLD))
     if not 0.0 <= threshold < 1.0:
         threshold = CONFORMAL_AREA_THRESHOLD
-    return bool(getattr(sim, "ConformalPEC", False)), threshold
+    return bool(getattr(sim, "ConformalPEC", True)), threshold
 
 
 # --------------------------------------------------------------------------- #
 # Solver mode: full-wave FDTD vs. electrostatics
 # --------------------------------------------------------------------------- #
 
-# job.json ``mode`` tokens. Absent (or ``MODE_FDTD``) is the time-stepping path
-# every earlier session built, so a legacy document reads as full-wave and
-# nothing about it changes.
+# job.json ``mode`` tokens. Absent means ``MODE_FDTD``, the time-stepping path.
 MODE_FDTD = "fdtd"
 MODE_ELECTROSTATIC = "electrostatic"
 MODE_MAGNETOSTATIC = "magnetostatic"
@@ -337,7 +265,7 @@ _SOLVER_MODE_DOC = (
     "'Electrostatic' solves div(eps grad phi) = 0 once, with each PEC body held "
     "at the potential set on it, and reports the fields, the conductor charges "
     "and the capacitance matrix; 'Magnetostatic' solves curl(nu curl A) = J "
-    "once, driven by Set Current loops and Current Ports, and reports the "
+    "once, driven by Set Current loops and DC Current Ports, and reports the "
     "fields, the port resistances and the inductance matrix."
 )
 
@@ -531,7 +459,6 @@ def apply_simulation_settings(sim, time_unit=None, frequency_unit=None,
         sim.ExtractCapacitance = bool(extract_cap)
     if extract_ind is not None:
         sim.ExtractInductance = bool(extract_ind)
-    _drop_mode_convergence_props(sim)
     if max_frequency_hz is not None \
             and not expressions.is_bound(sim, "MaxFrequency"):
         sim.MaxFrequency = float(max_frequency_hz)
@@ -695,7 +622,7 @@ if _GUI_AVAILABLE:
                 "time-series monitors are ignored; a snapshot monitor draws "
                 "phi, E or D on its plane.\n"
                 "Magnetostatic: solve for the magnetic field once, driven by "
-                "Set Current loops and Current Ports. PEC expels the flux; a "
+                "Set Current loops and DC Current Ports. PEC expels the flux; a "
                 "conductor with a conductivity carries DC current. A snapshot "
                 "monitor draws A, B, H or J on its plane."
             )
@@ -730,9 +657,8 @@ if _GUI_AVAILABLE:
                 "inductances are meaningful."
             )
 
-            # Subpixel smoothing of dielectric interfaces (off for a new
-            # simulation). True for legacy documents that predate the property,
-            # which ran with it on.
+            # Subpixel smoothing of dielectric interfaces (on for a new
+            # simulation).
             self._subpixel = QtWidgets.QCheckBox(
                 "Subpixel smoothing of dielectric interfaces"
             )
@@ -746,19 +672,17 @@ if _GUI_AVAILABLE:
                 "conductors are unaffected."
             )
 
-            # Conformal (cut-cell) PEC. On for a new simulation, off for a
-            # document that predates the property -- see
-            # _ensure_conformal_props for why the two differ.
+            # Conformal (cut-cell) PEC. On for a new simulation.
             self._conformal = QtWidgets.QCheckBox(
                 "Conformal (cut-cell) PEC conductors"
             )
-            self._conformal.setChecked(bool(getattr(obj, "ConformalPEC", False)))
+            self._conformal.setChecked(bool(getattr(obj, "ConformalPEC", True)))
             self._conformal.setToolTip(
                 "Let the solver integrate each partly covered Yee face over its "
                 "open area instead of staircasing conductors to whole cells. "
                 "Fixes the first-order impedance error and the parasitic "
                 "higher-order mode a staircased conductor launches at a modal "
-                "port; a modal port's Z0 is then the conformal one.\n\n"
+                "port; a waveguide port's Z0 is then the conformal one.\n\n"
                 "Costs voxelisation time (conductor surfaces are fine-sampled) "
                 "and, where the smallest cuts need it, a shorter time step: the "
                 "solver measures the grid and reports the step it used in the "
@@ -828,7 +752,7 @@ if _GUI_AVAILABLE:
             if token == MODE_MAGNETOSTATIC:
                 self._info.setText(
                     "Magnetostatic: solves curl(nu curl A) = J once on the "
-                    "same grid, driven by Set Current loops and Current Ports. "
+                    "same grid, driven by Set Current loops and DC Current Ports. "
                     "A PEC body expels the flux (the high-frequency limit, "
                     "external inductance only); a material with a conductivity "
                     "carries DC current through its body, so the field enters "
@@ -1244,9 +1168,8 @@ if _GUI_AVAILABLE:
     from wavesim_workbench import current_loop  # noqa: F401  (registers Wavesim_SetCurrent)
     from wavesim_workbench import current_port  # noqa: F401  (registers Wavesim_AddCurrentPort)
     from wavesim_workbench import source  # noqa: F401  (registers Wavesim_AddSource)
-    from wavesim_workbench import modal_port  # noqa: F401  (registers Wavesim_AddModalPort)
+    from wavesim_workbench import waveguide_port  # noqa: F401  (registers Wavesim_AddWaveguidePort)
     from wavesim_workbench import gaussian_beam  # noqa: F401  (registers Wavesim_AddGaussianBeam)
-    from wavesim_workbench import spice_port  # noqa: F401  (registers the SPICE port commands)
     from wavesim_workbench import lumped_port  # noqa: F401  (registers Wavesim_AddLumpedPort)
     from wavesim_workbench import monitors  # noqa: F401  (registers the monitor commands)
     from wavesim_workbench import results  # noqa: F401  (registers result proxies/VPs)

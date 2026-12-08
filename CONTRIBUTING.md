@@ -105,6 +105,10 @@ cd agent; .venv\Scripts\python.exe -m pytest -q
 python -m unittest tests.test_workbench_paths
 ```
 
+The solver tests that run a real SPICE netlist skip unless PySpice and the
+ngspice shared library are installed (`<solver-python> -m pip install PySpice`,
+then `<solver-python> tools\install_ngspice.py --set-settings` on Windows).
+
 Cross-component gates live in `tools\check_*.py`. Each script's docstring says
 which Python runs it; FreeCAD-side gates write their reports next to the
 script. Useful contract checks: `check_exporter.py` and `check_lumped_port.py`

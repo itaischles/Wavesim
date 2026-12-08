@@ -264,7 +264,7 @@ def set_domain(sim=None, spacing=None, boundaries=None, pml_cells=None,
         for all faces, or ``{"x0": 5, "z1": "10 mm", ...}`` (faces x0 x1 y0
         y1 z0 z1 = low/high x, y, z). Param expressions allowed.
     :param boundaries: full-wave boundary per face, ``'PML'`` or ``'PEC'``;
-        single value or dict. Faces carrying a modal port / beam are forced
+        single value or dict. Faces carrying a waveguide port / beam are forced
         by the port at export regardless.
     :param pml_cells: PML depth in cells (integer 1..100, default 8).
     :param background: material filling empty space (name/label), e.g.
@@ -746,8 +746,8 @@ def list_setup(sim=None):
             "solver_mode": commands.solver_mode(sim),
             "max_time_s": float(getattr(sim, "MaxTime", 0.0)),
             "max_frequency_hz": float(getattr(sim, "MaxFrequency", 0.0)),
-            "subpixel": bool(getattr(sim, "SubpixelSmoothing", False)),
-            "conformal_pec": bool(getattr(sim, "ConformalPEC", False)),
+            "subpixel": bool(getattr(sim, "SubpixelSmoothing", True)),
+            "conformal_pec": bool(getattr(sim, "ConformalPEC", True)),
             "extract_capacitance": commands.extract_capacitance(sim),
             "unset_conductors": commands.unset_conductor_mode(sim),
             "expressions": c.describe(sim).get("expressions", {}),

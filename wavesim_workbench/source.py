@@ -163,8 +163,7 @@ def is_source(obj):
 def sources_group(sim):
     """Return the "Sources" child group of the Simulation container *sim*.
 
-    Falls back to *sim* itself if the expected child group is missing (e.g. an
-    older document), so a source is never left ungrouped.
+    Falls back to *sim* itself if the expected child group is missing, so a source is never left ungrouped.
     """
     if sim is None:
         return None
@@ -379,7 +378,7 @@ if _GUI_AVAILABLE:
         Owns the widgets for a **single** waveform: the family combo, a parameter
         block rebuilt from :data:`excitation.PARAMS` whenever the family changes,
         and (optionally) a preview-plot button. It is a plain object rather than a
-        task-panel mixin because a multi-conductor modal port needs *several* of
+        task-panel mixin because a multi-conductor waveguide port needs *several* of
         them at once -- one per drive row, each bound to its own suffixed property
         set (``index``; see :func:`excitation.prop_for_key`) -- and panel-level
         ``self.`` state cannot hold more than one.
@@ -390,7 +389,7 @@ if _GUI_AVAILABLE:
         :class:`ExcitationParamsMixin`), and calls :meth:`rebuild_params` once.
 
         Two options let a host lay the same excitation out across two places --
-        the modal port's conductor table puts the family and the amplitude in the
+        the waveguide port's conductor table puts the family and the amplitude in the
         table row itself and only the remaining parameters below it:
 
         * *combo* -- an externally owned family combo to read instead of building
@@ -538,7 +537,7 @@ if _GUI_AVAILABLE:
             """Cache *key*'s **SI** value, for a parameter this editor excludes.
 
             The way a parameter whose widget the host owns elsewhere -- the
-            amplitude column of the modal port's conductor table -- gets into the
+            amplitude column of the waveguide port's conductor table -- gets into the
             spec. Cache-only by design: an included parameter's spin shows a
             *display*-unit value (GHz, ns), and writing an SI number into it
             would be off by the unit scale.
@@ -579,7 +578,7 @@ if _GUI_AVAILABLE:
     class ExcitationParamsMixin:
         """Shared excitation combo + dynamic parameter widgets + preview plot.
 
-        Reused by the point-source, modal-port and Gaussian-beam task panels for
+        Reused by the point-source, waveguide-port and Gaussian-beam task panels for
         the object's **single/first** excitation (property index 0). The host
         panel must set ``self.obj`` first, then call ``build_excitation_ui`` while
         constructing its form, and call ``write_excitation`` inside its own open

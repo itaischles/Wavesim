@@ -16,7 +16,7 @@ Simulation tree holding one leaf object per monitor that produced data:
   along a sketch curve; a vector adds a dropdown for |F|, Fx/Fy/Fz and the
   parts tangential and perpendicular to the curve.
 
-A port that solves a mode (a Modal Port, or a SPICE port driving a TEM mode) gets
+A Waveguide Port (whichever its drive) solves a mode, so it gets
 a **group node of its own** under Results, holding everything that port produced:
 its mode shape(s) and its V(t)/I(t) series. Those three are one measurement of
 one plane -- the V and I are projections onto the very mode the shape draws, and
@@ -79,17 +79,15 @@ _KIND_SNAPSHOT = "snapshot"
 _KIND_MODE = "mode"
 _KIND_VOLTAGE = "voltage"
 _KIND_CURRENT = "current"
-_KIND_SPICE_V = "spice_v"   # SPICE co-simulation port voltage V(t)
-_KIND_SPICE_I = "spice_i"   # SPICE co-simulation port current I(t)
 _KIND_LUMPED_V = "lumped_v"  # lumped R/L/C port voltage V(t)
 _KIND_LUMPED_I = "lumped_i"  # lumped R/L/C port current I(t)
-# A modal port's own V(t)/I(t), recorded at its impedance sheet. Distinct kinds
+# A waveguide port's own V(t)/I(t), recorded at its impedance sheet. Distinct kinds
 # from the line-integral monitors above because they are a different measurement:
 # a projection onto the port's mode rather than an integral along a user curve,
 # referenced to the port's own Z_ref -- which the plot says out loud.
 _KIND_PORT_V = "port_v"
 _KIND_PORT_I = "port_i"
-# Z(f) = V(f)/I(f) at a port that recorded both -- modal, SPICE or lumped. One
+# Z(f) = V(f)/I(f) at a port that recorded both -- waveguide or lumped. One
 # leaf per port rather than a view on the V leaf, because it is a different
 # measurement of the pair: neither series alone produces it, and it is the
 # answer a broadband run was for.
@@ -117,11 +115,9 @@ _KIND_ICONS = {
     _KIND_DISSIPATION: _icon("dissipation.svg"),
     _KIND_PROBE: _icon("probe.svg"),
     _KIND_SNAPSHOT: _icon("snapshot.svg"),
-    _KIND_MODE: _icon("port_modal.svg"),
+    _KIND_MODE: _icon("port_waveguide.svg"),
     _KIND_VOLTAGE: _icon("voltage.svg"),
     _KIND_CURRENT: _icon("current.svg"),
-    _KIND_SPICE_V: _icon("port_spice.svg"),
-    _KIND_SPICE_I: _icon("port_spice.svg"),
     _KIND_LUMPED_V: _icon("port_lumped.svg"),
     _KIND_LUMPED_I: _icon("port_lumped.svg"),
     # The monitor icons, not the port's: these rows say "voltage" / "current",
@@ -200,10 +196,11 @@ class PortResultContainer:
     Holds everything a mode-solving port produced -- its mode shape(s) and its
     V(t)/I(t) series -- and carries the port's own scalars, which belong to the
     port rather than to any one of those leaves: ``PortName``, ``PortKind``
-    (``modal``/``spice``) and, for a modal port, ``ReferenceImpedance``.
+    (``waveguide``, or ``spice`` for the SPICE drive, which picks the icon) and
+    ``ReferenceImpedance``.
     """
 
-    def __init__(self, obj, kind="modal"):
+    def __init__(self, obj, kind="waveguide"):
         self.Type = _PORT_TYPE
         obj.Proxy = self
         _add_type_marker(obj, _PORT_TYPE)
@@ -283,8 +280,7 @@ class ResultObject:
     monitor: the run directory (``ResultsDir``), the ``results.npz`` array key
     (``DataKey``) and the kind/component. Snapshot leaves also store the slice's
     physical in-plane extent and axis labels so the animation can be drawn in mm,
-    plus the recorded ``Field``/``Components`` the plot's selector offers
-    (``Component`` is set only on pre-merge single-component leaves).
+    plus the recorded ``Field``/``Components`` the plot's selector offers.
     """
 
     def __init__(self, obj, kind):
@@ -296,7 +292,7 @@ class ResultObject:
             obj.addProperty(
                 "App::PropertyString", "ResultKind", "Result",
                 "Kind of result: energy, dissipation, probe, snapshot, mode, "
-                "voltage, current, impedance or a SPICE port series",
+                "voltage, current, impedance or a port series",
             )
             obj.ResultKind = kind
             obj.setEditorMode("ResultKind", 1)
@@ -440,8 +436,8 @@ def _geometry_outlines(obj, deflection_mm):
     with geometry on the plane, each polyline an ``(N, 2)`` array of
     millimetres in the frame the snapshot is drawn in. A leaf carrying
     ``WorldFrame`` stores world mm already, so the CAD needs no shift at all;
-    an older leaf is drawn from its corner at zero and the section is shifted
-    by ``XWorld``/``YWorld``. Empty when neither is available, or when the
+    a corner-relative leaf is drawn from its corner at zero and the section is
+    shifted by ``XWorld``/``YWorld``. Empty when neither is available, or when the
     document no longer holds the simulation.
 
     ``is_pec`` is carried because the two overlays built from this section want
@@ -469,7 +465,7 @@ def _geometry_outlines(obj, deflection_mm):
     ax0, ax1 = axes
     if bool(getattr(obj, "WorldFrame", False)):
         # The leaf's own coordinates are world mm, so the section goes on
-        # unshifted. Returning early also keeps the legacy fallback below from
+        # unshifted. Returning early also keeps the DomainMin fallback below from
         # reading a DomainMin that has nothing to do with this frame.
         x0 = y0 = 0.0
     else:
@@ -742,7 +738,7 @@ def _fill_dead(data, dead, layers=_DEAD_FILL_LAYERS):
 def _impedance_leaf(new_leaf, keys, name, v_key, i_key, parent=None):
     """Add the ``Z(f)`` leaf for a port that recorded both V(t) and I(t).
 
-    Every port family that records a pair gets one -- modal, SPICE, lumped --
+    Every port family that records a pair gets one -- waveguide, SPICE, lumped --
     and they all reach it the same way, so the three loops in
     :func:`build_results` call this rather than each growing a copy. Returns the
     new leaf (for the caller to stamp its port meta on), or ``None`` when either
@@ -837,9 +833,8 @@ def build_results(doc, sim, workdir, summary):
         # straight into the right group; they are attached to Results at the end
         # so the familiar monitor order is left alone and the ports follow it.
         #
-        # A modal port is listed in summary["ports"]; a SPICE port is one only if
-        # it solved a mode (kind "tem"), which summary["modes"] is what knows --
-        # a SPICE *line* port has no plane and stays flat.
+        # A waveguide port is listed in summary["ports"] with the waveform drive,
+        # and in summary["modes"] (flagged "spice") with the SPICE drive.
         port_groups = {}     # port name -> group object
 
         def _port_group(name, kind):
@@ -856,11 +851,10 @@ def build_results(doc, sim, workdir, summary):
             return group
 
         for meta in summary.get("ports", []):
-            group = _port_group(str(meta.get("name") or "Port"), "modal")
+            group = _port_group(
+                str(meta.get("name") or "Port"),
+                "spice" if meta.get("drive") == "spice" else "waveguide")
             _store_port_meta(group, meta)
-        for meta in summary.get("modes", []):
-            if meta.get("spice"):
-                _port_group(str(meta.get("name") or "Port"), "spice")
 
         # Energy: one leaf per region the run recorded (the whole grid, the
         # PML-free interior, or both as two independent series).
@@ -895,21 +889,6 @@ def build_results(doc, sim, workdir, summary):
                 name = meta.get("name") or "{} {}".format(prefix.title(), idx)
                 _new_leaf(name, kind, "{}_{}".format(prefix, idx))
 
-        # SPICE co-simulation ports: a voltage and a current time series each.
-        # A TEM port's pair goes under its port group (next to the mode it
-        # drives); a line port has no mode and stays a flat pair of leaves.
-        for idx, meta in enumerate(summary.get("spice_ports", [])):
-            name = meta.get("name") or "SPICE Port {}".format(idx)
-            parent = port_groups.get(name)
-            if "spice_{}v_values".format(idx) in keys:
-                _new_leaf("{} voltage".format(name), _KIND_SPICE_V,
-                          "spice_{}v".format(idx), parent=parent)
-            if "spice_{}i_values".format(idx) in keys:
-                _new_leaf("{} current".format(name), _KIND_SPICE_I,
-                          "spice_{}i".format(idx), parent=parent)
-            impedance_leaf(_new_leaf, keys, name, "spice_{}v".format(idx),
-                            "spice_{}i".format(idx), parent=parent)
-
         # Lumped R/L/C ports: the same V(t)/I(t) pair. A lumped port has no mode
         # and so no port group -- it is a line element, and its two leaves sit
         # flat beside the monitors.
@@ -928,7 +907,7 @@ def build_results(doc, sim, workdir, summary):
             if leaf is not None:
                 _store_lumped_meta(leaf, meta)
 
-        # Modal ports: the V(t)/I(t) the port's own impedance sheet recorded --
+        # Waveguide ports: the V(t)/I(t) the port's own impedance sheet recorded --
         # V the modal projection of the plane E, I the Poynting-paired
         # projection of the H one cell inside it, positive into the domain. Both
         # keyed by the port's plane index, the same one its mode shapes carry.
@@ -955,23 +934,16 @@ def build_results(doc, sim, workdir, summary):
         # Snapshots (frame stacks). Capture the slice's physical extent from the
         # producing monitor so the animation can be drawn in millimetres.
         for idx, meta in enumerate(summary.get("snapshots", [])):
-            # A snapshot records a whole field as one stack per component; runs
-            # from before the merge carry a single unsuffixed stack instead.
+            # A snapshot records a whole field as one stack per component.
             comps = [c for c in meta.get("components", [])
                      if "snapshot_{}_{}_data".format(idx, c) in keys]
-            legacy = meta.get("component", "") \
-                if "snapshot_{}_data".format(idx) in keys else ""
-            if not comps and not legacy:
+            if not comps:
                 continue
             name = meta.get("name") or "Snapshot {}".format(idx)
-            leaf = _new_leaf(
-                name, _KIND_SNAPSHOT, "snapshot_{}".format(idx), legacy,
+            leaf = _new_leaf(name, _KIND_SNAPSHOT, "snapshot_{}".format(idx), "")
+            _store_snapshot_components(
+                leaf, meta.get("field", "E"), comps, meta.get("inplane", []),
             )
-            if comps:
-                _store_snapshot_components(
-                    leaf, meta.get("field", "E"), comps,
-                    meta.get("inplane", []),
-                )
             extent = _snapshot_extent(sim, name)
             if extent is not None:
                 _store_snapshot_extent(leaf, *extent)
@@ -986,8 +958,7 @@ def build_results(doc, sim, workdir, summary):
                 # Where the drawn frame's low corner sits in the world. Computed
                 # first, because everything else on this leaf is shifted by it;
                 # None (no extent, or a domain with no nodes) leaves the leaf in
-                # the old corner-relative frame, which is what a legacy leaf and
-                # its ``_geometry_outlines`` fallback already expect.
+                # the corner-relative frame ``_geometry_outlines`` falls back to.
                 world = (_store_snapshot_world(leaf, sim, extent[2], extent[3],
                                                npz[e0k][0], npz[e1k][0])
                          if extent is not None else None)
@@ -1061,7 +1032,7 @@ def build_results(doc, sim, workdir, summary):
             port_name = str(meta.get("name", "port"))
             # Name the conductor the way the user does when the port's table
             # picked it; the solver's raster-order label is what is left when
-            # nothing named it (a legacy port, or a mode no row claimed).
+            # nothing named it (a port without a table, or a mode no row claimed).
             cond = meta.get("conductor") if meta.get("driven") else None
             name = "{} mode ({})".format(
                 port_name,
@@ -1217,7 +1188,7 @@ def build_matrix_results(doc, sim, sweep_dir, ports):
             leaf.ViewObject.Visibility = True
         grp.addObject(leaf)
 
-        kinds = {pm.FAMILY_MODAL: (_KIND_PORT_V, _KIND_PORT_I),
+        kinds = {pm.FAMILY_WAVEGUIDE: (_KIND_PORT_V, _KIND_PORT_I),
                  pm.FAMILY_LUMPED: (_KIND_LUMPED_V, _KIND_LUMPED_I)}
         for drive, driven in enumerate(ports):
             row = doc.addObject("App::DocumentObjectGroupPython", "Drive")
@@ -1291,9 +1262,7 @@ def _matrix_ports_of(leaf):
 def _store_snapshot_components(leaf, field, comps, inplane):
     """Record which field (and components) a snapshot leaf's stacks hold.
 
-    The plot window offers these plus the derived magnitude; an empty
-    ``Components`` marks a pre-merge single-component leaf, which falls back to
-    its ``Component``. ``InPlane`` names the two components lying in the slice
+    The plot window offers these plus the derived magnitude. ``InPlane`` names the two components lying in the slice
     plane (in array-index order), which the quiver overlay draws as a vector.
     """
     for prop, value in (("Field", str(field)),
@@ -1411,7 +1380,7 @@ def _store_snapshot_world(leaf, sim, axis_x, axis_y, first_x_m, first_y_m):
 
     Also raises ``WorldFrame`` on the leaf, which is what tells the plot its
     stored coordinates are already world and the CAD needs no shift. A leaf
-    without it predates this and is drawn from its corner at zero, as it was.
+    without it is drawn from its corner at zero.
 
     Returns ``(x_mm, y_mm)``, or ``None`` when the domain cannot place it.
     """
@@ -1538,8 +1507,8 @@ def _store_mode_meta(leaf, meta, normal_origin_mm=0.0):
     _add("ModePosition", "App::PropertyFloat",
          float(meta.get("position", 0.0)) + float(normal_origin_mm) / _MM_PER_M)
     _add("ConductorId", "App::PropertyInteger", int(meta.get("conductor_id", 0)))
-    # The conductor the port's table named, when one did. Empty for a legacy
-    # port and for any mode no drive row claimed -- then ConductorId, the
+    # The conductor the port's table named, when one did. Empty for a port
+    # without a table and for any mode no drive row claimed -- then ConductorId, the
     # solver's own raster-order label, is all there is.
     _add("Conductor", "App::PropertyString",
          str(meta.get("conductor", "") if meta.get("driven") else ""))
@@ -1557,18 +1526,17 @@ def _store_mode_meta(leaf, meta, normal_origin_mm=0.0):
     _add("VPhase", "App::PropertyFloat", _num(meta.get("v_phase")))
     _add("Fmax", "App::PropertyFloat", float(meta.get("fmax", 0.0)))
     _add("Amplitude", "App::PropertyFloat", float(meta.get("amplitude", 1.0)))
-    _add("Fields", "App::PropertyString", str(meta.get("fields", "")))
 
 
 def _store_port_meta(obj, meta):
-    """Stash a modal port's own scalars on its group node / V-I leaves.
+    """Stash a waveguide port's own scalars on its group node / V-I leaves.
 
     ``ReferenceImpedance`` is ``Z_ref = 1/(s·G)`` -- the impedance the port's
     (V, I) pair is self-consistent against, so ``a = (V + Z_ref·I)/2`` and
     ``b = (V − Z_ref·I)/2`` are the incident and outgoing wave amplitudes. It is
     the mode's Z₀ whenever the solver derived the admittance scale (it always
     does here), but it is *this* number the two series are referenced to, so
-    this is the one stored beside them. NaN when the run predates it.
+    this is the one stored beside them. NaN when the run has none.
     """
     def _add(prop, kind, value, group="Port"):
         if not hasattr(obj, prop):
@@ -1614,7 +1582,9 @@ def _store_lumped_meta(obj, meta):
     if len(parts) > 1:
         text += " ({})".format(meta.get("topology", "series"))
     drive = str(meta.get("drive", "none"))
-    if drive != "none":
+    if drive == "spice":
+        text = "SPICE netlist {}".format(meta.get("netlist") or "?")
+    elif drive != "none":
         text += ", {} drive".format(drive)
 
     _add("PortName", "App::PropertyString", str(meta.get("name", "")))
@@ -1857,9 +1827,9 @@ if _GUI_AVAILABLE:
 
         def getIcon(self):
             obj = getattr(self, "Object", None)
-            kind = str(getattr(obj, "PortKind", "modal"))
+            kind = str(getattr(obj, "PortKind", "waveguide"))
             return _icon("port_spice.svg" if kind == "spice"
-                         else "port_modal.svg")
+                         else "port_waveguide.svg")
 
         def dumps(self):
             return None
@@ -2049,10 +2019,6 @@ if _GUI_AVAILABLE:
                 _plot_voltage(obj)
             elif kind == _KIND_CURRENT:
                 _plot_current(obj)
-            elif kind == _KIND_SPICE_V:
-                _plot_spice_voltage(obj)
-            elif kind == _KIND_SPICE_I:
-                _plot_spice_current(obj)
             elif kind == _KIND_LUMPED_V:
                 _plot_lumped_voltage(obj)
             elif kind == _KIND_LUMPED_I:
@@ -2568,18 +2534,6 @@ if _GUI_AVAILABLE:
         dialog.show()
         _register_window(dialog)
 
-    def _plot_spice_voltage(obj):
-        _plot_series(
-            obj, "voltage (V)", "SPICE port voltage vs. time", "#2ca02c",
-            quantity="V",
-        )
-
-    def _plot_spice_current(obj):
-        _plot_series(
-            obj, "current (A)", "SPICE port current vs. time", "#9467bd",
-            quantity="I",
-        )
-
     def _lumped_lines(obj):
         """A lumped port's network and its cell's gap C, as annotation lines.
 
@@ -2600,13 +2554,13 @@ if _GUI_AVAILABLE:
         return lines
 
     def _zref_lines(obj):
-        """The impedance a modal port's V/I pair is referenced to, as lines.
+        """The impedance a waveguide port's V/I pair is referenced to, as lines.
 
         Worth the corner of the figure: the pair is only half the story on its
         own -- Z_ref is what turns it into incident/outgoing wave amplitudes
         ``(V ± Z_ref·I)/2``, and it is a property of this port's own discrete
         mode, not a number to look up elsewhere. Empty when the leaf carries
-        none (a run predating it).
+        none.
         """
         z_ref = _zref_of(obj)
         return [] if z_ref is None else ["Z$_{{ref}}$ = {:.4g} Ω".format(z_ref)]
@@ -2644,7 +2598,7 @@ if _GUI_AVAILABLE:
         # the title so it is not read as an ∫E·dl monitor that happens to sit
         # on the port plane.
         _plot_series(
-            obj, "voltage (V)", "Modal port voltage vs. time", "#2ca02c",
+            obj, "voltage (V)", "Waveguide port voltage vs. time", "#2ca02c",
             annotate=_corner_note(_zref_lines(obj)), quantity="V",
         )
 
@@ -2652,7 +2606,7 @@ if _GUI_AVAILABLE:
         # Positive *into* the domain (the solver signs it that way), so V·I is
         # the power the port delivers inward.
         _plot_series(
-            obj, "current (A)", "Modal port current vs. time (into the domain)",
+            obj, "current (A)", "Waveguide port current vs. time (into the domain)",
             "#9467bd", annotate=_corner_note(_zref_lines(obj)), quantity="I",
         )
 
@@ -3603,21 +3557,17 @@ if _GUI_AVAILABLE:
         times = _load_array(workdir, key + "_times")
 
         # What this leaf can show: every recorded component plus the magnitude
-        # derived from them. Pre-merge leaves recorded one quantity and offer
-        # only that.
+        # derived from them.
         comps = [c for c in str(getattr(obj, "Components", "")).split(",") if c]
         field = str(getattr(obj, "Field", "")) or "E"
         if len(comps) > 1:
             magnitude = "|{}|".format(field)
             choices = comps + [magnitude]
-        elif comps:
+        else:
             # A scalar quantity (the electrostatic potential): there is nothing
             # to take a magnitude of, and offering |phi| would suggest otherwise.
             magnitude = None
             choices = list(comps)
-        else:
-            magnitude = None
-            choices = [str(getattr(obj, "Component", "")) or "field"]
 
         # Stacks are big, so load each component only when it is first shown
         # (the magnitude pulls in all three).
@@ -3637,8 +3587,8 @@ if _GUI_AVAILABLE:
                         total = sq if total is None else total + sq
                     _cache[choice] = None if total is None else np.sqrt(total)
                 else:
-                    suffix = "_{}_data".format(choice) if comps else "_data"
-                    _cache[choice] = _load_array(workdir, key + suffix)
+                    _cache[choice] = _load_array(
+                        workdir, "{}_{}_data".format(key, choice))
             return _cache[choice]
 
         # Open on the magnitude: it is the one view that means the same thing for
@@ -4760,7 +4710,7 @@ if _GUI_AVAILABLE:
             else:
                 drive = drives[row] if row < len(drives) else "current"
                 ik = ind_kinds[row] if row < len(ind_kinds) else ""
-                kind_text = "Current Port, {} drive, {}".format(
+                kind_text = "DC Current Port, {} drive, {}".format(
                     drive, "DC (sigma path)" if ik == "dc"
                     else "HF (PEC only)")
             cells = (name, kind_text,
@@ -4936,7 +4886,6 @@ if _GUI_AVAILABLE:
             "capacitance": _num("Capacitance"), "inductance": _num("Inductance"),
             "v_phase": _num("VPhase"),
             "fmax": float(getattr(obj, "Fmax", 0.0)),
-            "fields": str(getattr(obj, "Fields", "")),
         }
 
     def _mode_data_from_summary(workdir, meta, origins=None):
@@ -5003,7 +4952,6 @@ if _GUI_AVAILABLE:
             "inductance": _num(meta.get("inductance")),
             "v_phase": _num(meta.get("v_phase")),
             "fmax": float(meta.get("fmax", 0.0)),
-            "fields": str(meta.get("fields", "")),
         }
 
     # What the mode window's checkboxes hold, and what a plot drawn without a
@@ -5036,9 +4984,7 @@ if _GUI_AVAILABLE:
         # min corner (both build paths add that corner; see
         # :func:`_grid_origins_mm`). Prefer the real transverse coordinate
         # arrays from the runner (which honour a non-uniform grid); fall back to
-        # a constant da/db spacing for older runs, which is also the one case
-        # left drawing from zero -- a run predating the coordinate arrays has
-        # nothing to say where its plane was.
+        # a constant da/db spacing from zero if they do not match the data.
         #
         # φ and the PEC mask are **node**-indexed -- ``phi[i, j]`` is the
         # potential at node ``(a[i], b[j])`` -- and the runner's arrays are the
@@ -5046,8 +4992,6 @@ if _GUI_AVAILABLE:
         # sample positions (``_edges_from_centres`` builds midpoint edges around
         # whatever it is handed), so nothing here cares which lattice they name;
         # what matters is that they are the lattice the data is actually on.
-        # Runs saved before that was fixed carry cell centres instead and plot
-        # skewed on a graded mesh -- re-run the port to redraw them straight.
         #
         # The E components are the one thing still half a cell out: ``Ea[i]`` is
         # the field on the *edge* from node i to node i+1, so drawing it at node
@@ -5195,8 +5139,6 @@ if _GUI_AVAILABLE:
             lines.append("v = {:.4g} m/s ({:.1f}% c)".format(vph, 100.0 * vph / c0))
         if fmax > 0:
             lines.append("f_max = {:.4g} GHz".format(fmax / 1.0e9))
-        if data["fields"]:
-            lines.append("inject: {}".format(data["fields"]))
 
         ax.text(0.02, 0.98, "\n".join(lines), transform=ax.transAxes,
                 va="top", ha="left", fontsize=8,

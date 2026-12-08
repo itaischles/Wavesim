@@ -23,7 +23,7 @@ invariants at risk, each of which fails silently:
    cosmetic problem -- it is a run that dies at ``init_cpml``. The snapper has
    to drop those lines, and the shell has to be the coarse target even where
    the interior is refined far below it.
-3. **A face that does not absorb takes no shell.** A PEC face and a modal-port
+3. **A face that does not absorb takes no shell.** A PEC face and a waveguide-port
    face own their own boundary; taking cells from them would move the wall the
    port plane has to cut.
 

@@ -31,8 +31,7 @@ been in circulation:
 
 * **No series kappa/2.** A 25 ohm resistor presenting ``R + kappa/2`` = 58 ohm
   would read 17.3 mS; it reads 40.000 mS. (The ``Z + kappa/2`` wording in
-  LineSource's docstring was wrong and is now corrected; TEMPort's spectral sweep
-  had already reached the same conclusion by a different route.)
+  LineSource's docstring was wrong and is now corrected.)
 * **No parallel cell capacitance either.** ``C_par`` comes out at ~0.001 fF
   against a C_cell of 7.08 fF. The cell's capacitance is *background* — it is
   there with or without the element, in both runs, and so is not part of what the

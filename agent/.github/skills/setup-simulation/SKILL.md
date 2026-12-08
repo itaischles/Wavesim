@@ -1,6 +1,6 @@
 ---
 name: setup-simulation
-description: 'Set up a Wavesim simulation on a built FreeCAD model: solver mode, materials and assignment of every solid, domain padding and PML/PEC boundaries, mesh and refinement, sources and waveforms, lumped/modal/SPICE ports, probes, snapshots, energy/voltage/current monitors, electrostatic potentials, magnetostatic currents (Set Current loops, Current Ports), port matrix; then validate_setup, voxel and cross-section previews, cost estimate and the run approval gate. Use after the model is confirmed, or when materials, excitation, monitors, mesh or boundaries change.'
+description: 'Set up a Wavesim simulation on a built FreeCAD model: solver mode, materials and assignment of every solid, domain padding and PML/PEC boundaries, mesh and refinement, sources and waveforms, lumped and waveguide ports (waveform or SPICE drive), probes, snapshots, energy/voltage/current monitors, electrostatic potentials, magnetostatic currents (Set Current loops, DC Current Ports), port matrix; then validate_setup, voxel and cross-section previews, cost estimate and the run approval gate. Use after the model is confirmed, or when materials, excitation, monitors, mesh or boundaries change.'
 ---
 
 # Simulation setup
@@ -58,27 +58,28 @@ Log), or when setup items change. If the approval is missing, go back to
    `cell_size="=DX"`; graded grid with `nonuniform=true`, `max_grading`,
    `min_cell_size`, `curvature_refinement`; `refine_body(body, cells=[nx,ny,nz])`
    for thin/critical bodies (needs the non-uniform grid). Electrostatic and
-   magnetostatic: `cells_per_feature`; a Current Port's gap needs at least one
+   magnetostatic: `cells_per_feature`; a DC Current Port's gap needs at least one
    whole cell. Check `mesh_info` (cells, dt, steps).
 6. **Excitation** (FDTD) — per SPECS:
    - point source `add_source(component, position, excitation)`;
    - beam `add_gaussian_beam(face, angle, waist, directional, excitation)`;
    - lumped port `add_lumped_port(plus/minus terminals or points, resistance,
-     inductance, capacitance, topology, drive, excitation)`;
-   - modal TEM port, waveform drive: `add_modal_port(face, conductors,
+     inductance, capacitance, topology, drive, excitation)`; `drive="spice"`
+     with `netlist=...` replaces the R/L/C network with an ngspice circuit;
+   - waveguide (TEM) port, waveform drive: `add_waveguide_port(face, conductors,
      excitation, bounds)` — the face becomes the port itself (no PML, no PEC,
      no background gap there; set that face's spacing 0 and let the line end on
      it);
-   - SPICE: `add_spice_line_port(curve|points, netlist, ...)` or
-     `add_modal_port(drive_mode="spice", netlist=...)` — the SPICE modal drive
-     is a launch on an interior plane and its face is **forced to PML** (the
-     line must continue into the absorber). The netlist must be a file the user
-     provides inside the project (the agent cannot write it).
+   - SPICE: `add_lumped_port(drive="spice", netlist=...)` or
+     `add_waveguide_port(drive_mode="spice", netlist=...)` — the netlist drives
+     the one conductor row with `drive=True`; the face stays the port (no PML).
+     The netlist must be a file the user provides inside the project (the agent
+     cannot write it).
    - Retune later with `set_excitation(object, excitation, index)`.
    **Excitation dict:** `{"type": "gaussian"|"gaussian_sine"|"sine"|"sinusoid"|"rect", ...}`
    with only the keys the type uses: `fmax` [Hz] (gaussian bandwidth,
    gaussian_sine envelope), `frequency` [Hz] (sine, sinusoid, gaussian_sine
-   carrier), `amplitude` (all; modal port: forward-wave volts; lumped drive: V or
+   carrier), `amplitude` (all; waveguide port: forward-wave volts; lumped drive: V or
    A), `phase` [deg] (sine, sinusoid, gaussian_sine), `ramp_cycles` (sinusoid),
    `start_time`, `rise_time`, `flat_time`, `fall_time` [s] (rect). Values may be
    `"=PARAM"`.

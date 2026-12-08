@@ -171,12 +171,13 @@ def test_coax_propagation_velocity_matches_fill():
     """
     eps_r = 2.3
     n, nz, f_max = 32, 256, 40e9
-    k_src, k_p1, k_p2 = 24, 70, 200
+    k_src, k_p1, k_p2 = 1, 70, 200
 
     grid, ds = _coax_grid(n, eps_r, nz=nz)
     mode = solve_tem_modes(grid, normal='z', position=k_src * ds,
                            compute_params=True)[0]
-    src = mode.to_source(ws.GaussianPulse.for_fmax(f_max), fields='EH')
+    launch = ws.WaveguidePort(mode, amplitude=1.0, face='z0',
+                              waveform=ws.GaussianPulse.for_fmax(f_max))
 
     c = 0.5 * n * ds
     i_p = int((c + 0.5 * (R_IN + R_OUT)) / ds)
@@ -184,9 +185,9 @@ def test_coax_propagation_velocity_matches_fill():
     probes = [ws.FieldProbe(component='Ex', x=i_p * ds, y=j_p * ds, z=k * ds)
               for k in (k_p1, k_p2)]
 
-    cpml = ws.init_cpml(grid, faces=('z0', 'z1'))
-    sim = ws.Simulation(grid, cpml=cpml, sources=[src], monitors=probes,
-                        backend='numpy')
+    cpml = ws.init_cpml(grid, faces=('z1',))
+    sim = ws.Simulation(grid, cpml=cpml, monitors=probes, backend='numpy')
+    sim.add_boundary(launch)
     v_true = C0 / np.sqrt(eps_r)
     sim.run(int(1.6 * (k_p2 - k_src) * ds / v_true / grid.dt))
 

@@ -4,8 +4,8 @@ mode_solver.py — 2D TEM (transverse electromagnetic) mode solver.
 Given a grid face (or a rectangular subset of one), this finds the PEC conductor
 cross-sections lying on that plane and solves the transverse-static field of each
 TEM mode the structure supports. The resulting :class:`TEMMode` carries the 2D
-transverse E (and H) profiles, which can be scaled and launched as an input port
-via :meth:`TEMMode.to_source`.
+transverse E (and H) profiles, which a
+:class:`~wavesim_solver.sources.WaveguidePort` uses to terminate and drive a face.
 
 Physics
 -------
@@ -19,7 +19,7 @@ disjoint conductors supports *M − 1* independent TEM modes. We pick one conduc
 
 The magnetic field follows from the TEM relation ``H_t = (n̂ × E_t) / η`` with the
 local wave impedance ``η = η₀·√(μ_r/ε_r)`` and ``n̂`` the +propagation direction,
-giving the H profile needed to launch a directional (one-way) wave.
+giving the H profile a waveguide port's impedance sheet writes.
 
 Per mode we also report the (per-unit-length) capacitance, inductance, phase
 velocity, effective permittivity and characteristic impedance, obtained from the
@@ -46,7 +46,7 @@ connected-conductor labelling (:func:`scipy.ndimage.label`).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Tuple
+from typing import Dict, List, Tuple
 import warnings
 
 import numpy as np
@@ -68,7 +68,7 @@ from wavesim_solver.pec import (build_pec_edge_masks, build_conformal_edge_masks
 # For each propagation normal we record, in slice (a, b) order:
 #   axes   — the two transverse axis letters,
 #   ds     — attribute names of the two scalar cell sizes (min width per axis;
-#            kept for legacy display only — the solve uses the per-cell arrays),
+#            used for display only — the solve uses the per-cell arrays),
 #   dp     — attribute names of the two primary-width arrays (per-cell widths),
 #   cen    — attribute names of the two cell-center coordinate arrays,
 #   node   — attribute names of the two node-coordinate arrays (length N+1),
@@ -129,7 +129,7 @@ _NORMAL_CFG = {
 # actually applies (:func:`wavesim_solver.pec.build_conformal_edge_masks`), and not from
 # the fractions directly; the two agree wherever the geometry genuinely cuts.
 #
-# Every weight below is the legacy weight times an open fraction, so a grid
+# Every weight below is the staircase weight times an open fraction, so a grid
 # whose fractions are all 1.0 reproduces the staircase assembly bit-for-bit on
 # any mesh (``tests/test_conformal_mode_solver.py``).
 # ====================================================================== #
@@ -157,7 +157,7 @@ def _plane_open_fractions(grid: FDTDGrid, cfg: dict, normal: str, k: int):
     """``(f_a, f_b)`` open fractions of the two transverse E edges on the plane.
 
     ``(None, None)`` when the grid carries no cut-cell geometry, which is the
-    single switch between the conformal and the legacy assembly.
+    single switch between the conformal and the staircase assembly.
     """
     if not grid.is_conformal:
         return None, None
@@ -233,7 +233,7 @@ def port_plane_pinned_nodes(grid: FDTDGrid, normal: str, k: int) -> np.ndarray:
     unconstrained; what it holds instead is the mode's induced **surface
     charge**, physically real and nonzero. That is harmless in the bulk, where
     the leapfrog carries it, and is the whole problem on a
-    :class:`~wavesim_solver.sources.ModalPort`'s ghost-H plane, where there is no
+    :class:`~wavesim_solver.sources.WaveguidePort`'s ghost-H plane, where there is no
     leapfrog to carry it. A pin computed from a *different* rule than the solve
     used misses exactly the nodes the two disagree about, which is where the
     residual is.
@@ -254,12 +254,12 @@ def port_sheet_divergence(mode, grid: FDTDGrid) -> float:
     Zero free nodes (a plane that is all conductor) returns 0.0.
 
     This is the *defining* property of a modal sheet, not a diagnostic of one.
-    :class:`~wavesim_solver.sources.ModalPort` overwrites the tangential ``H`` on its
+    :class:`~wavesim_solver.sources.WaveguidePort` overwrites the tangential ``H`` on its
     ghost plane every step, so that plane runs open loop: what the next Ampère
     update deposits there can never act back on the ``H`` that produced it, and
     what it deposits is exactly this divergence. At a *pinned* node the residual
     is the mode's induced surface charge — physically real, and held down
-    separately (see :meth:`~wavesim_solver.sources.ModalPort.apply_post_E` and
+    separately (see :meth:`~wavesim_solver.sources.WaveguidePort.apply_post_E` and
     :func:`~wavesim_solver.pec.build_conformal_edge_masks`). At a **free** node there is
     nothing to hold it and nothing that should be there: the mode solver's
     Laplacian drove ``∇_t·(ε ê)`` to round-off at precisely those nodes. So a
@@ -363,12 +363,12 @@ def numerical_velocity(v: float, dn: float, dt: float,
 
 def _launch_time_shift(dt: float, dn: float, v: float,
                        frequency: float = None) -> float:
-    """Time shift (s) for the H sheet of a directional launch, ``≤ 0``.
+    """E↔H space-time offset (s) of a port's ghost-H sheet, ``≤ 0``.
 
     ``dt/2`` undoes the leapfrog stagger (E and H are stored half a step apart);
-    ``dn/(2·v)`` undoes the half-cell the H sheet sits behind the E plane. With
-    the sheet placed *behind*, the two subtract, so the result is negative for
-    any stable Courant number and only past drive values are needed.
+    ``dn/(2·v)`` undoes the half-cell the H sheet sits behind the E plane. The
+    two subtract, so the result is negative for any stable Courant number and
+    only past samples are needed.
     """
     if v is None or v <= 0.0:
         v = C0
@@ -405,7 +405,7 @@ class TEMMode:
     # Length (Na+1, Nb+1); the true cell boundaries along each transverse axis.
     # Carried so a non-uniform mesh plots with correct physical extents (viz)
     # rather than assuming the constant da/db above. ``None`` ⇒ derive a uniform
-    # ruler from da/db (legacy).
+    # ruler from da/db.
     a_nodes: np.ndarray = None
     b_nodes: np.ndarray = None
 
@@ -414,55 +414,6 @@ class TEMMode:
     impedance: float = None           # Z₀ (Ω)
     v_phase: float = None             # phase velocity (m/s)
     eps_eff: float = None             # effective permittivity (C / C_air)
-
-    def to_source(self, waveform: Callable[[float], float],
-                  amplitude: float = 1.0, fields: str = 'EH'):
-        """Build an amplitude-calibrated source that launches this mode.
-
-        Parameters
-        ----------
-        waveform : Callable[[float], float]
-            Temporal profile (e.g. a :class:`~wavesim_solver.sources.GaussianPulse`).
-        amplitude : float
-            Forward-wave voltage in volts. The mode is normalised to a 1 V drive,
-            so ``amplitude=1`` launches a wave a downstream
-            :class:`~wavesim_solver.monitors.VoltageMonitor` reads as ``waveform(t)``
-            volts; scale it for any other level.
-        fields : str
-            ``'EH'`` (default) launches a directional (one-way, +normal) wave with
-            the paired E and H sheets; ``'E'`` drives only the E footprint, a
-            simpler bidirectional launch that radiates both ways.
-
-        Notes
-        -----
-        The launch is *calibrated* — it impresses the modal current that a matched
-        line turns into ``amplitude·waveform(t)`` volts forward, using the same
-        current kernel a :class:`~wavesim_solver.sources.TEMPort` uses
-        (:meth:`build_port_kernel`), so the amplitude is correct on any grid or
-        fill permittivity. (The earlier engine wrote the mode profile straight
-        into the field arrays, ignoring the FDTD update coefficient, and came out
-        √ε_r / S_c too large.)
-
-        The directional (``'EH'``) launch reuses the port's corrected sheet
-        pairing: the paired ``H = (n̂ × E)/η`` sheet sits one cell *behind* the E
-        plane and is driven by the impressed current lagged onto its own
-        space-time sample point, so the backward lobe cancels rather than merely
-        shrinking. That places the port plane one cell inside the domain — a mode
-        solved against a boundary (``position`` on the domain edge) has no room
-        for the H sheet; move it at least one cell in. A waveform advertising a
-        ``center_frequency`` (e.g. :class:`~wavesim_solver.sources.Sinusoid`) tunes the
-        lag to the numerical phase velocity at that frequency.
-
-        Unlike a :class:`~wavesim_solver.sources.TEMPort`, this is a pure soft source: it
-        launches but does not absorb the returning wave. Use a ``TEMPort`` (a
-        matched Thévenin drive) when you also want the port to terminate.
-        """
-        from wavesim_solver.sources import _ModalLaunch  # local import avoids a cycle
-        if 'E' not in fields:
-            raise ValueError("fields must contain 'E' (an H-only launch is not "
-                             "a valid source).")
-        return _ModalLaunch(self, waveform, amplitude=amplitude,
-                            directional=('H' in fields))
 
     def _staggered_port_fields(self, grid: FDTDGrid):
         """Discrete (Yee-staggered) transverse mode fields for the port kernel.
@@ -474,7 +425,7 @@ class TEMMode:
         the discretisation that makes ``ê`` a null vector of the grid's transverse
         divergence — the collocated ``np.gradient`` field in ``self.E`` is not, and
         injecting it charges the domain. ``Ĥ = (n̂ × ê)/η`` is rebuilt from the same
-        staggered ``ê`` so the directional E/H pairing stays consistent.
+        staggered ``ê`` so the port's E/H pairing stays consistent.
 
         Under conformal PEC the divisor becomes the **open** edge length
         ``f·d``: ``ê·L = -Δφ`` is precisely the condition that makes the
@@ -552,7 +503,7 @@ class TEMMode:
         # transverse ε agree and silently wrong where they do not, in the one way
         # that matters most: it puts a jump in ``ĥ`` that ``ê`` has no matching
         # jump for, so ``∇_t·ĥ`` stops vanishing even though ``∇_t·(ε ê)`` still
-        # does. On a ModalPort's ghost plane that leftover is what integrates.
+        # does. On a WaveguidePort's ghost plane that leftover is what integrates.
         eps = _eps_arrays(grid)
         mu_a = _slice(getattr(grid, cfg['mu']), self.normal, k)
         eta_a, eta_b = (ETA0 * np.sqrt(mu_a / np.where(e > 0, e, 1.0))
@@ -571,7 +522,7 @@ class TEMMode:
 
     def numerical_admittance_scale(self, grid: FDTDGrid) -> float:
         """Discrete numerical-admittance correction ``s`` for a modal impedance
-        sheet (:class:`~wavesim_solver.sources.ModalPort`).
+        sheet (:class:`~wavesim_solver.sources.WaveguidePort`).
 
         A matched impedance sheet writes ghost H ``= s·(1/η)·(n̂×ê)·V``. For the
         continuum mode ``s = 1`` exactly; on the grid it departs from 1 only
@@ -609,14 +560,14 @@ class TEMMode:
         r = 1.05, 4.5% at r = 1.10, measured identical on both paths. That is
         the same failure the paragraph above describes, arrived at down a
         different road, and the homogeneous ``s = 1`` invariant is what catches
-        it (``tests/test_tem_port_nonuniform.py``).
+        it (``tests/test_waveguide_port.py``).
 
         Requires the mode's ``impedance`` (solve with ``compute_params=True``).
         """
         if self.impedance is None or not self.impedance > 0:
             raise ValueError(
                 "numerical_admittance_scale needs the mode's Z₀; solve with "
-                "compute_params=True or pass admittance_scale= to ModalPort.")
+                "compute_params=True or pass admittance_scale= to WaveguidePort.")
         cfg = _NORMAL_CFG[self.normal]
         E_stag, _H = self._staggered_port_fields(grid)
         k = self.slice_index
@@ -656,118 +607,27 @@ class TEMMode:
             raise ValueError("Mode has no transverse E energy; cannot scale.")
         return 1.0 / (self.impedance * G)
 
-    def build_port_kernel(self, grid: FDTDGrid, *,
-                          directional: bool = True,
-                          frequency: float = None) -> dict:
-        """Compile this mode into a distributed lumped-port kernel.
+    def modal_voltage_weights(self, grid: FDTDGrid) -> dict:
+        """Per-edge weights of the modal voltage read-back on the mode plane.
 
-        The modal generalisation of
-        :meth:`wavesim_solver.sources.LineSource._build_port`: it replaces the straight
-        p0→p1 path with the frozen transverse mode profile, so a
-        :class:`~wavesim_solver.sources.TEMPort` / :class:`~wavesim_solver.sources.SpicePort`
-        can still expose a single scalar ``(V, I)`` pair to a circuit / SPICE
-        solve. With ``Ê`` the 1 V-normalised modal E profile and
-        ``S = Σ ε_r Ê²`` summed over the transverse-plane cells (both components):
+        With ``Ê`` the 1 V-normalised staggered E profile
+        (:meth:`_staggered_port_fields`) and ``S = Σ ε_r Ê²`` summed over the
+        plane's edges (both components), the modal voltage is the ε-weighted
+        overlap projection
 
-        * **voltage read-back** ``V* = Σ (ε_r Ê / S)·E`` — an ε-weighted overlap
-          projection: reads 1 V for the pure mode and rejects non-modal content;
-        * **current injection** ``E += κ·Ê·I`` — launches the mode shape;
-        * **modal self-coupling** ``κ = dt / (ε₀·Σ_c dV_c·ε_r·Ê_c²)`` — ohms, the
-          change in ``V*`` per unit injected current per step. ``dV_c`` is the
-          **dual-cell volume** at edge ``c``: the edge's own length (a *primary*
-          width) times its Ampere face, whose two transverse sides are the
-          node-centred *dual* widths
-          (:meth:`~wavesim_solver.grid.FDTDGrid.node_dual_widths`) — the very divisors
-          :func:`wavesim_solver.update.update_E` applies to the H differences, and the
-          same pairing :func:`_face_coefs` builds φ with. On a uniform grid
-          ``dV_c`` is the constant ``dx·dy·dz`` and this reduces to the old
-          ``κ = dt/(ε₀·dV·S)``; on a rectilinear mesh each edge carries its own
-          volume so κ tracks the local spacing.
+            ``V* = Σ (ε_r Ê / S)·E``
 
-          Writing all three as primary widths, as this did, is the same number
-          on a uniform grid and half a cell out of step on a graded one. What it
-          costs is not a second-order slip: ``Sv`` is the port's terminal
-          capacitance ``C/ε₀`` only through the summation by parts
-          ``Σ dV·ε_r·Ê² = Σ (ε_r Ê·A_dual)·(Ê·L_prim) = Q_signal`` — which needs
-          ``dV`` to *factorise* into the update's own Ampere face times the edge
-          length, and which the mode's transverse divergence-freedom then
-          collapses onto the conductors. Break the factorisation and the sum
-          stops being a charge: the port deposits ``I·(Sv_dual/Sv_primary)`` on
-          the signal conductor while reporting ``I`` to the circuit. Measured on
-          a coax graded 1.05 per cell on every axis, that is 4.7% of the current
-          simply missing; 7.7% at 1.06-1.10. That the energy weight and the
-          injection divisor want the *same* volume is the identity above, not an
-          analogy with :meth:`~wavesim_solver.sources.LineSource._build_port`.
+        which reads 1 V for the pure mode and rejects non-modal content.
 
-          ``f_open`` (cut cells) passes straight through this: the conformal
-          operator scales only the centre distance down to the open edge length
-          and leaves the dual face area full, so the volume it wants is
-          ``f·L_prim·A_dual`` — the same ``f`` scaling of the same dual volume.
-
-        The returned dict mirrors ``LineSource._build_port`` (``edges``/``kappa``)
-        so the existing time-centred (Piket-May) injection runs unchanged. When
-        ``directional`` the same scalar also drives the paired H sheet
-        ``H += κ·Ĥ·I``, biasing energy into +normal. That term is added *after*
-        the implicit ``V*→I`` solve, so it does not enter κ or the stability
-        condition ``κ/2 < Z₀``.
-
-        Placing that H sheet correctly is what makes the launch one-way. The two
-        sheets cancel backwards only if they represent the *same* incident wave,
-        and on a Yee grid they do not sample it at the same point: ``H`` sits
-        half a cell along the normal from ``E`` and half a timestep away in the
-        leapfrog. Both offsets are corrected here:
-
-        * the sheet goes at ``k-1``, i.e. half a cell **behind** the E plane
-          relative to +normal propagation (``H`` is stored at ``+½`` cell, so
-          index ``k-1`` lands at ``-½``). Behind rather than ahead is what makes
-          the required time shift *negative*, so a circuit-driven port can build
-          it from past currents instead of future ones;
-        * ``h_tau = dt/2 - dn/(2·v)`` (seconds, ≤ 0 for any stable Courant
-          number) is returned for the caller to apply to the H drive.
-
-        Measured backward rejection on a 1D vacuum test: ≈ -18 dB uncorrected,
-        ≈ -150 dB with both offsets applied. The E/H *amplitude* ratio needs no
-        correction — the continuum ``1/η`` is right to within 0.3% across
-        Courant numbers 0.3-0.99 and 10-40 cells per wavelength.
-
-        Parameters
-        ----------
-        directional : bool
-            Build the paired H sheet for a one-way launch.
-        frequency : float, optional
-            Drive frequency (Hz) used to evaluate the *numerical* phase velocity
-            in ``h_tau``. Omit for a broadband drive: the continuum velocity is
-            then used, which is a weak approximation here (``h_tau`` varies only
-            ~3% over a 4× frequency range) and still rejects to roughly -55 dB.
+        Returns ``{component: (ii, jj, kk, w)}``: grid indices of the plane's
+        nonzero edges and their weights ``w = ε_r Ê / S`` (metres).
         """
         cfg = _NORMAL_CFG[self.normal]
         eps_of = _eps_by_component(grid)
         k = self.slice_index
-
-        # Port fields are the DISCRETE (Yee-staggered) mode, not the collocated
-        # ``self.E`` used for plotting / per-unit-length energy. Building ê as a
-        # forward difference of φ landed on the Yee edges makes it an exact null
-        # vector of the grid's transverse divergence (∇·(ε ê) = 0 to round-off in
-        # the dielectric), so ``E += κ·ê·I`` deposits NO charge — even under a
-        # DC-containing pulse. The collocated centred-gradient field is ~20%
-        # divergent on the Yee grid and would slowly charge the domain. See
-        # :meth:`_staggered_port_fields`.
-        E_stag, H_stag = self._staggered_port_fields(grid)
-
-        # Gather nonzero plane cells per E component. ``S = Σ ε_r Ê²`` normalises
-        # the read-back projection (dimensionless, so V*=1 for the pure mode);
-        # ``Sv = Σ dV_c ε_r Ê²`` volume-weights the energy for κ. ``dV_c`` is the
-        # per-edge DUAL volume update_E integrates Ampere's law over — primary
-        # along the edge's own axis, node-centred dual across it — which is what
-        # makes Sv the port's terminal charge and not merely an energy. On a
-        # uniform grid Sv = dV·S.
-        prim = {'x': grid.dxp, 'y': grid.dyp, 'z': grid.dzp}
-        dual = {ax: grid.node_dual_widths(ax) for ax in 'xyz'}
+        E_stag, _ = self._staggered_port_fields(grid)
         gathered = {}
         S = 0.0
-        Sv = 0.0
-        f_open = dict(zip(cfg['E'],
-                          _plane_open_fractions(grid, cfg, self.normal, k)))
         for comp in cfg['E']:
             Ehat2d = E_stag[comp]
             a, b = np.nonzero(Ehat2d)
@@ -776,46 +636,14 @@ class TEMMode:
             ii, jj, kk = _plane_to_grid(self.normal, k, a, b)
             Ehat = Ehat2d[a, b]
             epsr = eps_of[comp][ii, jj, kk]
-            own = comp[1]                                  # 'x' / 'y' / 'z'
-            wid = {ax: (prim if ax == own else dual)[ax] for ax in 'xyz'}
-            dV_c = wid['x'][ii] * wid['y'][jj] * wid['z'][kk]
-            if f_open[comp] is not None:   # cut cells store energy only where open
-                dV_c = dV_c * f_open[comp][a, b]
-            gathered[comp] = (ii, jj, kk, Ehat, epsr)
+            gathered[comp] = (ii, jj, kk, epsr * Ehat)
             S += float(np.sum(epsr * Ehat ** 2))
-            Sv += float(np.sum(dV_c * epsr * Ehat ** 2))
-        if not gathered or S <= 0.0 or Sv <= 0.0:
+        if not gathered or S <= 0.0:
             raise ValueError(
-                "TEM mode has no transverse E energy on the plane; cannot build "
-                "a port kernel.")
-
-        kappa = grid.dt / (EPS0 * Sv)
-        edges = {}
-        for comp, (ii, jj, kk, Ehat, epsr) in gathered.items():
-            w = epsr * Ehat / S            # projection weight (metres)
-            coef = kappa * Ehat            # E-injection coefficient
-            edges[comp] = (ii, jj, kk, w, coef)
-
-        hedges = {}
-        h_tau = 0.0
-        if directional:
-            if k < 1:
-                raise ValueError(
-                    f"A directional launch needs its H sheet one cell behind the "
-                    f"E sheet, but the mode plane sits at {self.normal}-index "
-                    f"{k}. Move the port at least one cell into the domain.")
-            dn = float(_normal_width(grid, self.normal)[k - 1])
-            h_tau = _launch_time_shift(grid.dt, dn, self.v_phase, frequency)
-            for comp in cfg['H']:
-                Hhat2d = H_stag[comp]
-                a, b = np.nonzero(Hhat2d)
-                if a.size == 0:
-                    continue
-                ii, jj, kk = _plane_to_grid(self.normal, k - 1, a, b)
-                hedges[comp] = (ii, jj, kk, kappa * Hhat2d[a, b])
-
-        return {'edges': edges, 'kappa': kappa, 'hedges': hedges,
-                'h_tau': h_tau, 'z0': self.impedance}
+                "TEM mode has no transverse E energy on the plane; cannot read "
+                "back a modal voltage.")
+        return {comp: (ii, jj, kk, we / S)
+                for comp, (ii, jj, kk, we) in gathered.items()}
 
 
 # ====================================================================== #

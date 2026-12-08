@@ -27,7 +27,7 @@ Section 8.2:
   bare E sheet that radiates both ways, half of it into the absorber behind.
 
 On OK the launch face is set to PML, and the Domain panel shows it as
-`Port / beam (absorbing)` ([Section 6.2](06-domain-and-mesh.md#62-boundary-conditions)). The beam starts from a plane one
+`Gaussian beam (absorbing)` ([Section 6.2](06-domain-and-mesh.md#62-boundary-conditions)). The beam starts from a plane one
 absorber depth inside the face, and the absorber behind it takes the backward
 radiation.
 
@@ -71,28 +71,29 @@ absolute value is needed.
 
 ## A.2 SPICE co-simulation
 
-A SPICE port couples the full-wave run to a circuit in ngspice. The two advance
-together: at each time step the circuit sees the port as a voltage source,
-taken from the fields, behind a small series resistance, and returns the
-current that flows, which the port injects into the grid. This suits a
-nonlinear or many-component circuit. A plain R, L or C belongs in a lumped port
-([Section 8.4](08-full-wave.md#84-lumped-ports)), which needs no ngspice. SPICE ports need `PySpice` and the
-ngspice shared library, whose path is set in Settings ([Section 2.3](02-installation-and-setup.md#23-the-settings-dialog)).
+A SPICE drive couples the full-wave run to a circuit in ngspice. The two
+advance together: at each time step the circuit sees the port as a voltage
+source, taken from the fields, behind a small series resistance, and returns
+the current that flows, which the port injects into the grid. This suits a
+nonlinear or many-component circuit. A plain R, L or C needs no ngspice: give
+it to the lumped port's own network ([Section 8.4](08-full-wave.md#84-lumped-ports)). A SPICE drive needs `PySpice`
+and the ngspice shared library, whose path is set in Settings ([Section 2.3](02-installation-and-setup.md#23-the-settings-dialog)).
 
-There are two ways to attach a circuit:
+Two kinds of port take a SPICE drive:
 
-- **SPICE line port.** <kbd>Add SPICE Line Port</kbd> creates a straight port
-  across a gap, like a lumped port. Its line comes from a sketch: draw a
-  two-point sketch and drag it onto the port in the tree, or choose it under
-  `Port curve:`. The start of the sketch is the `+` terminal. A port without a
-  sketch is skipped at run time, with a message in the Report view.
-- **SPICE drive of a modal port.** In the Modal Port panel, set `Drive:` to
-  `External SPICE circuit`. The circuit then drives the mode of the
-  cross-section. Unlike the waveform drive, the launch is from a plane just
-  inside the face, and the face is set to PML (`Port / beam (absorbing)`), so
-  carry the line straight out through the face ([Section 6.3](06-domain-and-mesh.md#63-position-of-the-absorber)). The conductor
-  table is hidden, and `Inject fields:` chooses **E and H (directional)** or
-  `E only (bidirectional)`.
+- **Lumped port.** In the Lumped Port panel, set `Drive:` to
+  `External SPICE circuit`. The circuit takes the place of the R/L/C network,
+  whose rows are hidden; the port line comes from the two terminals as for any
+  lumped port ([Section 8.4](08-full-wave.md#84-lumped-ports)), the `+` terminal being the netlist's plus node.
+- **Waveguide port.** In the Waveguide Port panel, set `Drive:` to
+  `External SPICE circuit`. The circuit is connected across the port plane: it
+  drives the mode of the conductor ticked under **Drive** in the conductor table,
+  whose waveform columns are hidden, and every other row still terminates its
+  own mode. Tick exactly one row. The face is still the port, as with the
+  waveform drive: no PML, no PEC wall, no background spacing, and exact at DC
+  ([Section 8.3](08-full-wave.md#83-waveguide-ports)). A matched generator in the netlist, an EMF behind a
+  resistance equal to the port's $Z_0$, launches half its EMF as the forward
+  wave and absorbs what returns, as a real matched source does.
 
 Both take the same three rows: `Netlist:`, with a <kbd>Browse…</kbd> button;
 `Node + :`, default **port1p**; and `Node - :`, default **0**. The netlist must
@@ -106,7 +107,7 @@ follow four rules:
    `.ac`, `.op`, `.print`, `.meas`, `.end` and the like) are removed, and a
    transient stepped at the FDTD time step is added. The first line is the
    title, as in any SPICE deck.
-4. **One netlist drives one port.** Several SPICE ports run separate circuits,
+4. **One netlist drives one port.** Several SPICE-driven ports run separate circuits,
    not one shared circuit.
 
 A netlist that satisfies all four, for a 1 V pulse generator with 50 Ω source
@@ -124,7 +125,7 @@ D1  port1p  0       DLIM
 
 Node `port1p` and ground exist, and `port1p` reaches ground through `R1` and
 `V1`. The `.tran` and `.end` lines are removed at run time, so the same file
-still runs on its own in ngspice. Each SPICE port records its voltage and
+still runs on its own in ngspice. Each SPICE-driven port records its voltage and
 current ([Section 11.1](11-results.md#111-the-results-tree)). Two properties appear only in the property editor, both
 **off**: `UseInitialConditions` starts the transient from the netlist's initial
 conditions instead of its DC solution, and `InvertPortCurrent` reverses the
@@ -145,7 +146,7 @@ once per selected port, driving that port while every other source in the
 document is silenced. The geometry is voxelised once for the whole sweep; only
 the solve repeats.
 
-Waveform-driven modal ports, one entry per conductor row, and lumped ports can
+Waveform-driven waveguide ports, one entry per conductor row, and lumped ports can
 take part. The command opens the `Wavesim: Port Matrix` dialog, which lists
 them with every one ticked, states the size and cost
 (`N ports → an N×N matrix, N solver runs.`), and starts with
@@ -193,7 +194,7 @@ linear network, and the matrix there is not to be trusted.
 > cell capacitance ([Section 8.4](08-full-wave.md#84-lumped-ports)). No equivalent circuit, T or Π, is fitted to
 > it. It is not an $S$-parameter matrix; the results exporter derives one from
 > it, against a chosen reference impedance, and writes it as a Touchstone file
-> ([Section C.3](c-scripting-and-agent-bridge.md#c3-the-results-exporter)). A document that contains a SPICE port is refused, because a
+> ([Section C.3](c-scripting-and-agent-bridge.md#c3-the-results-exporter)). A document that contains a SPICE-driven port is refused, because a
 > circuit-driven source cannot be silenced between runs.
 
 [Contents](README.md) · Previous: [12 How the workbench uses the solver](12-workbench-and-solver.md) · Next: [Appendix B: Files a run writes](b-run-files.md)

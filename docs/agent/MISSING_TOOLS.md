@@ -10,12 +10,12 @@ agent does meanwhile.
 | # | Missing tool / capability | Why it matters | Suggested inputs / outputs | Agent behaviour meanwhile |
 |---|---|---|---|---|
 | 1 | **Blocking progress wait** — e.g. `get_progress(run_id, wait_s=30)` / `get_sweep_progress(..., wait_s=...)` that returns when the state/percent changes or after `wait_s` | The agent's tool set has no sleep/wait; it cannot poll a run every 10–30 s without spinning | `wait_s` (≤ 120), returns the same payload plus `changed: bool` | Checks once or twice after starting, then reports on request ("status?"). Stuck detection is approximate. |
-| 2 | **Modal-port "Compute Mode"** (TEM mode solve + preview + Z0 before a run) | Lets the user verify the port mode/impedance before spending a run | `compute_port_mode(port)` → image + Z0 per conductor | Uses a short `steps` run; mode plots appear in the export (`mode_<port>_<mi>.png`). |
+| 2 | **Waveguide-port "Compute Mode"** (TEM mode solve + preview + Z0 before a run) | Lets the user verify the port mode/impedance before spending a run | `compute_port_mode(port)` → image + Z0 per conductor | Uses a short `steps` run; mode plots appear in the export (`mode_<port>_<mi>.png`). |
 | 3 | **Loft / sweep along path / revolve / sketch-based solids** | Horns, tapers with arbitrary profile, bent lines, helices | `create_loft(profiles)`, `create_revolve(points, axis, angle)`, `create_sweep(profile, path)` | Missing-tool report; offers approximation (cone/wedge/boolean/array) or STEP import, user decides. |
 | 4 | **Far-field / radiation pattern, frequency-domain (DFT) field monitors, flux through a surface** | Antenna gain/directivity, field maps at one frequency, transmitted power | `add_farfield_monitor(freqs)`, `add_dft_monitor(plane, freqs)`, `add_flux_monitor(box/plane)` | Missing-tool report; offers time-domain snapshot GIFs / probes. |
 | 5 | **Sweep comparison plots** (one plot overlaying a quantity — e.g. \|S11\| — across sweep points) | Comparing a quantity across sweep points at a glance | `export_sweep(sweep_id, quantity)` → PNG + CSV | Missing-tool report, then (if accepted) `results.csv` as a table and per-point plots one by one. |
 | 6 | **Multi-parameter / nested sweeps** | Design-space studies | `run_sweep(params={A:[..], B:[..]})` | One parameter at a time. |
-| 7 | **SPICE netlist authoring** | SPICE ports need a netlist file; the agent may not write files | `write_netlist(name, content)` restricted to `<project>/spice/` | Asks the user to provide the netlist inside the project. |
+| 7 | **SPICE netlist authoring** | A SPICE drive needs a netlist file; the agent may not write files | `write_netlist(name, content)` restricted to `<project>/spice/` | Asks the user to provide the netlist inside the project. |
 | 8 | **Copy a STEP file into the project** | `import_step` only reads inside the project; the user must copy files by hand | `import_step(source_path=...)` copying into `imports/` (with consent) | Asks the user to copy the file to `<project>/imports/`. |
 | 9 | **Start FreeCAD / switch on the bridge** | First-time setup and recovery after FreeCAD closes | `start_freecad()` using `freecad_bin` | Asks the user. |
 | 10 | **Plot the excitation waveform vs time / spectrum** (GUI has it) | Checking bandwidth vs `F_MAX` before a run | `plot_excitation(object)` → image | Explains the waveform parameters in words. |
@@ -49,7 +49,7 @@ agent does meanwhile.
 * **Fingerprint scope:** it covers material-assigned geometry and the Simulation
   tree; the *geometry* of a monitor's path object (voltage/current/field-line
   curve) is not hashed (the link is), so editing that curve does not archive runs.
-* **SPICE ports** are wired through but untested (no ngspice/PySpice on the
+* **SPICE drives** are wired through but untested (no ngspice/PySpice on the
   build machine); **MP4 export** untested (no ffmpeg).
 * **Runtime estimates** in `validate_setup` assume 1e8 cell-updates/s; calibrate
   with `throughput=` from a previous run (cells × steps / wall_time_s).

@@ -9,7 +9,7 @@ one `FDTDGrid` state object and a set of pure functions that advance it. The ful
 3D arrays can run as a thin 2D slice (`Nz = 1`) or as a true 3D domain (`Nz > 1`)
 on the same code, with uniform or graded spacing. Boundaries are **CPML**
 (convolutional perfect matched layer), **PEC** (perfect electric conductor) and
-modal ports. The same grid and geometry also feed 3D **electrostatic** and
+waveguide ports. The same grid and geometry also feed 3D **electrostatic** and
 **magnetostatic** solvers for capacitance and inductance extraction.
 
 The import package is named `wavesim_solver`.
@@ -60,26 +60,22 @@ The import package is named `wavesim_solver`.
   S-parameter analysis. The load is any of `resistance=` / `inductance=` /
   `capacitance=`, or several in `topology='series'`/`'parallel'` — reactances
   via a trapezoidal companion model, so the scheme stays semi-implicit and
-  stable for any component values. Reach for `SpicePort` only when the
+  stable for any component values. Pass a `circuit=` only when the
   termination is genuinely a circuit.
-- **SPICE co-simulation** — `SpicePort` terminates a port with a full ngspice
-  circuit (authored in LTspice or any tool), solved in lockstep with the FDTD
-  loop. Bidirectional: the port presents its Thevenin equivalent to SPICE and
-  injects the returned current each step. See [SPICE co-simulation](#spice-co-simulation-ngspice).
+- **SPICE co-simulation** — a full ngspice circuit (authored in LTspice or any
+  tool), solved in lockstep with the FDTD loop, on a line
+  (`LineSource(circuit=SpiceCircuit(...))`) or on a `WaveguidePort`'s face (`WaveguidePort(circuit=SpiceCircuit(...))`). See
+  [SPICE co-simulation](#spice-co-simulation-ngspice).
 - **2D TEM mode solver** — finds the PEC conductor cross-sections on a grid plane
   and solves each supported TEM mode (ε-weighted electrostatic BVP), reporting
   per-unit-length C, L, Z₀, phase velocity and ε_eff. It solves on the run's own
   grid, including conformal cut cells, with a grounded or Neumann outer boundary.
-  A solved mode launches
-  straight into the run as a fixed directional source (`TEMMode.to_source`) or as
-  a **`TEMPort`** — a circuit-driven, matched modal port: a Thevenin `(Vs, Z₀)` (or
-  a `SpicePort(mode=…)` co-sim) drives the frozen mode profile, reading back the
-  modal voltage by ε-weighted overlap projection and launching one-way by also
-  driving the paired H sheet from the same port current.
-- **`ModalPort`** — an impedance sheet on a domain face that absorbs a TEM mode,
+  A solved mode is what a `WaveguidePort` absorbs and launches.
+- **`WaveguidePort`** — an impedance sheet on a domain face that absorbs a TEM mode,
   exact at DC, and can also launch it. Register with `Simulation.add_boundary`;
   use one port per mode. It records V(t)/I(t), and its `reference_impedance` turns
-  them into incident and outgoing wave amplitudes for S-parameters.
+  them into incident and outgoing wave amplitudes for S-parameters. A `circuit=`
+  (e.g. a SPICE netlist) can set its launch instead of a waveform.
 - **3D electrostatic solver** — `Electrostatics(grid)` takes driven, grounded and
   floating conductors and returns potential, field, energy and charge, including
   on conformal cut cells. Box faces are fixed potentials or Neumann planes;
@@ -155,7 +151,7 @@ grid = ws.create_grid(Nx=200, Ny=200, Nz=1, dx=0.5e-3)   # dt set automatically
 grid = ws.set_vacuum(grid)
 cpml = ws.init_cpml(grid, d_pml=10)                       # absorb on all 4 faces
 src  = ws.GaussianPulse.for_fmax(10e9)                    # callable waveform src(t)
-snap = ws.SnapshotMonitor(component='Ez', at_z=0.0, every_N_steps=20)
+snap = ws.SnapshotMonitor(component='Ez', position=0.0, every_N_steps=20)
 
 for n in range(2000):
     t = n * grid.dt
@@ -174,7 +170,7 @@ import wavesim_solver as ws
 
 sim  = ws.Simulation(grid, cpml=cpml)                     # backend='numba' is faster in 3D
 sim.add_source(ws.PointSource('Ez', 50e-3, 50e-3, 0.0, ws.GaussianPulse.for_fmax(10e9)))
-snap = sim.add_monitor(ws.SnapshotMonitor('Ez', at_z=0.0, every_N_steps=20))
+snap = sim.add_monitor(ws.SnapshotMonitor('Ez', position=0.0, every_N_steps=20))
 sim.run(2000)                                             # bit-identical to the loop
 ```
 
@@ -226,35 +222,43 @@ answer stops changing.
 
 ## SPICE co-simulation (ngspice)
 
-`SpicePort` terminates an FDTD port with an arbitrary ngspice circuit, solved in
-lockstep with the time loop. It is a `LineSource` whose per-step circuit law is
-replaced by a live ngspice solve: each step the port hands ngspice its Thevenin
-equivalent (the time-centred port voltage `v_mid` behind the discrete
-self-coupling `κ/2`) and injects the returned branch current. If the circuit
-reduces to a Thevenin `(Vs, Z)` this is designed to match
-`LineSource(voltage=Vs, resistance=Z)`, and nonlinear terminations (diodes,
-transistors) run through the same path.
+An arbitrary ngspice circuit can drive a port, solved in lockstep with the
+time loop (`SpiceCircuit`, built on `spice.SpiceCoupler`). Each step the port
+hands the circuit its Thevenin equivalent and takes back the current the
+circuit pushes into it:
+
+- **On a line**, `LineSource(circuit=SpiceCircuit(...))` makes the netlist the
+  line's circuit law: the Thevenin pair is the time-centred port voltage `v_mid` behind the discrete
+  self-coupling `κ/2`. A resistor netlist injects exactly what
+  `LineSource(resistance=R)` does (`tests/test_circuit_drive.py`).
+- **On a face**, `WaveguidePort(mode, circuit=SpiceCircuit(...))`: the domain is
+  `2b` behind `Z_ref` (`b` the arriving wave) and the sheet launches
+  `a = b + Z_ref·I`, so the face stays an exact, PML-free port. A matched
+  generator in the netlist launches half its EMF; a resistor reflects its own Γ.
+
+Nonlinear terminations (diodes, transistors) run through the same path.
 
 ### Install ngspice + PySpice
 
 Runtime is **ngspice** driven through **PySpice**. Author the netlist anywhere
 (e.g. LTspice) — it is only the interchange format; LTspice itself cannot
-lockstep.
+lockstep. On Windows, under the solver Python:
 
-```bash
-pip install PySpice                      # into the wavesim env
+```powershell
+<solver-python> -m pip install PySpice
+<solver-python> tools\install_ngspice.py --set-settings
 ```
 
-PySpice needs the ngspice **shared library** (`ngspice.dll`), *not* the console
-build. Download the **"ngspice as a DLL"** package (`ngspice-XX_dll_64.zip`) from
-<https://ngspice.sourceforge.io/download.html> and unzip it; the library is at
-`…\Spice64_dll\dll-vs\ngspice.dll`. Pass that path to `SpicePort(library_path=…)`
-(wavesim then auto-derives `SPICE_LIB_DIR` from the package layout), or set the
-`NGSPICE_LIBRARY_PATH` / `SPICE_LIB_DIR` environment variables yourself.
-
-> PySpice's bundled `pyspice-post-installation --install-ngspice-dll` also
-> fetches the DLL, but it downloads from SourceForge over TLS — behind a strict
-> proxy the manual download above is more reliable.
+The script downloads the official ngspice release from SourceForge (checked
+against its published MD5) into `%LOCALAPPDATA%\ngspice\<version>`, outside the
+repository. Besides the "ngspice as a DLL" package it adds the runtime DLLs that
+package leaves out (libsndfile and libsamplerate, from the full Windows build),
+points `spinit` at the install's own code models, and with `--set-settings`
+writes the DLL path into Wavesim's settings. Pass that path as `library_path=`
+when scripting, or set `NGSPICE_LIBRARY_PATH`. On Linux/macOS install the shared
+library from the package manager (`libngspice0`, `brew install libngspice`).
+The solver tests that run a real netlist (`tests/test_circuit_drive.py`) find
+the library the same way and skip without it.
 
 ### Netlist authoring contract
 
@@ -285,31 +289,29 @@ sim.add_source(ws.LineSource(p0=(15e-3, 15e-3, 0.0), p1=(15e-3, 25e-3, 0.0),
                              voltage=ws.GaussianPulse.for_fmax(20e9), resistance=50.0))
 
 # … terminated by a SPICE circuit (driver.net names nodes port1p / 0).
-port = ws.SpicePort(p0=(50e-3, 15e-3, 0.0), p1=(50e-3, 25e-3, 0.0),
-                    netlist="driver.net", nodes=("port1p", "0"),
-                    library_path=r"C:\ngspice\Spice64_dll\dll-vs\ngspice.dll")
+port = ws.LineSource(p0=(50e-3, 15e-3, 0.0), p1=(50e-3, 25e-3, 0.0),
+                     circuit=ws.SpiceCircuit(
+                         netlist="driver.net", nodes=("port1p", "0"),
+                         library_path=r"C:\ngspice\Spice64_dll\dll-vs\ngspice.dll"))
 sim.add_source(port)
 sim.run(2000)
+port.close()    # release ngspice
 
 # port.times / port.voltages / port.currents are the co-simulated port record.
 ```
 
-To drive a **distributed TEM mode** rather than a single line, solve the mode and
-pass it as `mode=` (put the matched source resistance `Z₀` in the netlist):
+To drive a **waveguide port** instead, hand the circuit to a `WaveguidePort` on the
+face (put a matched generator, EMF behind `Z₀`, in the netlist to launch half its
+EMF forward):
 
 ```python
-mode = ws.solve_tem_modes(grid, normal='z', position=30e-3)[0]
-port = ws.SpicePort(mode=mode, nodes=("port1p", "0"), netlist="driver.net",
-                    library_path=r"C:\ngspice\Spice64_dll\dll-vs\ngspice.dll")
-# analytic equivalent, no SPICE:  ws.TEMPort(mode=mode, voltage=Vs)  # impedance defaults to Z₀
+mode = ws.solve_tem_modes(grid, normal='z', position=0.0, compute_params=True)[0]
+port = ws.WaveguidePort(mode, face='z0', circuit=ws.SpiceCircuit(
+    netlist="driver.net", nodes=("port1p", "0"),
+    library_path=r"C:\ngspice\Spice64_dll\dll-vs\ngspice.dll"))
+sim.add_boundary(port)
+# ... run, then port.close() to release ngspice
 ```
-
-The port reads the modal voltage by an ε-weighted overlap projection (rejecting
-non-modal content), presents its internal resistance `Z₀` to the field — the
-discrete `κ/2` is a stability term of the semi-implicit solve and is *not*
-pre-compensated for, as a spectral reflection sweep confirms — and, with
-`directional=True` (default), drives the paired H sheet from the same port
-current for a one-way launch.
 
 ---
 
@@ -331,8 +333,9 @@ solver/
 │   ├── backend_numba.py  # optional Numba drop-in for update.py + pml.py
 │   ├── sources.py        # waveforms, sources and ports
 │   ├── lumped.py         # R/L/C companion models
-│   ├── spice.py          # ngspice co-simulation coupler (SpicePort backend, PySpice)
-│   ├── mode_solver.py    # 2D TEM mode solver + TEMMode.to_source port launch
+│   ├── circuit.py        # external circuits driving a port (SpiceCircuit)
+│   ├── spice.py          # ngspice co-simulation coupler (PySpice)
+│   ├── mode_solver.py    # 2D TEM mode solver (modes for WaveguidePort)
 │   ├── electrostatics.py # 3D electrostatic solver + capacitance matrix
 │   ├── magnetostatics.py # 3D magnetostatic solver + inductance matrix
 │   ├── _cg_numba.py      # multithreaded Numba CG kernel

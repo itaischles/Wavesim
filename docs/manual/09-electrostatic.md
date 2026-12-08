@@ -80,7 +80,7 @@ default ([Figure 9.1](#figure-9-1)). Everything else follows from that one setti
 | Records | time series, field animations, spectra | one φ, E or D slice per snapshot monitor, φ, E or D along a curve ([Section 9.6](#96-fields-along-a-curve)), the conductor charges, the capacitance matrix |
 | Compute backend | the Settings choice | always the CPU (Numba) |
 
-Point sources, modal ports, lumped ports and probes stay in the document but
+Point sources, waveguide ports, lumped ports and probes stay in the document but
 are ignored, and the run says so in the Report view. Their buttons are greyed
 out and <kbd>Set Potential</kbd> becomes available ([Section 5.2](05-command-reference.md#52-sources-and-ports)). The energy,
 voltage and current monitors record nothing, since there is no time axis. A

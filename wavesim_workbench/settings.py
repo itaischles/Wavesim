@@ -579,7 +579,7 @@ if _GUI_AVAILABLE:
                 )
             if not results_path:
                 warnings.append("The results output folder is empty.")
-            # ngspice.dll is optional (only needed for SPICE ports); warn only
+            # ngspice.dll is optional (only needed for SPICE-driven ports); warn only
             # when a path is given but does not point at a file.
             if ngspice_dll and not os.path.isfile(ngspice_dll):
                 warnings.append(

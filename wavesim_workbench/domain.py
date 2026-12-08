@@ -139,16 +139,16 @@ _MS_BC_TOKENS = {"Flux wall": "flux_wall", "Symmetry": "symmetry"}
 # job builder overrides such a face through ``domain_grid_params``, so an
 # editable combo would only look like it applied.
 #
-# ``_PML_PORT_BC_LABEL`` -- a Gaussian beam or a SPICE-TEM port launches from an
-# interior plane one PML-depth in, so its face must absorb: forced to PML.
-# ``_MODAL_BC_LABEL`` -- a Modal Port *is* the boundary. It sets the ghost
+# ``_BEAM_BC_LABEL`` -- a Gaussian beam launches from an interior plane one
+# PML-depth in, so its face must absorb: forced to PML.
+# ``_WAVEGUIDE_BC_LABEL`` -- a Waveguide Port *is* the boundary. It sets the ghost
 # tangential H on the face itself, so the face carries no PML and no PEC (and no
 # background spacing, or the port plane would cut empty medium).
-_PML_PORT_BC_LABEL = "Port / beam (absorbing)"
-_MODAL_BC_LABEL = "Modal port"
+_BEAM_BC_LABEL = "Gaussian beam (absorbing)"
+_WAVEGUIDE_BC_LABEL = "Waveguide port"
 
 # Sentinel written into the per-face ``bc`` map by ``domain_grid_params`` for a
-# modal-port face: neither PML nor PEC, so it lands in neither face list and
+# waveguide-port face: neither PML nor PEC, so it lands in neither face list and
 # contributes no absorber padding.
 _BC_MODAL = "MODAL"
 
@@ -161,10 +161,6 @@ _SPACING_PROPS = (
     ("z0", "SpacingZMin", "Background gap added outside the low-z material bound"),
     ("z1", "SpacingZMax", "Background gap added outside the high-z material bound"),
 )
-
-# Pre-2026-07 documents carried one scalar gap for all six faces; migrated on
-# restore (see DomainObject.onDocumentRestored).
-_LEGACY_SPACING_PROP = "Spacing"
 
 # Task-panel row labels for the six faces (shared by the spacing and BC rows).
 _FACE_LABELS = {
@@ -319,10 +315,7 @@ class DomainObject:
                     "internally)".format(name[-1].lower()),
                 )
                 obj.setEditorMode(name, 2)  # hidden
-        for _face, prop, doc in _SPACING_PROPS:
-            if not hasattr(obj, prop):
-                obj.addProperty("App::PropertyLength", prop, "Domain", doc)
-                setattr(obj, prop, "0 mm")
+        self._ensure_spacing_props(obj)
         if not hasattr(obj, "Background"):
             obj.addProperty(
                 "App::PropertyLink", "Background", "Domain",
@@ -363,7 +356,7 @@ class DomainObject:
     def onDocumentRestored(self, obj):
         obj.Proxy = self
         self.Type = getattr(self, "Type", _DOMAIN_TYPE)
-        self._migrate_spacing(obj)
+        self._ensure_spacing_props(obj)
         _ensure_es_bc_props(obj)
         _ensure_ms_bc_props(obj)
         _ensure_grid_plane_props(obj)
@@ -372,23 +365,12 @@ class DomainObject:
         _ensure_snap_props(obj)
 
     @staticmethod
-    def _migrate_spacing(obj):
-        """Ensure the six per-face spacings exist, carrying a legacy value over.
-
-        Documents saved before the gap became per-face hold one scalar
-        ``Spacing`` length; copy it onto every face (which is exactly what it
-        meant) and drop the old property, so the geometry of an existing model is
-        unchanged. Idempotent: a no-op once the six properties are in place.
-        """
-        legacy = getattr(obj, _LEGACY_SPACING_PROP, None)
+    def _ensure_spacing_props(obj):
+        """Add the six per-face spacings if absent (idempotent)."""
         for _face, prop, doc in _SPACING_PROPS:
             if not hasattr(obj, prop):
                 obj.addProperty("App::PropertyLength", prop, "Domain", doc)
                 setattr(obj, prop, "0 mm")
-            if legacy is not None:
-                setattr(obj, prop, "{} mm".format(legacy.Value))
-        if legacy is not None:
-            obj.removeProperty(_LEGACY_SPACING_PROP)
 
     def execute(self, obj):
         """Resize the boxes and derived counts from the geometry + settings."""
@@ -414,17 +396,17 @@ class DomainObject:
         # Face-launching sources override the per-face setting here too (not just
         # at run) so the drawn box and the node arrays carry the same padding and
         # spacing the run's boundary assumes -- keeping the non-uniform grid
-        # consistent. Beams / SPICE-TEM ports force PML; modal ports remove the
-        # absorber and the background gap on their face entirely.
-        force_faces = pml_port_faces(sim)
-        modal_faces = modal_port_faces(sim)
+        # consistent. Beams force PML; waveguide ports remove the absorber and
+        # the background gap on their face entirely.
+        force_faces = beam_faces(sim)
+        waveguide_faces = waveguide_port_faces(sim)
         # A static run (either kind) has no absorber at all: no drawn PML box,
         # and -- the part that moves numbers -- no reserved shell of uniform
         # coarse cells eating the feature snaps at each face.
         from wavesim_workbench.commands import is_static
 
         params = domain_grid_params(
-            obj, force_pml_faces=force_faces, modal_faces=modal_faces,
+            obj, force_pml_faces=force_faces, waveguide_faces=waveguide_faces,
             static=is_static(sim))
         sp_lo = tuple(s * _MM_PER_M for s in params["spacing_lo"])
         sp_hi = tuple(s * _MM_PER_M for s in params["spacing_hi"])
@@ -449,7 +431,7 @@ class DomainObject:
             try:
                 nodes = gridbuild.build_domain_nodes(
                     sim, obj, force_pml_faces=force_faces,
-                    modal_faces=modal_faces, snaps_out=snaps,
+                    waveguide_faces=waveguide_faces, snaps_out=snaps,
                 )
             except Exception as exc:  # never let meshing break the recompute
                 FreeCAD.Console.PrintWarning(
@@ -547,10 +529,10 @@ def background_material(domain):
     return getattr(domain, "Background", None)
 
 
-def modal_port_faces(sim):
-    """Domain faces (``'x0'``..``'z1'``) terminated by a **Modal Port**.
+def waveguide_port_faces(sim):
+    """Domain faces (``'x0'``..``'z1'``) terminated by a **Waveguide Port**.
 
-    A modal port is an impedance-sheet *boundary*: it writes the ghost tangential
+    A waveguide port is an impedance-sheet *boundary*: it writes the ghost tangential
     H on the face each step, launching the mode inward and absorbing whatever
     returns, with no reflection and -- unlike PML -- no DC error. So the face
     needs **no PML shell and no PEC wall**; it also needs **no background spacing**,
@@ -559,47 +541,34 @@ def modal_port_faces(sim):
     :func:`domain_grid_params`, everywhere the grid is built (the drawn box, the
     node arrays and the run), so the three stay in step.
 
-    Only *waveform*-driven ports qualify. A SPICE-driven one is still a lumped
-    ``SpicePort`` on an interior plane and belongs to :func:`pml_port_faces`.
-    Lazy imports avoid a circular import with the source modules; empty on failure.
+    That holds for both drives: a SPICE netlist drives the same sheet. Lazy
+    imports avoid a circular import with the source modules; empty on failure.
     """
     if sim is None:
         return []
     try:
-        from wavesim_workbench import modal_port as modal_mod
-        return [str(p.Face) for p in modal_mod.find_modal_ports(sim)
-                if modal_mod.excitation_mode(p) == modal_mod.MODE_WAVEFORM]
+        from wavesim_workbench import waveguide_port as waveguide_mod
+        return [str(p.Face) for p in waveguide_mod.find_waveguide_ports(sim)]
     except Exception:
         return []
 
 
-def pml_port_faces(sim):
-    """Domain faces launching a source that must absorb its own launch: forced PML.
+def beam_faces(sim):
+    """Domain faces launching a Gaussian beam: forced PML.
 
-    A Gaussian beam and a SPICE-TEM port both drive an *interior* plane placed one
-    PML-depth inside the face, so that face has to be an absorber -- otherwise it
-    traps the backward/reflected wave and, on a non-uniform grid, desyncs the node
-    arrays (no absorber shell) from the forced boundary (crash). Applied everywhere the
-    grid is built, regardless of the Domain's per-face setting.
+    A beam drives an *interior* plane placed one PML-depth inside the face, so
+    that face has to be an absorber -- otherwise it traps the backward/reflected
+    wave and, on a non-uniform grid, desyncs the node arrays (no absorber shell)
+    from the forced boundary (crash). Applied everywhere the grid is built,
+    regardless of the Domain's per-face setting.
 
-    A **modal port** face is *not* in this list: it terminates itself, see
-    :func:`modal_port_faces`. Lazy imports avoid a circular import; empty on
+    A **waveguide port** face is *not* in this list: it terminates itself, see
+    :func:`waveguide_port_faces`. Lazy imports avoid a circular import; empty on
     failure.
     """
     if sim is None:
         return []
     faces = []
-    try:
-        from wavesim_workbench import spice_port as spice_mod
-        faces += [str(p.Face) for p in spice_mod.find_spice_tem_ports(sim)]
-    except Exception:
-        pass
-    try:
-        from wavesim_workbench import modal_port as modal_mod
-        faces += [str(p.Face) for p in modal_mod.find_modal_ports(sim)
-                  if modal_mod.excitation_mode(p) == modal_mod.MODE_SPICE]
-    except Exception:
-        pass
     try:
         from wavesim_workbench import gaussian_beam as beam_mod
         faces += [str(b.Face) for b in beam_mod.find_gaussian_beams(sim)]
@@ -635,7 +604,7 @@ def min_cell_size_m(obj):
 
     Only meaningful with ``UseNonuniformGrid`` on; the snapper clamps its finest
     cells to this so automatic feature-snapping cannot produce an extremely fine
-    mesh. Falls back to 0 (no limit) for older documents lacking the property.
+    mesh. 0 (no limit) when the property is missing.
     """
     q = getattr(obj, "MinCellSize", None)
     if q is None:
@@ -649,8 +618,7 @@ def curvature_refinement(obj):
     The snapper asks for a fine cell where a curved face is tangent to a grid
     plane; the size it wants scales inversely with curvature and so is unbounded
     for a gently curved body, which is what this caps -- the finest such cell is
-    ``coarse / factor``. Defaults to 1 (off) for documents predating the
-    property, so an existing model's mesh is unchanged until it is turned on.
+    ``coarse / factor``. 1 (off) when the property is missing.
     """
     return float(getattr(obj, "CurvatureRefinement", 1.0) or 1.0)
 
@@ -887,18 +855,13 @@ def time_steps_for(domain, max_time_s):
 
 
 def spacings_m(domain):
-    """Per-face background gap in metres, keyed by face name (``'x0'``..``'z1'``).
-
-    Falls back to a legacy scalar ``Spacing`` (same gap on every face) for a
-    domain that has not been through :meth:`DomainObject._migrate_spacing` yet,
-    and to zero for one with neither.
+    """Per-face background gap in metres, keyed by face name (``'x0'``..``'z1'``);
+    zero for a face whose property is missing.
     """
-    legacy = getattr(domain, _LEGACY_SPACING_PROP, None)
-    default = float(legacy.Value) if legacy is not None else 0.0
     out = {}
     for face, prop, _doc in _SPACING_PROPS:
         value = getattr(domain, prop, None)
-        mm = float(value.Value) if value is not None else default
+        mm = float(value.Value) if value is not None else 0.0
         out[face] = mm / _MM_PER_M
     return out
 
@@ -929,11 +892,10 @@ _SNAP_PROPS = ("SnapsX", "SnapsY", "SnapsZ")
 
 
 def _ensure_grid_plane_props(obj):
-    """Add the three grid-plane positions, back-filling an older document.
+    """Add the three grid-plane positions if absent.
 
-    Idempotent; called from ``__init__`` and ``onDocumentRestored``. A restored
-    domain gets them unplaced, so the next recompute parks them on the min faces
-    -- exactly where they used to be nailed.
+    Idempotent; called from ``__init__`` and ``onDocumentRestored``. They start
+    unplaced, so the next recompute parks them on the min faces.
     """
     for prop, axis, plane in _GRID_PLANE_PROPS:
         if not hasattr(obj, prop):
@@ -1089,9 +1051,8 @@ def _ensure_feature_prop(obj):
 def _set_snaps(obj, snaps):
     """Store the snapped grid lines (per-axis mm lists), or clear them.
 
-    Tolerant of a document whose ``SnapsX/Y/Z`` are missing, for the same reason
-    every other write here is: a Domain restored from an older file gains them on
-    the next ``onDocumentRestored``, and a recompute must not raise in between.
+    Tolerant of a Domain whose ``SnapsX/Y/Z`` are not added yet: a recompute
+    must not raise.
     """
     for a, name in enumerate(_SNAP_PROPS):
         if hasattr(obj, name):
@@ -1148,8 +1109,8 @@ def shell_geometry_warnings(sim, domain):
     from wavesim_workbench.commands import is_static
 
     params = domain_grid_params(
-        domain, force_pml_faces=pml_port_faces(sim),
-        modal_faces=modal_port_faces(sim),
+        domain, force_pml_faces=beam_faces(sim),
+        waveguide_faces=waveguide_port_faces(sim),
         static=is_static(sim))
     # In a static mode ``pml_faces`` is empty by construction, so this
     # falls out here: there is no absorber for a body to be buried in.
@@ -1241,13 +1202,13 @@ def magnetostatic_boundary(domain):
     return out
 
 
-def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
+def domain_grid_params(domain, force_pml_faces=(), waveguide_faces=(),
                        static=False):
     """Map a domain's per-face boundary settings to grid/solver parameters.
 
     Returns a dict with ``spacing_lo``/``spacing_hi`` (per-axis background gaps in
     metres, low/high side), ``pad_lo``/``pad_hi`` (per-axis PML cells),
-    ``pml_faces``, ``pec_faces``, ``modal_faces`` and ``d_pml``. This is the one
+    ``pml_faces``, ``pec_faces``, ``waveguide_faces`` and ``d_pml``. This is the one
     place the per-face properties are interpreted, so the drawn boxes, the
     voxelised grid and the runner all agree.
 
@@ -1259,17 +1220,17 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
     straight to the PML, deliberately).
 
     *force_pml_faces* names faces (``'x0'``..``'z1'``) that must be PML no matter
-    what the per-face property says -- Gaussian beams and SPICE-TEM ports pass
-    their launch faces (:func:`pml_port_faces`) so a face left (or set) to PEC
+    what the per-face property says -- Gaussian beams pass their launch faces
+    (:func:`beam_faces`) so a face left (or set) to PEC
     still absorbs the launched wave, with its PML padding and boundary condition
     kept consistent (both derived from ``bc`` here).
 
-    *modal_faces* names faces terminated by a **Modal Port**
-    (:func:`modal_port_faces`). The port *is* the boundary, so such a face gets
+    *waveguide_faces* names faces terminated by a **Waveguide Port**
+    (:func:`waveguide_port_faces`). The port *is* the boundary, so such a face gets
     **no PML shell, no PEC wall and no background spacing**: it appears in
     neither ``pml_faces`` nor ``pec_faces``, contributes zero to ``pad_*``, and
     its gap is zeroed so the domain face lands exactly on the geometry the port
-    plane must cut. *modal_faces* wins over *force_pml_faces* for a face named by
+    plane must cut. *waveguide_faces* wins over *force_pml_faces* for a face named by
     both (a port cannot both terminate a face and hide behind an absorber).
 
     *static* (electrostatic or magnetostatic) strips the absorber out entirely: no ``pml_faces``, zero
@@ -1287,7 +1248,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
     for face in force_pml_faces or ():
         if face in bc:
             bc[face] = "PML"
-    for face in modal_faces or ():
+    for face in waveguide_faces or ():
         if face in bc:
             bc[face] = _BC_MODAL
 
@@ -1310,7 +1271,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
         d_pml if bc["y1"] == "PML" else 0,
         d_pml if bc["z1"] == "PML" else 0,
     )
-    # A modal-port face gets no background gap: the port plane sits on the domain
+    # A waveguide-port face gets no background gap: the port plane sits on the domain
     # face and must cut the real cross-section, so any spacing there would hand
     # the mode solver a plane of empty background medium and no conductors.
     spacing = spacings_m(domain)
@@ -1323,7 +1284,7 @@ def domain_grid_params(domain, force_pml_faces=(), modal_faces=(),
         "pad_hi": pad_hi,
         "pml_faces": pml_faces,
         "pec_faces": pec_faces,
-        "modal_faces": modal,
+        "waveguide_faces": modal,
         "d_pml": d_pml,
     }
 
@@ -1347,11 +1308,11 @@ def face_world_coord_mm(domain, face):
 
     The domain box corners (``DomainMin``/``DomainMax``) *are* the grid bounds --
     the absorber is carved out of the inside -- so this is the wall itself. A
-    modal port sits exactly here, with no background gap
-    (:func:`domain_grid_params`), where the geometry it must cut ends. A beam /
-    SPICE-TEM port names this face too, but its sheet is placed a full PML depth
-    in by the runner (``_interior_position`` / ``sources.GaussianBeam``), which
-    puts it on the absorber's inner edge -- i.e. on ``PmlMin``/``PmlMax``.
+    waveguide port sits exactly here, with no background gap
+    (:func:`domain_grid_params`), where the geometry it must cut ends. A beam
+    names this face too, but its sheet is placed a full PML depth in by the
+    solver (``sources.GaussianBeam``), which puts it on the absorber's inner
+    edge -- i.e. on ``PmlMin``/``PmlMax``.
     """
     v = domain.DomainMax if face_is_high(face) else domain.DomainMin
     return {"x": v.x, "y": v.y, "z": v.z}[face_axis(face)]
@@ -1821,7 +1782,7 @@ if _GUI_AVAILABLE:
             nodes_y = list(getattr(obj, "NodesY", []) or [])
             nodes_z = list(getattr(obj, "NodesZ", []) or [])
             # Fall back to uniform ticks if the node arrays are not populated yet
-            # (e.g. an older document restored before the first recompute).
+            # (before the first recompute).
             if not nodes_x:
                 nodes_x = [mn.x + i * float(obj.Dx.Value)
                            for i in range(int((mx.x - mn.x) / max(float(obj.Dx.Value), 1e-9)) + 1)]
@@ -2014,7 +1975,7 @@ if _GUI_AVAILABLE:
             self._curvature.setSingleStep(1.0)
             self._curvature.setPrefix("up to ")
             self._curvature.setSuffix("x finer")
-            # Re-run here for the same reason as _migrate_spacing below: a
+            # Re-run here for the same reason as _ensure_spacing_props below: a
             # document whose Proxy failed to restore would otherwise reach the
             # panel without the property, and _write_to_obj's hasattr guard would
             # then drop every edit on the floor.
@@ -2039,10 +2000,10 @@ if _GUI_AVAILABLE:
 
             # Per-face background spacing, built like the per-face BCs below: a
             # "same on all faces" checkbox drives every face from the first
-            # (X min) box and greys the rest out. The migration is re-run here so
-            # a document whose Proxy failed to restore still has the six
-            # properties the widgets read and write (it no-ops once migrated).
-            DomainObject._migrate_spacing(obj)
+            # (X min) box and greys the rest out. Ensured here so a document
+            # whose Proxy failed to restore still has the six properties the
+            # widgets read and write.
+            DomainObject._ensure_spacing_props(obj)
             self._spacing_order = [prop for _f, prop, _d in _SPACING_PROPS]
             self._spacings = {}
             for _face, prop, _doc in _SPACING_PROPS:
@@ -2155,38 +2116,37 @@ if _GUI_AVAILABLE:
             layout.addRow(self._same_bc)
 
             # Faces hosting a face-launching source are not the user's to set:
-            # the job builder overrides them regardless (see ``pml_port_faces`` /
-            # ``modal_port_faces`` and ``domain_grid_params``), so show that state
+            # the job builder overrides them regardless (see ``beam_faces`` /
+            # ``waveguide_port_faces`` and ``domain_grid_params``), so show that state
             # as its own locked entry rather than an editable combo that silently
             # does not apply. Electrostatics ignores ports entirely, so nothing is
             # locked there.
-            self._modal_faces = (set() if self._static
-                                 else set(modal_port_faces(_sim)))
+            self._waveguide_faces = (set() if self._static
+                                 else set(waveguide_port_faces(_sim)))
             self._port_faces = (set() if self._static
-                                else set(pml_port_faces(_sim)) - self._modal_faces)
+                                else set(beam_faces(_sim)) - self._waveguide_faces)
             self._combos = {}
             for face, prop, _doc in self._bc_props:
                 combo = QtWidgets.QComboBox()
                 combo.addItems(self._bc_choices)
-                if face in self._modal_faces:
-                    combo.addItem(_MODAL_BC_LABEL)
-                    combo.setCurrentText(_MODAL_BC_LABEL)
+                if face in self._waveguide_faces:
+                    combo.addItem(_WAVEGUIDE_BC_LABEL)
+                    combo.setCurrentText(_WAVEGUIDE_BC_LABEL)
                     combo.setEnabled(False)
                     combo.setToolTip(
-                        "A Modal Port terminates this face itself: it launches "
+                        "A Waveguide Port terminates this face itself: it launches "
                         "the mode inward and absorbs what returns, so the face "
                         "carries no PML, no PEC wall and no background spacing. "
                         "Delete that port to set the boundary condition here."
                     )
                 elif face in self._port_faces:
-                    combo.addItem(_PML_PORT_BC_LABEL)
-                    combo.setCurrentText(_PML_PORT_BC_LABEL)
+                    combo.addItem(_BEAM_BC_LABEL)
+                    combo.setCurrentText(_BEAM_BC_LABEL)
                     combo.setEnabled(False)
                     combo.setToolTip(
-                        "A Gaussian beam / SPICE-TEM port launches from an "
-                        "interior plane behind this face, so it is always "
-                        "absorbing. Delete that source to set the boundary "
-                        "condition here."
+                        "A Gaussian beam launches from an interior plane "
+                        "behind this face, so it is always absorbing. Delete "
+                        "that beam to set the boundary condition here."
                     )
                 else:
                     combo.setCurrentText(str(getattr(obj, prop)))
@@ -2222,15 +2182,15 @@ if _GUI_AVAILABLE:
                 "cells *of* the box, so the box is the whole grid and a body "
                 "run out to a face (spacing 0) is carried into the absorber; "
                 "PEC faces are perfectly-conducting walls. A face carrying a "
-                "Modal Port reads '{}': the port is the boundary — it launches "
+                "Waveguide Port reads '{}': the port is the boundary — it launches "
                 "the mode and absorbs what comes back, exactly and at DC too, so "
                 "that face gets no absorber, no wall and no background gap (the "
                 "port plane has to cut the real cross-section). A face launching "
-                "a Gaussian beam or a SPICE-TEM port reads '{}' instead, since "
-                "those drive an interior plane and need the absorber behind it. "
+                "a Gaussian beam reads '{}' instead, since a beam drives an "
+                "interior plane and needs the absorber behind it. "
                 "The CFL time step is computed by the solver and reported in the "
                 "run summary."
-                .format(_MODAL_BC_LABEL, _PML_PORT_BC_LABEL)
+                .format(_WAVEGUIDE_BC_LABEL, _BEAM_BC_LABEL)
             )
             info.setWordWrap(True)
             layout.addRow(info)
@@ -2360,7 +2320,7 @@ if _GUI_AVAILABLE:
         def _is_port_combo(self, prop):
             """True when *prop*'s face hosts a face-launching source (locked)."""
             return self._combos[prop].currentText() in (
-                _PML_PORT_BC_LABEL, _MODAL_BC_LABEL)
+                _BEAM_BC_LABEL, _WAVEGUIDE_BC_LABEL)
 
         def _on_same_bc(self, checked):
             """Grey out all but the first BC combo and drive them from it.
