@@ -2558,8 +2558,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
         source = {
             "component": "Ez",
             "x": (Nx // 2) * dx, "y": (Ny // 2) * dy, "z": (Nz // 2) * dz,
-            "fmax": fmax,
-            "amplitude": 1.0,
+            "excitation": {"type": "gaussian", "fmax": fmax, "amplitude": 1.0},
         }
 
     # Boundary: from the Domain's per-face settings when one exists (with beam

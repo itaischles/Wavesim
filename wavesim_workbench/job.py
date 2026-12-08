@@ -157,8 +157,8 @@ def build_demo_job(steps=800):
         "source": {
             "component": "Ez",
             "x": cx, "y": cy, "z": 0.0,
-            "fmax": 30.0e9,        # 30 GHz Gaussian pulse
-            "amplitude": 1.0,
+            "excitation": {"type": "gaussian", "fmax": 30.0e9,
+                           "amplitude": 1.0},
         },
-        "monitors": {"energy": True},
+        "monitors": {"energy": {"full": True}},
     }

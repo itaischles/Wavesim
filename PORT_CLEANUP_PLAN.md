@@ -224,8 +224,17 @@ Original task list:
   no longer read. `spice_ports` now holds only SPICE-driven waveguide ports.
 - Done in Phase 2: `spice_ports` is gone; SPICE-driven waveguide ports are
   `waveguide_ports` entries with `drive: "spice"`.
-- Remaining: delete the `direction` → `face` derivation and any other "older
-  job.json" fallbacks in the runner and `exporter.py`.
+- **Status: done on `port-cleanup`.** Removed from the runner: the flat
+  source `fmax`/`amplitude` form (the demo job and the voxelize fallback
+  source now write `excitation`), the `direction` → `face` derivation (`face`
+  is required), bool `energy`/`dissipation` monitors (dict only; an absent
+  `energy` still means `{"full": true}`), snapshot `component`/`at_z` (`field`
+  and `position` required), and the `_ms_can_superpose` check for older
+  solvers. Removed from the exporter: the single-component
+  `snapshot_<i>_data` key.
+- Kept: `conductor_id`. The table-less waveguide port still writes it from its
+  live `Conductor` spin box / API `conductor_index`; whether that path stays
+  is a Phase 5 question. Old result leaves in `results.py` are Phase 5.
 - Keep the workbench (`voxelize.py` spec builders) and the runner in step:
   they are released together, so no version negotiation is needed.
 

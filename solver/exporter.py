@@ -768,11 +768,6 @@ class Exporter(object):
                  if "snapshot_{}_{}_data".format(idx, c) in self.data]
         stacks = {c: self.data["snapshot_{}_{}_data".format(idx, c)]
                   for c in comps}
-        legacy = "snapshot_{}_data".format(idx)
-        if not stacks and legacy in self.data:
-            c = meta.get("component") or "field"
-            stacks = {c: self.data[legacy]}
-            comps = [c]
         if not stacks:
             return
         times = np.asarray(self.data.get("snapshot_{}_times".format(idx),

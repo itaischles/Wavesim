@@ -79,8 +79,7 @@ job.json schema
                  "excitation": {"type":"gaussian"|"sine"|"sinusoid"|
                                 "rectangular"|"gaussian_sine",
                                 ...params (SI)...}} | null,
-                 # legacy jobs may instead carry flat "fmax"/"amplitude" keys
-                 # (a Gaussian pulse); see _build_waveform for the param set.
+                 # see _build_waveform for the param set.
                  # "sinusoid" is the ramped CW drive (raised-cosine turn-on over
                  # "ramp_cycles" periods), built from the solver's Sinusoid.
       "waveguide_ports": [{"name":.., "normal":"z", "position":..,
@@ -196,7 +195,7 @@ job.json schema
                       # its absorber cells (which lie inside the domain box, so
                       # 'interior' can drop geometry the user meant to carry
                       # into the PML). Both false records no energy;
-                      # a legacy bool true == {"full": true}
+                      # an absent "energy" means {"full": true}
         "dissipation": {"full": false, "interior": true},
                       # ohmic power P = sum(sigma*|E|^2*dV), same regions and the
                       # same both-false-means-nothing rule. 'interior' is usually
@@ -207,8 +206,7 @@ job.json schema
         "snapshots": [{"name":.., "field":"E", "normal":"z",
                        "position":.., "every_N_steps":20}, ...],
                       # "field" ('E'/'H') records all three components; 'S'
-                      # records the Poynting vector S = E x H (Sx/Sy/Sz); a legacy
-                      # "component" ("Ez", "|E|") records only that one
+                      # records the Poynting vector S = E x H (Sx/Sy/Sz)
         "voltages":  [{"name":.., "path": [[x,y,z], ...]}, ...],
         "currents":  [{"name":.., "path": [[x,y,z], ...]}, ...]
       }
@@ -691,15 +689,9 @@ def _build_waveform(ws, s):
     workbench's :mod:`wavesim_workbench.excitation`). The maths is duplicated here on
     purpose rather than importing workbench code, so the solver side stays free
     to grow its own native waveform classes. Any callable ``f(t) -> float`` is a
-    valid waveform (see ``wavesim_solver.sources``). Falls back to the legacy flat
-    ``fmax``/``amplitude`` Gaussian for jobs written before excitation types.
+    valid waveform (see ``wavesim_solver.sources``).
     """
-    exc = s.get("excitation")
-    if not exc:
-        return ws.GaussianPulse.for_fmax(
-            float(s["fmax"]), amplitude=float(s.get("amplitude", 1.0))
-        )
-
+    exc = s["excitation"]
     typ = exc.get("type", "gaussian")
     amp = float(exc.get("amplitude", 1.0))
 
@@ -780,35 +772,23 @@ def _field_components(field):
     return [f + axis for axis in ("x", "y", "z")]
 
 
-def _field_of(component):
-    """The field ('E'/'H'/'S') a component token belongs to ('Ez', '|H|', 'Sx')."""
-    text = str(component).replace("|", "")
-    head = text[:1].upper()
-    return head if head in ("H", "S") else "E"
-
-
 # Energy monitors: solver region -> the base key its series takes in results.npz.
-# 'full' keeps the bare "energy" prefix the whole-domain series has always used,
-# so older runs and their result leaves still read.
+# 'full' takes the bare "energy" prefix.
 _ENERGY_KEY = {"full": "energy", "interior": "energy_interior"}
 
-# Dissipation monitors, same scheme. No legacy bare-prefix case to preserve —
-# this monitor postdates the region split — but the naming mirrors energy's so
-# the two series read as the pair they are (U(0) - U(t) = integral of P dt).
+# Dissipation monitors, same scheme, so the two series read as the pair they
+# are (U(0) - U(t) = integral of P dt).
 _DISSIPATION_KEY = {"full": "dissipation", "interior": "dissipation_interior"}
 
 
 def _monitor_regions(cfg):
     """The ``region`` values requested by a ``monitors.<name>`` entry.
 
-    *cfg* is either the per-region dict the GUI emits (``{"full": .., "interior":
-    ..}``) or a legacy bool, where true meant the one whole-domain monitor.
-    Shared by the energy and dissipation monitors, which carry the same
-    region/d_pml/faces trio solver-side and are auto-filled by the same hook.
+    *cfg* is the per-region dict ``{"full": .., "interior": ..}``. Shared by
+    the energy and dissipation monitors, which carry the same region/d_pml/faces
+    trio solver-side and are auto-filled by the same hook.
     """
-    if isinstance(cfg, dict):
-        return [r for r in ("full", "interior") if cfg.get(r)]
-    return ["full"] if cfg else []
+    return [r for r in ("full", "interior") if cfg.get(r)]
 
 
 class _PoyntingComponentView:
@@ -1087,11 +1067,11 @@ def _solve_all_modes(ws, np, grid, job):
         else:
             exc_spec = t.get("excitation") or {}
             etype = exc_spec.get("type", "gaussian")
-            amplitude = float(exc_spec.get("amplitude", t.get("amplitude", 1.0)))
+            amplitude = float(exc_spec.get("amplitude", 1.0))
             if etype in ("sine", "gaussian_sine"):
                 fmax = float(exc_spec.get("frequency", 0.0))
-            else:  # gaussian (or legacy) uses fmax; rectangular has none
-                fmax = float(exc_spec.get("fmax", t.get("fmax", 0.0)))
+            else:  # gaussian uses fmax; rectangular has none
+                fmax = float(exc_spec.get("fmax", 0.0))
 
         # Optional in-plane bounds (solver-frame metres, transverse slice order).
         bounds = t.get("bounds")
@@ -1263,14 +1243,9 @@ def _solve_all_modes(ws, np, grid, job):
                 circuit = ws.SpiceCircuit(netlist=netlist, **_spice_kwargs(job, t))
         else:
             waveform = _build_waveform(ws, t)
-        # Legacy jobs carry ``direction`` instead of ``face``; derive the face
-        # name from the normal and that sign so an old job.json still runs.
-        face = t.get("face") or "{}{}".format(
-            entry["normal"],
-            "0" if float(t.get("direction", 1.0)) >= 0 else "1")
         waveguide_ports.append(
             (si, entry["name"],
-             _build_waveguide_port(ws, chosen, grid, str(face), entry["name"],
+             _build_waveguide_port(ws, chosen, grid, str(t["face"]), entry["name"],
                                waveform=waveform, circuit=circuit)))
 
     return waveguide_ports, mode_arrays, mode_meta
@@ -1762,21 +1737,6 @@ def _ms_node_closure(np, cells):
     return nodes
 
 
-def _ms_can_superpose(ws):
-    """True when ``inductance_matrix`` can hand back the superposed field.
-
-    Added to the solver on 2026-11-27 (``return_solution``); an older solver
-    checkout keeps the separate main solve.
-    """
-    import inspect
-
-    try:
-        params = inspect.signature(ws.inductance_matrix).parameters
-    except (TypeError, ValueError):
-        return False
-    return "return_solution" in params
-
-
 def _ms_scaled(quantities, scale):
     """``(components, arrays)`` with every array multiplied by *scale*."""
     comps, arrays = quantities
@@ -1975,8 +1935,7 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
     # saves the separate main solve: N solves instead of N + 1. Not with a
     # voltage port among several sources: there the extraction runs first to
     # find R, before the port's current -- and so the sum -- is known.
-    superpose = (bool(extract_solves) and not volts
-                 and _ms_can_superpose(ws))
+    superpose = bool(extract_solves) and not volts
     n_solves = (1 + extract_solves + int(resistance_pass)
                 - int(superpose))
     stage = 0
@@ -2518,7 +2477,8 @@ def run_job(workdir):
     # solver takes the PML geometry off the CPML this run is built with, so the
     # interior monitor needs nothing from us but the region name.
     energy = [(region, ws.EnergyMonitor(region=region))
-              for region in _monitor_regions(mon_cfg.get("energy", True))]
+              for region in _monitor_regions(mon_cfg.get("energy",
+                                                         {"full": True}))]
 
     # Dissipation: P = sum(sigma*|E|^2*dV), the ohmic power a lossy dielectric
     # absorbs -- the term that makes the energy series legitimately decay.
@@ -2527,7 +2487,7 @@ def run_job(workdir):
     # loss). The solver records 0.0 on a lossless grid rather than refusing.
     dissipation = [(region, ws.DissipationMonitor(region=region))
                    for region in _monitor_regions(mon_cfg.get("dissipation",
-                                                              False))]
+                                                              {}))]
 
     probes = []  # (name, FieldProbe)
     for p in mon_cfg.get("probes", []):
@@ -2538,30 +2498,26 @@ def run_job(workdir):
 
     # A snapshot records a whole field: one solver monitor per component, so the
     # results window can offer Ex/Ey/Ez (and |E|, derived from them) from a single
-    # user-placed monitor. Legacy jobs naming one ``component`` record just that.
+    # user-placed monitor.
     # A Poynting snapshot ("field": "S") is one ``PoyntingMonitor`` whose (Na,Nb,3)
     # S = E x H frames are split into Sx/Sy/Sz views, so the same save/crop loop
     # and results plot handle it like a field (|S| derived, in-plane quiver).
     snapshots = []  # (name, field, [(component, monitor-or-view), ...])
     snapshot_solver_monitors = []  # the actual solver monitors to register
     for s in mon_cfg.get("snapshots", []):
-        position = float(s.get("position", s.get("at_z", 0.0)))
+        position = float(s["position"])
         every = max(1, int(s.get("every_N_steps", 20)))
         normal = s.get("normal", "z")
-        field = s.get("field")
+        field = str(s["field"])
         name = s.get("name", "snapshot")
-        if field and str(field).upper().startswith("S"):
+        if field.upper().startswith("S"):
             poy = ws.PoyntingMonitor(position, every, normal=normal)
             snapshot_solver_monitors.append(poy)
             mons = [(c, _PoyntingComponentView(poy, i, normal))
                     for i, c in enumerate(_field_components("S"))]
             snapshots.append((name, "S", mons))
             continue
-        if field:
-            comps = _field_components(field)
-        else:
-            comps = [s["component"]]
-            field = _field_of(comps[0])
+        comps = _field_components(field)
         mons = [(c, ws.SnapshotMonitor(c, position, every, normal=normal))
                 for c in comps]
         snapshot_solver_monitors.extend(m for _c, m in mons)
