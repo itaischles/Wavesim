@@ -221,7 +221,7 @@ def max_frequency_hz(sim):
 
 # Properties of the retired mode-mesh impedance-convergence study. It refined
 # each port's transverse mode mesh until Z0 settled -- but the Z0 so found is not
-# the Z0 the FDTD grid actually presents, and the modal port's profile has to be
+# the Z0 the FDTD grid actually presents, and the waveguide port's profile has to be
 # built on the simulation grid to stay divergence-free, so the whole ladder was
 # removed. Listed here only to be stripped off documents that still carry them.
 _RETIRED_MODE_CONV_PROPS = (
@@ -277,7 +277,7 @@ def _ensure_conformal_props(obj, enabled=False):
             "of staircased whole cells: the solver integrates each partly "
             "covered Yee face over its open area. Fixes the O(h) impedance "
             "error and the parasitic higher-order mode a staircased conductor "
-            "launches at a modal port. Dielectrics are unaffected.",
+            "launches at a waveguide port. Dielectrics are unaffected.",
         )
         obj.ConformalPEC = bool(enabled)
     if not hasattr(obj, "ConformalAreaThreshold"):
@@ -337,7 +337,7 @@ _SOLVER_MODE_DOC = (
     "'Electrostatic' solves div(eps grad phi) = 0 once, with each PEC body held "
     "at the potential set on it, and reports the fields, the conductor charges "
     "and the capacitance matrix; 'Magnetostatic' solves curl(nu curl A) = J "
-    "once, driven by Set Current loops and Current Ports, and reports the "
+    "once, driven by Set Current loops and DC Current Ports, and reports the "
     "fields, the port resistances and the inductance matrix."
 )
 
@@ -695,7 +695,7 @@ if _GUI_AVAILABLE:
                 "time-series monitors are ignored; a snapshot monitor draws "
                 "phi, E or D on its plane.\n"
                 "Magnetostatic: solve for the magnetic field once, driven by "
-                "Set Current loops and Current Ports. PEC expels the flux; a "
+                "Set Current loops and DC Current Ports. PEC expels the flux; a "
                 "conductor with a conductivity carries DC current. A snapshot "
                 "monitor draws A, B, H or J on its plane."
             )
@@ -758,7 +758,7 @@ if _GUI_AVAILABLE:
                 "open area instead of staircasing conductors to whole cells. "
                 "Fixes the first-order impedance error and the parasitic "
                 "higher-order mode a staircased conductor launches at a modal "
-                "port; a modal port's Z0 is then the conformal one.\n\n"
+                "port; a waveguide port's Z0 is then the conformal one.\n\n"
                 "Costs voxelisation time (conductor surfaces are fine-sampled) "
                 "and, where the smallest cuts need it, a shorter time step: the "
                 "solver measures the grid and reports the step it used in the "
@@ -828,7 +828,7 @@ if _GUI_AVAILABLE:
             if token == MODE_MAGNETOSTATIC:
                 self._info.setText(
                     "Magnetostatic: solves curl(nu curl A) = J once on the "
-                    "same grid, driven by Set Current loops and Current Ports. "
+                    "same grid, driven by Set Current loops and DC Current Ports. "
                     "A PEC body expels the flux (the high-frequency limit, "
                     "external inductance only); a material with a conductivity "
                     "carries DC current through its body, so the field enters "
@@ -1244,9 +1244,8 @@ if _GUI_AVAILABLE:
     from wavesim_workbench import current_loop  # noqa: F401  (registers Wavesim_SetCurrent)
     from wavesim_workbench import current_port  # noqa: F401  (registers Wavesim_AddCurrentPort)
     from wavesim_workbench import source  # noqa: F401  (registers Wavesim_AddSource)
-    from wavesim_workbench import modal_port  # noqa: F401  (registers Wavesim_AddModalPort)
+    from wavesim_workbench import waveguide_port  # noqa: F401  (registers Wavesim_AddWaveguidePort)
     from wavesim_workbench import gaussian_beam  # noqa: F401  (registers Wavesim_AddGaussianBeam)
-    from wavesim_workbench import spice_port  # noqa: F401  (registers the SPICE port commands)
     from wavesim_workbench import lumped_port  # noqa: F401  (registers Wavesim_AddLumpedPort)
     from wavesim_workbench import monitors  # noqa: F401  (registers the monitor commands)
     from wavesim_workbench import results  # noqa: F401  (registers result proxies/VPs)

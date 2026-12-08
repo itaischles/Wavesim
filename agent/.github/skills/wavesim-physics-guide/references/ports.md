@@ -8,15 +8,15 @@ Present every choice to the user as a proposal.
 
 | Need | Port | Tool | Citation |
 |---|---|---|---|
-| Drive or measure a transmission line (coax, stripline, microstrip) at a domain face | Modal (TEM) port, waveform drive | `add_modal_port(face=, conductors=, excitation=)` | Manual §8.3, p. 32–33; TOOLS add_modal_port |
-| Matched termination of a line end | Modal port with drive unticked (receive-only) | `add_modal_port(conductors=[{"body":..,"drive":false}])` | Manual §8.3.2, p. 34 |
+| Drive or measure a transmission line (coax, stripline, microstrip) at a domain face | Waveguide (TEM) port, waveform drive | `add_waveguide_port(face=, conductors=, excitation=)` | Manual §8.3, p. 32–33; TOOLS add_waveguide_port |
+| Matched termination of a line end | Waveguide port with drive unticked (receive-only) | `add_waveguide_port(conductors=[{"body":..,"drive":false}])` | Manual §8.3.2, p. 34 |
 | Discrete R/L/C, 50 Ω termination, Thévenin/Norton feed across a gap | Lumped port | `add_lumped_port(plus=, minus=, resistance=, inductance=, capacitance=, topology=, drive=, excitation=)` | Manual §8.4, p. 35; TOOLS |
-| Nonlinear / active / many-component circuit across a gap | SPICE line port | `add_spice_line_port(curve=\|points=, netlist=, node_plus=, node_minus=)` | Manual App. A.2, p. 55 |
-| Circuit driving a distributed TEM mode | Modal port with SPICE drive | `add_modal_port(drive_mode="spice", netlist=, fields=)` (legacy: `add_spice_tem_port`) | Manual App. A.2, p. 55; TOOLS |
+| Nonlinear / active / many-component circuit across a gap | Lumped port with SPICE drive | `add_lumped_port(plus=, minus=\|points=, drive="spice", netlist=, node_plus=, node_minus=)` | Manual App. A.2, p. 55 |
+| Circuit driving a distributed TEM mode | Waveguide port with SPICE drive | `add_waveguide_port(drive_mode="spice", netlist=, fields=)` | Manual App. A.2, p. 55; TOOLS |
 | Illuminate a resonator / probe response | Point source (not for lines) | `add_source(component=, position=, excitation=)` | Manual §8.2, p. 32 |
 | Plane-wave-like illumination of a scatterer/aperture/lens | Gaussian beam | `add_gaussian_beam(face=, angle=, waist=, directional=)` | Manual App. A.1, p. 54 |
 
-## Modal (TEM) ports
+## Waveguide (TEM) ports
 
 - Terminates a whole domain face with the TEM mode of the PEC cross-section
   there; launches inward and absorbs what returns, **exactly and down to DC**
@@ -51,7 +51,7 @@ Present every choice to the user as a proposal.
   MCP tool** (MISSING_TOOLS #2); use a short run's port Z(f) or `voxel_preview`
   instead.
 - Conformal PEC removes the spurious higher-order mode a staircased conductor
-  launches at a modal port (Manual §7.4, p. 30).
+  launches at a waveguide port (Manual §7.4, p. 30).
 
 ## Lumped ports
 
@@ -74,7 +74,7 @@ Present every choice to the user as a proposal.
 - Positive current leaves the + terminal; `reverse=true` swaps (Manual §8.4,
   p. 35; TOOLS).
 
-## SPICE ports (experimental)
+## SPICE drive (experimental)
 
 - Plain R/L/C → lumped port; SPICE only for nonlinear or many-component
   circuits (Manual App. A.2, p. 55; README §Features). Requires PySpice +
@@ -85,10 +85,10 @@ Present every choice to the user as a proposal.
   step); one netlist drives one port; place no port element yourself (Manual
   App. A.2, p. 55; README §Netlist authoring contract). Use standard primitives
   only, no LTspice-only parts (README).
-- SPICE-driven modal port: launches from a plane just inside the face, which is
+- SPICE-driven waveguide port: launches from a plane just inside the face, which is
   forced to PML → carry the line straight out through that face (Manual
   App. A.2, p. 55; §6.3, p. 24).
-- A document with any SPICE port cannot run a port matrix (Manual App. A.3,
+- A document with any SPICE-driven port cannot run a port matrix (Manual App. A.3,
   p. 56; TOOLS configure_port_matrix).
 - Experimental: check against a known case before relying on results (Manual
   App. A, p. 54). Untested in the harness (MISSING_TOOLS, known limitations).
@@ -115,7 +115,7 @@ Present every choice to the user as a proposal.
   other source silenced; undriven lumped ports keep their load (Manual App. A.3,
   p. 56). Tools: `configure_port_matrix(ports=)` (validate/plan), then
   `run_port_matrix(run_name=, ports=, steps=)` (TOOLS).
-- Eligible: waveform-driven modal ports (one entry per conductor row) and
+- Eligible: waveform-driven waveguide ports (one entry per conductor row) and
   lumped ports; ≥ 2 required; refused in electrostatic mode and with SPICE
   ports (Manual §5.4, p. 20; App. A.3, p. 56; TOOLS).
 - **All runs use one waveform**: that of the first selected port that carries
@@ -134,4 +134,4 @@ Present every choice to the user as a proposal.
   harness derives S from Z on `export_results`, writing Touchstone `.sNp`, with
   `z0` default 50 Ω (TOOLS export_results, run_port_matrix). The derivation formula is **not covered by the reviewed
   sources**. Propose a reference impedance to the user explicitly (system Z0
-  or the mode Z₀ that a modal port uses as its own Z_ref, Manual §8.3.3, p. 35).
+  or the mode Z₀ that a waveguide port uses as its own Z_ref, Manual §8.3.3, p. 35).

@@ -16,7 +16,7 @@ from typing import Any
 
 #: Bridge protocol / scripting-API versions this server was written against.
 EXPECTED_PROTOCOL = 1
-EXPECTED_API_VERSION = 2
+EXPECTED_API_VERSION = 3
 
 
 class BridgeError(Exception):

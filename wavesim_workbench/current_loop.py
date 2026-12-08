@@ -14,7 +14,7 @@ Two things a user has to know, and the panel says both:
   continuum. On the grid it behaves like a wire a fraction of a cell thick, so
   its self-inductance changes with the mesh and is never reported as a result.
   Mutual inductance between separate loops is fine -- that is what loops are
-  for. A real conductor's own inductance needs a Current Port across a gap in
+  for. A real conductor's own inductance needs a DC Current Port across a gap in
   a solid conductor.
 * **Direction** follows the curve's own direction, the order its points come
   in: the same convention a Current Monitor uses for its sign, so a probe drawn
@@ -210,7 +210,7 @@ def loop_problem(obj):
         return "its curve '{}' has no edges".format(obj.Sketch.Label)
     if not is_closed(wire):
         return ("its curve '{}' is open -- a current needs a closed loop "
-                "(for a current through a conductor, use a Current Port)"
+                "(for a current through a conductor, use a DC Current Port)"
                 .format(obj.Sketch.Label))
     if float(getattr(obj, "Current", 0.0)) == 0.0:
         return "its current is 0 A"
@@ -457,7 +457,7 @@ if _GUI_AVAILABLE:
                 "inductance depends on the mesh, since on the grid it is a "
                 "wire a fraction of a cell thick, so the results show only "
                 "its mutual inductance with other sources. For the inductance "
-                "of a real conductor, put a Current Port across a gap in it."
+                "of a real conductor, put a DC Current Port across a gap in it."
             )
             info.setWordWrap(True)
             layout.addRow(info)

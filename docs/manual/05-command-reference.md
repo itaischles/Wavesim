@@ -24,7 +24,7 @@ Four rules hold for every button:
   keeps its object on Cancel.
 - **A new object starts at the middle of the domain.** A point source and a
   probe are created at the centre of the domain box, a snapshot on the XY plane
-  through that centre, and a modal port or Gaussian beam on the Z min face.
+  through that centre, and a waveguide port or Gaussian beam on the Z min face.
   Each is moved from its own panel. The other sources and monitors take their
   place from a selection or a curve.
 - **Refusals are printed in the Report view** (View → Panels → Report view),
@@ -71,17 +71,16 @@ The panel sets the number of cells across the body's bounding box
 | | Button and its tooltip |
 |:-:|---|
 | <img src="../../Resources/icons/source_point.svg" width="24" alt=""> | **Add Point Source**<br>“Add a soft point source with a selectable temporal excitation (Gaussian, sine, rectangular, Gaussian+sine)” |
-| <img src="../../Resources/icons/port_modal.svg" width="24" alt=""> | **Add Modal Port**<br>“Add a modal waveguide port that terminates a domain face with the TEM mode of the PEC cross-section there — launching the mode inward and absorbing what returns (exactly, and at DC), with no PML needed on that face. Driven by a temporal waveform or an external SPICE circuit (chosen in the task panel)” |
+| <img src="../../Resources/icons/port_waveguide.svg" width="24" alt=""> | **Add Waveguide Port**<br>“Add a waveguide port that terminates a domain face with the TEM mode of the PEC cross-section there — launching the mode inward and absorbing what returns (exactly, and at DC), with no PML needed on that face. Driven by a temporal waveform or an external SPICE circuit (chosen in the task panel)” |
 | <img src="../../Resources/icons/beam_gaussian.svg" width="24" alt=""> | **Add Gaussian Beam**<br>“Add a directional Gaussian-beam source launched from a domain face, with a selectable polarization, waist and temporal excitation” |
-| <img src="../../Resources/icons/port_lumped.svg" width="24" alt=""> | **Add Lumped Port**<br>“Add a lumped R/L/C element (optionally with a voltage or current source) across a gap, between two picked vertices/faces or along a picked edge” |
-| <img src="../../Resources/icons/port_spice.svg" width="24" alt=""> | **Add SPICE Line Port**<br>“Add a lumped port across a gap, coupled in lockstep to a user ngspice netlist (SPICE co-simulation)” |
+| <img src="../../Resources/icons/port_lumped.svg" width="24" alt=""> | **Add Lumped Port**<br>“Add a lumped element across a gap — an R/L/C load, a voltage or current source, or an external SPICE circuit — between two picked vertices/faces or along a picked edge” |
 | <img src="../../Resources/icons/potential.svg" width="24" alt=""> | **Set Potential**<br>“Electrostatic mode: hold PEC bodies at potentials. Bodies touching a driven one inherit it; the rest are grounded at 0 V” |
 | <img src="../../Resources/icons/current_loop.svg" width="24" alt=""> | **Set Current**<br>“Magnetostatic mode: drive a DC current around a closed sketch curve. Select the sketch first, or drag it onto the new object in the tree afterwards” |
-| <img src="../../Resources/icons/current_port.svg" width="24" alt=""> | **Add Current Port**<br>“Magnetostatic mode: drive a DC current across a gap in a conductor. Select the two flat faces either side of the gap first (A, then B), or pick them in the panel” |
+| <img src="../../Resources/icons/current_port.svg" width="24" alt=""> | **Add DC Current Port**<br>“Magnetostatic mode: drive a DC current across a gap in a conductor. Select the two flat faces either side of the gap first (A, then B), or pick them in the panel” |
 
-The first five buttons drive a full-wave run, <kbd>Set Potential</kbd> an
+The first four buttons drive a full-wave run, <kbd>Set Potential</kbd> an
 electrostatic one and the last two a magnetostatic one, so the group is never
-available in full. The five are greyed out in both static modes, as is
+available in full. The four are greyed out in both static modes, as is
 <kbd>Port Matrix (Z / Y)</kbd>; each static button is greyed out outside its
 own mode. The toolbar keeps its shape when switching mode ([Figure 5.1](#figure-5-1)).
 
@@ -92,9 +91,9 @@ own mode. The toolbar keeps its shape when switching mode ([Figure 5.1](#figure-
 <kbd>Add Point Source</kbd> creates a source at the domain centre. Its panel
 sets the position, the field component and the waveform ([Section 8.2](08-full-wave.md#82-sources-and-excitation-waveforms)).
 
-<kbd>Add Modal Port</kbd> creates a port on the Z min face; the face is chosen
-in its panel, which also selects between a waveform drive and a SPICE drive.
-There is no separate SPICE button for a modal port ([Section 8.3](08-full-wave.md#83-modal-ports)).
+<kbd>Add Waveguide Port</kbd> creates a port on the Z min face; the face is chosen
+in its panel, which also selects between a waveform drive and a SPICE drive
+([Section 8.3](08-full-wave.md#83-waveguide-ports), [Section A.2](a-advanced-features.md#a2-spice-co-simulation)).
 
 <kbd>Add Gaussian Beam</kbd> launches a beam from the Z min face
 ([Section A.1](a-advanced-features.md#a1-gaussian-beam-sources)).
@@ -102,10 +101,8 @@ There is no separate SPICE button for a modal port ([Section 8.3](08-full-wave.m
 <kbd>Add Lumped Port</kbd> takes the port's two terminals from the current
 selection, so **the gap's geometry is selected before the button is pressed**:
 two vertices, two flat faces, or one edge. The terminals can be changed
-afterwards in the panel ([Section 8.4](08-full-wave.md#84-lumped-ports)).
-
-<kbd>Add SPICE Line Port</kbd> opens its panel. The port's line is set by
-**dragging a two-point sketch onto the port in the tree** ([Section A.2](a-advanced-features.md#a2-spice-co-simulation)).
+afterwards in the panel ([Section 8.4](08-full-wave.md#84-lumped-ports)), which also selects the drive,
+including an external SPICE circuit ([Section A.2](a-advanced-features.md#a2-spice-co-simulation)).
 
 <kbd>Set Potential</kbd> opens a panel listing every PEC body. It creates no
 object: it edits the bodies' own settings and writes nothing until OK is
@@ -117,9 +114,9 @@ Wavesim: no PEC bodies to hold a potential. Assign solid bodies to a material wi
 
 <kbd>Set Current</kbd> takes a closed curve selected before the button is
 pressed, or one dragged onto the object in the tree afterwards ([Section 10.3](10-magnetostatic.md#103-currents-around-a-curve-set-current)).
-<kbd>Add Current Port</kbd> takes its two faces from the current selection, in
+<kbd>Add DC Current Port</kbd> takes its two faces from the current selection, in
 pick order, so **the two faces either side of the gap are selected before the
-button is pressed**; they can be changed in the panel ([Section 10.4](10-magnetostatic.md#104-currents-through-a-conductor-the-current-port)).
+button is pressed**; they can be changed in the panel ([Section 10.4](10-magnetostatic.md#104-currents-through-a-conductor-the-dc-current-port)).
 
 ## 5.3 Monitors
 
@@ -139,7 +136,7 @@ button is pressed**; they can be changed in the panel ([Section 10.4](10-magneto
 A probe is created at the domain centre and a snapshot on the XY plane through
 it. What each monitor records is described in [Section 8.5](08-full-wave.md#85-monitors). The first six
 monitor buttons are not greyed out in either static mode, although neither
-solve has a time axis: they ignore point sources, modal ports, lumped ports and
+solve has a time axis: they ignore point sources, waveguide ports, lumped ports and
 probes, and print a warning naming what they ignored ([Chapter 9](09-electrostatic.md), [Chapter 10](10-magnetostatic.md)). A
 magnetostatic run evaluates each Current Monitor once, as the loop integral of
 the static H ([Section 10.7](10-magnetostatic.md#107-running-and-reading-the-inductance-matrix)). <kbd>Add Field Along Curve</kbd> is the reverse.
@@ -205,7 +202,7 @@ the right-click menu of the Results group.
 
 <kbd>Port Matrix (Z / Y)</kbd> runs the solver **once per selected port**, and
 therefore takes N times as long as a single run. It requires at least two ports
-that record their own $V(t)$ and $I(t)$ — modal or lumped ports — and refuses
+that record their own $V(t)$ and $I(t)$ — waveguide or lumped ports — and refuses
 otherwise. A dialog selects the ports, after which the same overwrite question
 is asked. The result is a **Port Matrix** group beside Results, holding a Z or
 Y matrix rather than $S$-parameters ([Section A.3](a-advanced-features.md#a3-the-port-matrix-z--y)).

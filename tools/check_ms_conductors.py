@@ -8,7 +8,7 @@ solver's conda Python, as a Run does::
         tools/check_ms_conductors.py
 
 The model is the user's case from the plan: a square PEC ring (bars of
-``BAR`` x ``BAR`` mm section) with two gaps. A Current Port sits across one
+``BAR`` x ``BAR`` mm section) with two gaps. A DC Current Port sits across one
 (``PORT_GAP``, on the left side); a resistor block fills the other
 (``RES_LEN`` long, on the right side), its material set to *Conductor*. All
 of it lies on grid nodes, so the discrete R of the block is its continuum
@@ -205,7 +205,7 @@ def main():
         if sigma == 1e-3:
             check("ms_conductor" in arrays_of_npz_keys(wd),
                   "materials.npz carries the ms_conductor mask")
-            check(log["warnings"].count("conducts but no Current Port") == 0,
+            check(log["warnings"].count("conducts but no DC Current Port") == 0,
                   "no 'unreached conductor' warning for a block in series")
         m = s["magnetostatic"]
         src = m["sources"]["Port"]

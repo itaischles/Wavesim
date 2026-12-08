@@ -19,7 +19,7 @@ api.boolean(doc, label="Outer", op="cut", base="ShieldOut", tools=["ShieldIn"])
 api.assign_material(sim, ["Inner", "Outer"], "PEC")
 api.set_run_settings(sim, max_frequency="8 GHz", max_time="2 ns")
 api.set_domain(sim, boundaries={"x0": "PEC", "x1": "PEC", "y0": "PEC", "y1": "PEC"})
-api.add_modal_port(sim, face="z0", conductors=["Inner"],
+api.add_waveguide_port(sim, face="z0", conductors=["Inner"],
                    excitation={"type": "gaussian", "fmax": "8 GHz"})
 api.add_probe(sim, position=[0, 5, 30], component="Ey")
 print(api.validate_setup(sim))

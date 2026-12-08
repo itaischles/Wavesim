@@ -75,7 +75,7 @@ toolbar, or from the Wavesim menu ([Figure 2.2](#figure-2-2)). Its eight rows ar
 - **Results output folder:** the runs of each document are written to a
   subfolder named after the document; by default beside FreeCAD's user data.
   [Chapter 12](12-workbench-and-solver.md) lists its contents.
-- **ngspice.dll:** required only for SPICE ports.
+- **ngspice.dll:** required only for a port with a SPICE drive.
 - **Solver backend:** leave on Automatic. The CUDA GPU option is listed, but
   **Wavesim has no GPU support yet** ([Section 12.3](12-workbench-and-solver.md#123-compute-backends)).
 - **Voxelisation:** the number of processes used to slice the geometry before

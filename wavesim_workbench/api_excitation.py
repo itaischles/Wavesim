@@ -2,8 +2,8 @@
 """Scripting API: sources, ports, beams, potentials and the port matrix.
 
 GUI-free counterparts of the *Add Point Source*, *Add Gaussian Beam*, *Add
-Lumped Port*, *Add Modal Port* (and its legacy *Add TEM Source* id), *Add SPICE
-Line Port*, *Add SPICE TEM Port*, *Set Potential* and *Port Matrix* commands.
+Lumped Port*, *Add Waveguide Port*, *Set Potential*, *Set Current*, *Add DC
+Current Port* and *Port Matrix* commands.
 See :mod:`wavesim_workbench.api_common` for the argument conventions (``sim`` first,
 references by name/label, quantities as number/"3 GHz"/"=PARAM" expressions,
 one undo step per call).
@@ -33,7 +33,7 @@ key                unit       used by
 =================  =========  ===============================================
 ``fmax``           Hz         gaussian (bandwidth), gaussian_sine (envelope)
 ``frequency``      Hz         sine, sinusoid, gaussian_sine (carrier)
-``amplitude``      --         all (peak; a modal port: forward-wave volts)
+``amplitude``      --         all (peak; a waveguide port: forward-wave volts)
 ``phase``          deg        sine, sinusoid, gaussian_sine
 ``ramp_cycles``    periods    sinusoid (raised-cosine turn-on, 0 = abrupt)
 ``start_time``     s          rect (delay before the ramp up)
@@ -59,8 +59,8 @@ from wavesim_workbench import api_common as c
 from wavesim_workbench.api_common import ApiError, api_function
 
 __all__ = [
-    "add_source", "add_gaussian_beam", "add_lumped_port", "add_modal_port",
-    "add_spice_line_port", "add_spice_tem_port", "set_excitation",
+    "add_source", "add_gaussian_beam", "add_lumped_port", "add_waveguide_port",
+    "set_excitation",
     "set_potential", "add_current_loop", "add_current_port",
     "configure_port_matrix", "port_matrix_plan",
     "export_port_matrix_jobs", "load_port_matrix_results",
@@ -511,7 +511,8 @@ def add_gaussian_beam(sim=None, *, label=None, face="z0", angle=0.0, waist=0.0,
 # --------------------------------------------------------------------------- #
 
 _DRIVE_ALIASES = {"none": 0, "passive": 0, "load": 0, "voltage": 1,
-                  "thevenin": 1, "current": 2, "norton": 2}
+                  "thevenin": 1, "current": 2, "norton": 2, "spice": 3,
+                  "circuit": 3, "netlist": 3}
 
 
 def _drive_label(value):
@@ -536,12 +537,15 @@ def _topology_label(value):
 def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
                     reverse=False, resistance=50.0, inductance=None,
                     capacitance=None, topology="series", drive="none",
-                    excitation=None):
-    """Add a lumped R/L/C port (optionally a voltage/current source) across a gap.
+                    excitation=None, netlist=None, node_plus="port1p",
+                    node_minus="0", use_initial_conditions=False,
+                    invert_port_current=False):
+    """Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit.
 
     Use for a two-terminal circuit element on a straight line between two
     conductors: a 50 ohm termination, a Thevenin/Norton feed, an L or C load.
-    For a nonlinear or larger circuit use :func:`add_spice_line_port`.
+    For a nonlinear, active or larger circuit use ``drive="spice"`` with an
+    ngspice ``netlist``: the netlist then replaces the R/L/C network.
 
     The line is given by **terminals** (what the panel takes from the 3D
     selection) or by two explicit points:
@@ -567,10 +571,21 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
     :param capacitance: F (> 0, e.g. ``"0.5 pF"``), or None (default) for no C.
     :param topology: ``"series"`` or ``"parallel"`` wiring of several branches.
     :param drive: ``"none"`` (passive load), ``"voltage"`` (Thevenin: load in
-        series with the EMF) or ``"current"`` (Norton: load in parallel).
+        series with the EMF), ``"current"`` (Norton: load in parallel) or
+        ``"spice"`` (co-simulated ngspice netlist; R/L/C are ignored).
     :param excitation: waveform dict for a voltage/current drive (refused with
-        ``drive="none"``); amplitude is volts or amperes.
+        ``drive="none"`` and ``"spice"``); amplitude is volts or amperes.
+    :param netlist: SPICE drive: path to the ngspice netlist (required). The
+        two nodes must exist in it with a DC path to ground ``0``; place no
+        port component.
+    :param node_plus: SPICE drive: node on the '+' terminal (default ``port1p``).
+    :param node_minus: SPICE drive: node on the '-' terminal (default ``0``).
+    :param use_initial_conditions: SPICE drive: skip the DC operating point
+        (``.tran ... uic``).
+    :param invert_port_current: SPICE drive: flip the coupling sign.
     :returns: the LumpedPort object.
+
+    A document with a SPICE-driven port cannot be swept by the port matrix.
 
     Example::
 
@@ -613,6 +628,15 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
         values[prop] = (value, dim)
     topology = _topology_label(topology)
     drive = _drive_label(drive)
+    spice = None
+    if drive == lumped_mod.DRIVE_SPICE:
+        if excitation is not None:
+            raise ApiError("A SPICE-driven port takes its drive from the "
+                           "netlist; drop excitation.")
+        spice = _spice_settings(netlist, node_plus, node_minus,
+                                use_initial_conditions, invert_port_current)
+    elif netlist is not None:
+        raise ApiError("netlist only applies with drive='spice'.")
     if drive == lumped_mod.DRIVE_NONE:
         if excitation is not None:
             raise ApiError("An excitation only applies with drive='voltage' or "
@@ -636,6 +660,8 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
         port.Topology = topology
         port.Drive = drive
         _write_excitation(port, parsed)
+        for prop, value in (spice or {}).items():
+            setattr(port, prop, value)
         lumped_mod.sync_drive_visibility(port)
         _finish_label(port, old_auto, lambda: lumped_mod.auto_label(port), label)
         doc.recompute()
@@ -651,7 +677,7 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
 
 
 # --------------------------------------------------------------------------- #
-# Modal port (and the TEM source / SPICE TEM drive it replaced)
+# Waveguide port
 # --------------------------------------------------------------------------- #
 
 _FIELDS_ALIASES = {"eh": "EH", "e": "E", "directional": "EH",
@@ -659,26 +685,26 @@ _FIELDS_ALIASES = {"eh": "EH", "e": "E", "directional": "EH",
 
 
 def _fields_token(value):
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
 
     key = str(value).strip().lower()
     if key in _FIELDS_ALIASES:
         return _FIELDS_ALIASES[key]
-    return modal_mod._FIELDS_TOKEN[c.enum_choice(
-        value, modal_mod._FIELDS_LABELS, "fields")]
+    return waveguide_mod._FIELDS_TOKEN[c.enum_choice(
+        value, waveguide_mod._FIELDS_LABELS, "fields")]
 
 
 def _drive_mode(value):
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
 
     key = str(value).strip().lower()
-    if key in ("waveform", "modal", "wave"):
-        return modal_mod.MODE_WAVEFORM
-    if key in ("spice", "spice_tem", "circuit"):
-        return modal_mod.MODE_SPICE
-    label = c.enum_choice(value, list(modal_mod._MODE_FROM_LABEL),
+    if key in ("waveform", "wave"):
+        return waveguide_mod.MODE_WAVEFORM
+    if key in ("spice", "circuit", "netlist"):
+        return waveguide_mod.MODE_SPICE
+    label = c.enum_choice(value, list(waveguide_mod._MODE_FROM_LABEL),
                           "drive_mode")
-    return modal_mod._MODE_FROM_LABEL[label]
+    return waveguide_mod._MODE_FROM_LABEL[label]
 
 
 def _conductor_index(value):
@@ -718,18 +744,18 @@ def _resolve_conductor_rows(sim, face, bounds_sel, conductors):
     """
     from wavesim_workbench import domain as domain_mod
     from wavesim_workbench import materials as materials_mod
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
 
     doc = sim.Document
     if conductors is None:
         try:
-            signal, _ref, _scan = modal_mod.scan_port_plane(sim, face,
+            signal, _ref, _scan = waveguide_mod.scan_port_plane(sim, face,
                                                             bounds_sel)
         except Exception as err:
             raise ApiError("Could not section the {} port plane: {}".format(
                 face, err))
         return [(r["body"], r["sub"], r["energized"], None)
-                for r in modal_mod.default_drive_rows(signal)]
+                for r in waveguide_mod.default_drive_rows(signal)]
     if not isinstance(conductors, (list, tuple)):
         raise ApiError("conductors must be a list of body references or "
                        "{'body': ..., 'face': selector, 'drive': bool, "
@@ -755,15 +781,15 @@ def _resolve_conductor_rows(sim, face, bounds_sel, conductors):
         if id(body) not in pec:
             raise ApiError("{!r} is not assigned to a PEC material; only PEC "
                            "bodies are port conductors.".format(body.Label))
-        region = modal_mod._region_on_plane(body, dom, face, sub)
+        region = waveguide_mod._region_on_plane(body, dom, face, sub)
         if region is None:
             raise ApiError("Conductor {!r} does not reach the {} port plane."
-                           .format(modal_mod.conductor_label(body, sub), face))
-        keep = modal_mod.storage_sub(region)
+                           .format(waveguide_mod.conductor_label(body, sub), face))
+        keep = waveguide_mod.storage_sub(region)
         if (id(body), keep) in known or region["point"] in points:
             raise ApiError("Conductor {!r} is listed twice (the same cross-"
                            "section region).".format(
-                               modal_mod.region_name(body, keep,
+                               waveguide_mod.region_name(body, keep,
                                                      region["count"])))
         known.add((id(body), keep))
         points.add(region["point"])
@@ -772,17 +798,17 @@ def _resolve_conductor_rows(sim, face, bounds_sel, conductors):
 
 
 @api_function("excitation")
-def add_modal_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
+def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
                    conductors=None, excitation=None, bounds=None,
                    conductor_index=0, fields="EH", netlist=None,
                    node_plus="port1p", node_minus="0",
                    use_initial_conditions=False, invert_port_current=False):
-    """Add a modal (TEM) waveguide port on a domain face and return it.
+    """Add a waveguide (TEM) port on a domain face and return it.
 
     Use to feed and terminate a transmission line (coax, stripline,
-    microstrip...) whose PEC cross-section cuts a domain face. This is also
-    the old "TEM Source" and, with ``drive_mode="spice"``, the SPICE-driven
-    TEM port. Same object as *Wavesim -> Add Modal Port* + OK in its panel.
+    microstrip...) whose PEC cross-section cuts a domain face, driven by a
+    waveform or, with ``drive_mode="spice"``, by an ngspice netlist. Same
+    object as *Wavesim -> Add Waveguide Port* + OK in its panel.
 
     With the **waveform** drive the face becomes the port itself (no PML, no
     PEC, no background gap) and every listed conductor gets an impedance
@@ -790,7 +816,7 @@ def add_modal_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
     **SPICE** drive is a lumped launch on an interior plane coupled to an
     ngspice netlist; its face is forced to PML.
 
-    :param label: unique label (default auto, e.g. ``"Modal Port (z0, Pin,
+    :param label: unique label (default auto, e.g. ``"Waveguide Port (z0, Pin,
         Gaussian Pulse @ 30 GHz)"``).
     :param face: ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``.
     :param drive_mode: ``"waveform"`` (default) or ``"spice"``.
@@ -808,7 +834,7 @@ def add_modal_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
         Refused with the SPICE drive.
     :param bounds: optional ``{"object": ref, "edge"|"face": selector}`` whose
         in-plane bounding box confines the mode solve to a sub-rectangle.
-    :param conductor_index: legacy solver conductor label (0 = dominant mode),
+    :param conductor_index: solver conductor label (0 = dominant mode),
         used with no table and by the SPICE drive.
     :param fields: SPICE drive only: ``"EH"`` (directional) or ``"E"``.
     :param netlist: SPICE drive: path to the ngspice netlist (required).
@@ -816,26 +842,26 @@ def add_modal_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
     :param node_minus: SPICE drive: netlist node on '-' (default ``0``).
     :param use_initial_conditions: SPICE drive: ``.tran ... uic``.
     :param invert_port_current: SPICE drive: flip the port current sign.
-    :returns: the ModalPort object.
+    :returns: the WaveguidePort object.
 
     Example::
 
-        add_modal_port(face="z0", conductors=["Pin"],
+        add_waveguide_port(face="z0", conductors=["Pin"],
                        excitation={"type": "gaussian", "fmax": "8 GHz"})
     """
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
 
     sim = c.get_sim(sim)
     doc = sim.Document
-    _require_fdtd(sim, "A modal port")
-    label = _new_label(doc, label, "modal port")
-    face = c.enum_choice(face, modal_mod._FACES, "port face")
+    _require_fdtd(sim, "A waveguide port")
+    label = _new_label(doc, label, "waveguide port")
+    face = c.enum_choice(face, waveguide_mod._FACES, "port face")
     mode = _drive_mode(drive_mode)
     conductor_index = _conductor_index(conductor_index)
     fields = _fields_token(fields)
     bounds_sel = _bounds_link(doc, bounds)
     spice = None
-    if mode == modal_mod.MODE_SPICE:
+    if mode == waveguide_mod.MODE_SPICE:
         if excitation is not None:
             raise ApiError("A SPICE-driven port takes its drive from the "
                            "netlist; drop excitation.")
@@ -849,9 +875,9 @@ def add_modal_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
                        "{'body': ..., 'face': selector, 'drive': bool, "
                        "'excitation': {...}} dicts.")
 
-    with _creating(doc, "Wavesim: Add Modal Port"):
-        port = modal_mod.create_modal_port(doc, sim)
-        old_auto = modal_mod.auto_label(port)
+    with _creating(doc, "Wavesim: Add Waveguide Port"):
+        port = waveguide_mod.create_waveguide_port(doc, sim)
+        old_auto = waveguide_mod.auto_label(port)
         port.Face = face
         port.BoundsSel = bounds_sel
         # As after the command's own commit: the face now carries no
@@ -866,13 +892,13 @@ def add_modal_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
             row_parsed.append(_parse_excitation(
                 row_exc, None if parsed is None else parsed[0],
                 "excitation of conductor {!r}".format(
-                    modal_mod.conductor_label(body, sub))))
+                    waveguide_mod.conductor_label(body, sub))))
         if rows:
-            modal_mod.set_drive_rows(port, [(r[0], r[1]) for r in rows],
+            waveguide_mod.set_drive_rows(port, [(r[0], r[1]) for r in rows],
                                      [r[2] for r in rows])
         else:
-            modal_mod.set_drive_rows(port, [], [])
-        if not rows or mode == modal_mod.MODE_SPICE:
+            waveguide_mod.set_drive_rows(port, [], [])
+        if not rows or mode == waveguide_mod.MODE_SPICE:
             # The legacy label is what a tableless port and the SPICE drive
             # read; with a waveform table the rows pick their own modes.
             port.Conductor = conductor_index
@@ -884,125 +910,10 @@ def add_modal_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
         port.ExcitationMode = mode
         for prop, value in (spice or {}).items():
             setattr(port, prop, value)
-        modal_mod._sync_mode_visibility(port)
-        _finish_label(port, old_auto, lambda: modal_mod.auto_label(port), label)
-        if mode == modal_mod.MODE_SPICE:
-            modal_mod.force_spice_bc(port)
-        _settle(doc)
-    return port
-
-
-# --------------------------------------------------------------------------- #
-# Legacy SPICE ports
-# --------------------------------------------------------------------------- #
-
-def _is_curve(obj):
-    shape = getattr(obj, "Shape", None)
-    return shape is not None and not shape.isNull() \
-        and bool(shape.Edges) and not shape.Solids
-
-
-@api_function("excitation")
-def add_spice_line_port(sim=None, *, label=None, curve=None, points=None,
-                        netlist=None, node_plus="port1p", node_minus="0",
-                        use_initial_conditions=False,
-                        invert_port_current=False):
-    """Add a straight lumped port coupled to an ngspice netlist (co-simulation).
-
-    Use when the circuit across a gap is nonlinear, active or larger than an
-    R/L/C (otherwise prefer :func:`add_lumped_port`). The port line is the
-    linked curve's chord, '+' at its start.
-
-    :param label: unique label (default auto ``"SPICE Line Port (<netlist>,
-        port1p/0)"``).
-    :param curve: a curve object (sketch, ``Part::Line``, wire...) giving the
-        line -- what the panel's "Port curve" picks.
-    :param points: alternatively ``[[x, y, z], [x, y, z]]`` (mm, '+' first): a
-        hidden ``Part::Line`` helper is added and linked.
-    :param netlist: path to the ngspice netlist (required). The two nodes must
-        exist in it with a DC path to ground ``0``; place no port component.
-    :param node_plus: node on the '+' terminal (default ``port1p``).
-    :param node_minus: node on the '-' terminal (default ``0``).
-    :param use_initial_conditions: skip the DC operating point (``uic``).
-    :param invert_port_current: flip the coupling sign.
-    :returns: the SpiceLinePort object.
-
-    A document with SPICE ports cannot be swept by the port matrix.
-    """
-    from wavesim_workbench import spice_port as spice_mod
-
-    sim = c.get_sim(sim)
-    doc = sim.Document
-    _require_fdtd(sim, "A SPICE port")
-    label = _new_label(doc, label, "SPICE port")
-    if (curve is None) == (points is None):
-        raise ApiError("Give exactly one of curve (a sketch/line object) or "
-                       "points=[[x, y, z], [x, y, z]].")
-    curve_obj = None
-    if curve is not None:
-        curve_obj = c.find_object(doc, curve, "port curve")
-        if not _is_curve(curve_obj):
-            raise ApiError("{!r} is not a curve (sketch, line or wire without "
-                           "solids).".format(curve_obj.Label))
-    settings = _spice_settings(netlist, node_plus, node_minus,
-                               use_initial_conditions, invert_port_current)
-    with _creating(doc, "Wavesim: Add SPICE Line Port"):
-        if points is not None:
-            curve_obj = _make_line(doc, points, "SPICE Port Line")
-        port = spice_mod.create_spice_line_port(doc, sim)
-        old_auto = spice_mod.line_auto_label(port)
-        port.Sketch = curve_obj
-        for prop, value in settings.items():
-            setattr(port, prop, value)
-        _finish_label(port, old_auto, lambda: spice_mod.line_auto_label(port), label)
-        _settle(doc)
-    return port
-
-
-@api_function("excitation")
-def add_spice_tem_port(sim=None, *, label=None, face="z0", fields="EH",
-                       conductor_index=0, bounds=None, netlist=None,
-                       node_plus="port1p", node_minus="0",
-                       use_initial_conditions=False,
-                       invert_port_current=False):
-    """Add a legacy SPICE TEM port (a TEM plane driven by an ngspice netlist).
-
-    Kept for the still-registered *Add SPICE TEM Port* command; new work
-    should use ``add_modal_port(drive_mode="spice", ...)``, which is the same
-    drive. The launch face is forced to PML.
-
-    :param face: ``x0``..``z1`` launch face.
-    :param fields: ``"EH"`` (directional) or ``"E"`` (bidirectional).
-    :param conductor_index: solver conductor label to drive (0 = dominant).
-    :param bounds: optional ``{"object": ref, "edge"|"face": selector}``
-        confining the mode solve to its in-plane bounding box.
-    :param netlist: ngspice netlist path (required); see
-        :func:`add_spice_line_port` for the node rules.
-    :returns: the SpiceTEMPort object.
-    """
-    from wavesim_workbench import spice_port as spice_mod
-
-    sim = c.get_sim(sim)
-    doc = sim.Document
-    _require_fdtd(sim, "A SPICE port")
-    label = _new_label(doc, label, "SPICE port")
-    face = c.enum_choice(face, spice_mod._FACES, "launch face")
-    fields = _fields_token(fields)
-    conductor_index = _conductor_index(conductor_index)
-    bounds_sel = _bounds_link(doc, bounds)
-    settings = _spice_settings(netlist, node_plus, node_minus,
-                               use_initial_conditions, invert_port_current)
-    with _creating(doc, "Wavesim: Add SPICE TEM Port"):
-        port = spice_mod.create_spice_tem_port(doc, sim)
-        old_auto = spice_mod.tem_auto_label(port)
-        port.Face = face
-        port.BoundsSel = bounds_sel
-        port.Fields = fields
-        port.Conductor = conductor_index
-        for prop, value in settings.items():
-            setattr(port, prop, value)
-        _finish_label(port, old_auto, lambda: spice_mod.tem_auto_label(port), label)
-        spice_mod.force_tem_bc(port)
+        waveguide_mod._sync_mode_visibility(port)
+        _finish_label(port, old_auto, lambda: waveguide_mod.auto_label(port), label)
+        if mode == waveguide_mod.MODE_SPICE:
+            waveguide_mod.force_spice_bc(port)
         _settle(doc)
     return port
 
@@ -1015,7 +926,7 @@ def _driven_kind(obj):
     """``(auto_label_fn, sync_fn, max_rows)`` for a waveform-driven object."""
     from wavesim_workbench import gaussian_beam as gb
     from wavesim_workbench import lumped_port as lumped_mod
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
     from wavesim_workbench import source as source_mod
 
     if source_mod.is_source(obj):
@@ -1023,13 +934,16 @@ def _driven_kind(obj):
     if gb.is_gaussian_beam(obj):
         return gb.auto_label, None, 1
     if lumped_mod.is_lumped_port(obj):
+        if lumped_mod.drive_mode(obj) == "spice":
+            raise ApiError("{!r} is driven by its SPICE netlist, not by a "
+                           "waveform.".format(obj.Label))
         return lumped_mod.auto_label, lumped_mod.sync_drive_visibility, 1
-    if modal_mod.is_modal_port(obj):
-        return (modal_mod.auto_label, modal_mod._sync_mode_visibility,
-                max(modal_mod.drive_row_count(obj), 1))
+    if waveguide_mod.is_waveguide_port(obj):
+        return (waveguide_mod.auto_label, waveguide_mod._sync_mode_visibility,
+                max(waveguide_mod.drive_row_count(obj), 1))
     raise ApiError("{!r} carries no excitation waveform (expected a point "
-                   "source, Gaussian beam, lumped port or modal port; SPICE "
-                   "ports are driven by their netlist).".format(obj.Label))
+                   "source, Gaussian beam, lumped port or waveguide "
+                   "port).".format(obj.Label))
 
 
 @api_function("excitation")
@@ -1040,11 +954,11 @@ def set_excitation(sim=None, *, obj=None, excitation=None, index=0):
     waveform family) without recreating the object. Parameters left out keep
     their current values; ``type`` may be omitted to keep the current family.
 
-    :param obj: the Source / Gaussian beam / LumpedPort / ModalPort (name or
-        label).
+    :param obj: the Source / Gaussian beam / LumpedPort / WaveguidePort (name
+        or label).
     :param excitation: waveform dict (see module doc), e.g.
         ``{"type": "gaussian_sine", "frequency": "5 GHz", "fmax": "2 GHz"}``.
-    :param index: drive row for a multi-conductor modal port (0 = first row,
+    :param index: drive row for a multi-conductor waveguide port (0 = first row,
         in the order of its ``Conductors`` table); 0 for everything else.
     :returns: the modified object.
 
@@ -1216,7 +1130,7 @@ def add_current_port(sim=None, *, terminal_a=None, terminal_b=None,
                      current=None, voltage=None, label=None):
     """Drive a DC current across a gap in a conductor (magnetostatic mode).
 
-    Same as *Add Current Port*. Positive current leaves ``terminal_a``,
+    Same as *Add DC Current Port*. Positive current leaves ``terminal_a``,
     crosses the gap to ``terminal_b``, and returns from B to A through the
     conductor (PEC, a conductive body, or the flux walls). The gap between
     the two faces is the port's channel and must hold no metal.
@@ -1232,23 +1146,23 @@ def add_current_port(sim=None, *, terminal_a=None, terminal_b=None,
         all-PEC circuit has R = 0 and the run refuses it). Give one of
         ``current`` and ``voltage``, not both.
     :param label: optional label for the new object.
-    :returns: the new Current Port object.
+    :returns: the new DC Current Port object.
     """
     from wavesim_workbench import commands
     from wavesim_workbench import current_port as port_mod
 
     if current is not None and voltage is not None:
-        raise ApiError("Give a Current Port either current= or voltage=, "
+        raise ApiError("Give a DC Current Port either current= or voltage=, "
                        "not both.")
 
     sim = c.get_sim(sim)
     doc = sim.Document
     if not commands.is_magnetostatic(sim):
-        raise ApiError("A Current Port only applies to a magnetostatic "
+        raise ApiError("A DC Current Port only applies to a magnetostatic "
                        "simulation; switch the solver mode to "
                        "'magnetostatic' first.")
     if terminal_a is None or terminal_b is None:
-        raise ApiError("A Current Port needs both terminal_a and terminal_b: "
+        raise ApiError("A DC Current Port needs both terminal_a and terminal_b: "
                        "the two flat faces either side of the gap.")
     link_a = _link_sub(doc, terminal_a, "terminal_a", kinds=("face",))
     link_b = _link_sub(doc, terminal_b, "terminal_b", kinds=("face",))
@@ -1263,7 +1177,7 @@ def add_current_port(sim=None, *, terminal_a=None, terminal_b=None,
                            "as '5 mV', not {!r} ({}).".format(voltage, exc))
     amps = _amperes(1.0 if current is None else current)
     label = _new_label(doc, label, "current port")
-    with _creating(doc, "Wavesim: Add Current Port"):
+    with _creating(doc, "Wavesim: Add DC Current Port"):
         obj = port_mod.new_current_port(sim, link_a, link_b)
         obj.Current = amps
         if volts is not None:
@@ -1372,14 +1286,14 @@ def port_matrix_plan(sim=None, ports=None):
     _require_fdtd(sim, "A port matrix")
     spice = pm.document_spice_ports(sim)
     if spice:
-        raise ApiError("{} (SPICE ports: {}.)".format(
+        raise ApiError("{} (SPICE-driven ports: {}.)".format(
             pm._SPICE_REFUSAL.replace("\n\n", " "), ", ".join(spice)))
     spec = pm.document_spec(sim)
     available = pm.spec_ports(spec)
     if len(available) < 2:
         raise ApiError(
             "A port matrix needs at least two ports that record their own "
-            "V(t) and I(t). This document has {}. Add modal ports or lumped "
+            "V(t) and I(t). This document has {}. Add waveguide ports or lumped "
             "ports first.".format(len(available)))
     if ports is None:
         chosen = list(available)
@@ -1433,15 +1347,15 @@ def configure_port_matrix(sim=None, *, ports=None):
     Port Matrix dialog keeps no state either).
 
     :param ports: list of port names to span (as listed in the plan's
-        ``available``: a lumped port's label, a modal port's label or
+        ``available``: a lumped port's label, a waveguide port's label or
         ``"<label> — <conductor>"`` for one row of a multi-conductor port; a
-        modal port's label selects all its rows). None = every port (the
+        waveguide port's label selects all its rows). None = every port (the
         dialog's default). At least two.
     :returns: ``{"ports": [{name, kind, family, index}], "available": [...],
         "runs": N, "matrix": "NxN", "excitation": {...}, "sweep_dir", "notes"}``.
         ``index`` is provisional (rebound to the real job at export).
 
-    Refused in electrostatic mode, with fewer than two ports, with SPICE ports
+    Refused in electrostatic mode, with fewer than two ports, with SPICE-driven ports
     in the document, or when no selected port carries a waveform.
     """
     return port_matrix_plan(sim, ports)

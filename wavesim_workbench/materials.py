@@ -70,7 +70,7 @@ _PEC_COLOR = (0.78, 0.78, 0.82)
 # check; the solver has its own copy in ``wavesim_solver.constants``.
 _EPS0 = 8.8541878128e-12
 
-# Magnetostatics: whether a material's bodies carry a Current Port's DC return
+# Magnetostatics: whether a material's bodies carry a DC Current Port's DC return
 # current. "Auto" keeps the solver's own rule (sigma above MS_AUTO_SIGMA);
 # "Conductor" makes any sigma > 0 carry it, which is how a resistor is made;
 # "Insulator" keeps even a high-sigma body out of the circuit.
@@ -114,7 +114,7 @@ def _ensure_ms_props(obj):
     if not hasattr(obj, "MSConductor"):
         obj.addProperty(
             "App::PropertyEnumeration", "MSConductor", "Magnetostatics",
-            "Magnetostatic mode: whether these bodies carry a Current Port's "
+            "Magnetostatic mode: whether these bodies carry a DC Current Port's "
             "DC current. Auto = only above 1000 S/m; Conductor = at any "
             "conductivity (a resistor); Insulator = never",
         )
@@ -1078,8 +1078,8 @@ if _GUI_AVAILABLE:
                     "color: #b03000;"
             elif ms_carries_current(None, mode=mode, sigma=sigma):
                 text, style = (
-                    "Carries a Current Port's DC current at {:g} S/m. In "
-                    "series with a Current Port the current is the port's "
+                    "Carries a DC Current Port's DC current at {:g} S/m. In "
+                    "series with a DC Current Port the current is the port's "
                     "whatever the conductivity: it sets the resistance and "
                     "how the current spreads inside the body.".format(sigma),
                     "")

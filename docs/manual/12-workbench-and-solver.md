@@ -80,7 +80,7 @@ Two consequences follow.
 Other folders beside `run` hold other jobs. A <kbd>Port Matrix (Z / Y)</kbd>
 sweep writes to `matrix`, with one subfolder per run, `drive_0`, `drive_1` and
 so on; it never touches `run`, and an ordinary run never touches `matrix`.
-<kbd>Compute Mode</kbd> on a modal port uses a temporary folder, deleted once
+<kbd>Compute Mode</kbd> on a waveguide port uses a temporary folder, deleted once
 the mode has been displayed. The `voxel_cache` folder, also beside `run`, holds
 the last full-wave, electrostatic and magnetostatic voxelisation, one of each,
 for reuse ([Section 8.6](08-full-wave.md#86-running-a-simulation)). No run clears it, and deleting it only means that the

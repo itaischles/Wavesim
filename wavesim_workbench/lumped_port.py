@@ -16,13 +16,16 @@ voltage + load          Thevenin source (the load in series with the EMF)
 current + load          Norton source (the load in parallel with it)
 voltage, no load        ideal voltage source (a hard write on the line)
 current, no load        ideal impressed current
+SPICE                   the circuit is a user ngspice netlist
 ======================  ===================================================
 
-This is the simple sibling of the SPICE line port (:mod:`wavesim_workbench.spice_port`).
-Use a SPICE port when the network is nonlinear, active, or larger than three
-branches -- it hands the whole thing to ngspice. Use this one for plain R/L/C
-plus a source: no ngspice, no netlist file, and the reactive branches are
-integrated trapezoidally, so no value of L or C can cost the run its timestep.
+The **SPICE** drive (:mod:`wavesim_workbench.spice_drive`) replaces the R/L/C
+network and the source with an external netlist, co-simulated in lockstep with
+the fields (the solver's :class:`wavesim_solver.sources.SpicePort` on the same
+line). Use it when the circuit is nonlinear, active, or larger than three
+branches. For plain R/L/C plus a source the built-in network needs no ngspice and
+no netlist file, and its reactive branches are integrated trapezoidally, so no
+value of L or C can cost the run its timestep.
 
 Geometry
 --------
@@ -112,6 +115,7 @@ from wavesim_workbench.commands import active_simulation, fdtd_only_active
 from wavesim_workbench import domain as domain_mod
 from wavesim_workbench import excitation as exc
 from wavesim_workbench import labels as labels_mod
+from wavesim_workbench import spice_drive
 from wavesim_workbench.paths import RESOURCES_DIR
 
 
@@ -143,8 +147,8 @@ _MM_PER_M = 1000.0
 # will report rather than differing from it in the ninth digit.
 _EPS0 = 8.8541878e-12
 
-# Drawing: the same amber segment as the SPICE line port (the source/port
-# group's darkest icon shade) with polarity-coloured end markers.
+# Drawing: an amber segment (the source/port group's darkest icon shade) with
+# polarity-coloured end markers.
 _LINE_COLOR = (0.655, 0.373, 0.075)
 _PLUS_COLOR = (0.10, 0.80, 0.10)
 _MINUS_COLOR = (0.90, 0.20, 0.20)
@@ -156,11 +160,13 @@ _ARROW_FRACTION = 0.18
 DRIVE_NONE = "None (passive load)"
 DRIVE_VOLTAGE = "Voltage source"
 DRIVE_CURRENT = "Current source"
-DRIVE_LABELS = [DRIVE_NONE, DRIVE_VOLTAGE, DRIVE_CURRENT]
+DRIVE_SPICE = "External SPICE circuit"
+DRIVE_LABELS = [DRIVE_NONE, DRIVE_VOLTAGE, DRIVE_CURRENT, DRIVE_SPICE]
 _DRIVE_TOKEN = {
     DRIVE_NONE: "none",
     DRIVE_VOLTAGE: "voltage",
     DRIVE_CURRENT: "current",
+    DRIVE_SPICE: "spice",
 }
 
 # Branch wiring between the two terminals; irrelevant with a single branch.
@@ -326,10 +332,10 @@ def _terminal_point(shape):
 def _curve_ends(shape):
     """Ordered world-mm ends ``(p0, p1)`` of a curve *shape*, or ``None``.
 
-    Mirrors :func:`wavesim_workbench.spice_port._line_endpoints_mm`: the edges are
-    sorted into wires and the longest is taken, its ends following the curve's
-    own direction so the start is the ``+`` terminal. A shape carrying solids is
-    not a curve (a picked body is a terminal, not a path).
+    The edges are sorted into wires and the longest is taken, its ends
+    following the curve's own direction so the start is the ``+`` terminal. A
+    shape carrying solids is not a curve (a picked body is a terminal, not a
+    path).
     """
     if shape is None or getattr(shape, "Solids", None):
         return None
@@ -505,7 +511,7 @@ def topology(obj):
 
 
 def drive_mode(obj):
-    """The drive token (``'none'`` / ``'voltage'`` / ``'current'``)."""
+    """The drive token (``'none'`` / ``'voltage'`` / ``'current'`` / ``'spice'``)."""
     return _DRIVE_TOKEN.get(str(getattr(obj, "Drive", DRIVE_NONE)), "none")
 
 
@@ -523,6 +529,8 @@ def network_label(obj):
 
 def _describe(obj):
     """Tree-label description: the load, and the drive when there is one."""
+    if drive_mode(obj) == "spice":
+        return "SPICE {}".format(spice_drive.describe(obj))
     text = network_label(obj)
     mode = drive_mode(obj)
     if mode != "none":
@@ -787,7 +795,9 @@ class LumpedPortObject:
             in SI ohms / henries / farads.
         ``Topology`` -- how several branches are wired between the terminals.
         ``Drive`` -- none / voltage source / current source, plus the shared
-            excitation property set (:mod:`wavesim_workbench.excitation`).
+            excitation property set (:mod:`wavesim_workbench.excitation`), or an
+            external SPICE circuit (:mod:`wavesim_workbench.spice_drive`), which
+            replaces the R/L/C network.
 
     Hidden ``P0``/``P1`` carry the resolved endpoints (world mm) for the view
     provider; ``execute`` keeps them in sync with the picked geometry.
@@ -920,11 +930,13 @@ def ensure_port_props(obj):
             "App::PropertyEnumeration", "Drive", "Drive",
             "Ideal source in company with the load: none (a passive element), a "
             "voltage source (Thevenin, the load in series) or a current source "
-            "(Norton, the load in parallel)",
+            "(Norton, the load in parallel). 'External SPICE circuit' replaces "
+            "the load and the source with an ngspice netlist.",
         )
         obj.Drive = list(DRIVE_LABELS)
         obj.Drive = DRIVE_NONE
     exc.ensure_object_props(obj)
+    spice_drive.ensure_spice_props(obj)
     sync_drive_visibility(obj)
 
     # Endpoints (hidden) for the view provider, synced by execute().
@@ -935,11 +947,25 @@ def ensure_port_props(obj):
 
 
 def sync_drive_visibility(obj):
-    """Hide the excitation properties outright on a passive (undriven) port."""
-    if drive_mode(obj) == "none":
+    """Show only the properties the selected drive reads.
+
+    A passive port hides the excitation set; a SPICE drive hides it and the
+    R/L/C network too (the netlist is the whole circuit), and shows the netlist
+    fields that every other drive hides.
+    """
+    mode = drive_mode(obj)
+    if mode in ("none", "spice"):
         exc.hide_props(obj)
     else:
         exc.sync_visibility(obj)
+    spice = mode == "spice"
+    load_props = ["Topology"]
+    for prop, enable, _key, _kind, _label in _BRANCHES:
+        load_props += [prop, enable]
+    for prop in load_props:
+        if hasattr(obj, prop):
+            obj.setEditorMode(prop, 2 if spice else 0)
+    spice_drive.set_visible(obj, spice)
 
 
 # --------------------------------------------------------------------------- #
@@ -1019,9 +1045,13 @@ def lumped_port_spec(obj, origin_m):
         "p1": [p1.x / _MM_PER_M - origin_m[0],
                p1.y / _MM_PER_M - origin_m[1],
                p1.z / _MM_PER_M - origin_m[2]],
-        "topology": topology(obj),
         "drive": mode,
     }
+    if mode == "spice":
+        # The netlist is the whole circuit: no R/L/C network, no waveform.
+        spec.update(spice_drive.spice_spec(obj))
+        return spec
+    spec["topology"] = topology(obj)
     for _prop, _enable, key, kind, _label in _BRANCHES:
         value = dict(parts).get(kind)
         if value is not None:
@@ -1135,8 +1165,8 @@ if _GUI_AVAILABLE:
             mat.diffuseColor.setValue(*_LINE_COLOR)
             root.addChild(mat)
             style = coin.SoDrawStyle()
-            style.lineWidth = 4          # bolder than a monitor path or a
-            root.addChild(style)         # SPICE line port: this one carries a load
+            style.lineWidth = 4          # bolder than a monitor path: this
+            root.addChild(style)         # one carries a load
             self._line = coin.SoLineSet()
             root.addChild(self._line)
 
@@ -1341,6 +1371,11 @@ if _GUI_AVAILABLE:
             layout.addRow("", swap)
 
             # -- Load ------------------------------------------------------ #
+            # In its own container so the SPICE drive, whose netlist is the
+            # whole circuit, can hide the network in one go.
+            self._load_box = QtWidgets.QWidget()
+            load_form = QtWidgets.QFormLayout(self._load_box)
+            load_form.setContentsMargins(0, 0, 0, 0)
             self._branch_widgets = {}
             for prop, enable, _key, kind, label in _BRANCHES:
                 check = QtWidgets.QCheckBox()
@@ -1363,7 +1398,7 @@ if _GUI_AVAILABLE:
                 hbox.addWidget(check)
                 hbox.addWidget(spin)
                 hbox.addWidget(combo)
-                layout.addRow(label + ":", row)
+                load_form.addRow(label + ":", row)
                 self._branch_widgets[kind] = (check, spin, combo)
                 check.toggled.connect(self._update_hint)
                 spin.valueChanged.connect(self._update_hint)
@@ -1374,7 +1409,8 @@ if _GUI_AVAILABLE:
             self._topology.setCurrentText(
                 _TOPOLOGY_FROM_TOKEN.get(topology(obj), TOPOLOGY_LABELS[0]))
             self._topology.currentTextChanged.connect(self._update_hint)
-            layout.addRow("Branches wired:", self._topology)
+            load_form.addRow("Branches wired:", self._topology)
+            layout.addRow(self._load_box)
 
             # -- Drive ----------------------------------------------------- #
             self._drive = QtWidgets.QComboBox()
@@ -1394,6 +1430,13 @@ if _GUI_AVAILABLE:
             self._editor.combo.currentTextChanged.connect(
                 self._editor.rebuild_params)
             layout.addRow(self._exc_box)
+
+            self._spice_box = QtWidgets.QWidget()
+            spice_form = QtWidgets.QFormLayout(self._spice_box)
+            spice_form.setContentsMargins(0, 0, 0, 0)
+            self._spice = spice_drive.SpiceControls(obj, spice_form, QtWidgets,
+                                                    form)
+            layout.addRow(self._spice_box)
             self._drive.currentTextChanged.connect(self._sync_drive)
 
             # -- Live hint + info ------------------------------------------ #
@@ -1406,7 +1449,9 @@ if _GUI_AVAILABLE:
                 "line across a gap. Select two vertices, two parallel planar "
                 "faces, or a single edge; the '+' terminal is where positive "
                 "port current leaves. Give it a load, a drive, or both. For a "
-                "nonlinear or larger circuit use a SPICE line port instead.\n"
+                "nonlinear or larger circuit pick 'External SPICE circuit' as "
+                "the drive: the netlist then replaces the R/L/C network. "
+                + spice_drive.NOTE + "\n"
                 "The run gets exactly the values above, and the line exactly as "
                 "drawn. Pick the two faces that face each other across the gap - "
                 "a path that runs into metal, or stops short of it, is the one "
@@ -1479,9 +1524,15 @@ if _GUI_AVAILABLE:
             self.obj.Document.recompute()
             self._update_hint()
 
+        def _selected_drive(self):
+            return _DRIVE_TOKEN.get(self._drive.currentText(), "none")
+
         def _sync_drive(self, *_):
-            self._exc_box.setVisible(
-                _DRIVE_TOKEN.get(self._drive.currentText(), "none") != "none")
+            mode = self._selected_drive()
+            self._exc_box.setVisible(mode in ("voltage", "current"))
+            self._spice_box.setVisible(mode == "spice")
+            self._load_box.setVisible(mode != "spice")
+            self._update_hint()
 
         # -- the live hint ------------------------------------------------- #
 
@@ -1498,7 +1549,12 @@ if _GUI_AVAILABLE:
             return out
 
         def _widget_impedance(self, frequency_hz):
-            """Load impedance from the *widgets* (not the object) at a frequency."""
+            """Load impedance from the *widgets* (not the object) at a frequency.
+
+            ``None`` for a SPICE drive: its impedance lives in the netlist.
+            """
+            if self._selected_drive() == "spice":
+                return None
             values = self._branch_values()
             if not values or frequency_hz <= 0.0:
                 return None
@@ -1634,6 +1690,7 @@ if _GUI_AVAILABLE:
             self.obj.Topology = self._topology.currentText()
             self.obj.Drive = self._drive.currentText()
             self._editor.write(self.obj)
+            self._spice.write(self.obj)
             sync_drive_visibility(self.obj)
             labels_mod.retitle(self.obj, old_auto,
                                "Lumped Port ({})".format(_describe(self.obj)))
@@ -1672,9 +1729,10 @@ if _GUI_AVAILABLE:
             return {
                 "Pixmap": _LUMPED_PORT_ICON,
                 "MenuText": "Add Lumped Port",
-                "ToolTip": "Add a lumped R/L/C element (optionally with a "
-                "voltage or current source) across a gap, between two picked "
-                "vertices/faces or along a picked edge",
+                "ToolTip": "Add a lumped element across a gap \u2014 an R/L/C "
+                "load, a voltage or current source, or an external SPICE "
+                "circuit \u2014 between two picked vertices/faces or along a "
+                "picked edge",
             }
 
         def Activated(self):

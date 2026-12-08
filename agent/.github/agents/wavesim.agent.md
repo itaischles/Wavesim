@@ -119,7 +119,7 @@ Impact: <what is blocked; what can still proceed>
 ```
 
 Also add the item to `## Open Questions` in SPECS.md so it is not forgotten.
-Known gaps: no loft/sweep-along-path/revolve solids, no modal-port "Compute
+Known gaps: no loft/sweep-along-path/revolve solids, no waveguide-port "Compute
 Mode" (TEM mode preview) tool, one sweep parameter at a time (no nested sweeps),
 no tool to start FreeCAD.
 

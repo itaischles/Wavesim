@@ -56,12 +56,12 @@ first.
 Two further conditions are set by an object on the face rather than chosen, and
 appear as greyed-out entries:
 
-- `Modal port` — a face that carries a modal port. The port itself terminates
+- `Waveguide port` — a face that carries a waveguide port. The port itself terminates
   the face, so the face has no PML, no PEC wall and no background spacing; its
   spacing row is taken as zero whatever it holds. Deleting the port returns the
   face to the ordinary conditions.
 - `Port / beam (absorbing)` — a face from which a Gaussian beam or a
-  SPICE-driven modal port launches ([Appendix A](a-advanced-features.md)). The source launches from a
+  SPICE-driven waveguide port launches ([Appendix A](a-advanced-features.md)). The source launches from a
   plane just inside the face, so the face behind it is always absorbing.
   Deleting the source returns the face to the ordinary conditions.
 

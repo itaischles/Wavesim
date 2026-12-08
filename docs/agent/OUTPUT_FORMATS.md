@@ -65,9 +65,9 @@ is. `<name>` is the user's object name from `summary.json`.
 | `probe_<name>` | `probe_<i>_*` | Point field probe (one component) |
 | `voltage_<name>` | `voltage_<i>_*` | Line integral `V = ∫E·dl` |
 | `current_<name>` | `current_<i>_*` | Loop integral `I = ∮H·dl` |
-| `modal_<name>` | `port_<si>v/i_*` | Modal port V(t)/I(t) |
-| `lumped_<name>` | `lumped_<i>v/i_*` | Lumped R/L/C port V(t)/I(t) |
-| `spice_<name>` | `spice_<i>v/i_*` | SPICE co-simulation port V(t)/I(t) |
+| `waveguide_<name>` | `port_<si>v/i_*` | Waveguide port V(t)/I(t) |
+| `lumped_<name>` | `lumped_<i>v/i_*` | Lumped port V(t)/I(t) (any drive) |
+| `spice_<name>` | `spice_<i>v/i_*` | SPICE-driven waveguide port V(t)/I(t) |
 | `snapshot_<name>` | `snapshot_<i>_<comp>_data` | Field plane: an animation (FDTD) or a static slice (electrostatic or single-frame) |
 | `line_<name>` | `line_<i>_*` | Electrostatic field sampled along a curve |
 | `mode_<port>_<mi>` | `mode_<si>_<mi>_*` | Solved TEM port mode |
@@ -95,7 +95,7 @@ The first column is always `t_s`.
 | probe | `t_s,<Comp>_<unit>`, for example `t_s,Ez_V_per_m`, `t_s,Hy_A_per_m`, `t_s,absE_V_per_m` (`\|E\|`) |
 | voltage monitor | `t_s,V_V` |
 | current monitor | `t_s,I_A` |
-| port (modal/lumped/spice), port-matrix drive | `t_s,V_V,I_A`. I is positive **into** the structure, so `V·I` is the power the port delivers. If V and I have different lengths, they are split into `<label>_v.csv` / `<label>_i.csv`. |
+| port (waveguide/lumped/spice), port-matrix drive | `t_s,V_V,I_A`. I is positive **into** the structure, so `V·I` is the power the port delivers. If V and I have different lengths, they are split into `<label>_v.csv` / `<label>_i.csv`. |
 
 There is one row per recorded time step. A time stamp is `n·dt`. H-derived
 quantities (`I`, H probes) are really sampled half a step earlier. The spectra
@@ -138,15 +138,15 @@ f_Hz,re_Z_ohm,im_Z_ohm,mag_Z_ohm,phase_deg
   other port in its own termination.
 - For a lumped port, it includes the bridged cell's gap capacitance `c_cell_F`
   in parallel (see `ports.csv`).
-- For a modal port, compare it with `reference_impedance_ohm`. A matched line
+- For a waveguide port, compare it with `reference_impedance_ohm`. A matched line
   gives `Z ≈ Z_ref`.
 
 ### 3.4 Tables
 
 - `csv/ports.csv` has one row per port:
   `family,name,source_index,topology,drive,resistance_ohm,inductance_H,capacitance_F,c_cell_F,reference_impedance_ohm,sheet_divergence`.
-  - `family` is `modal`, `lumped` or `spice`.
-  - `sheet_divergence` should be about 1e-14. Larger values mean the modal
+  - `family` is `waveguide`, `lumped` or `spice`.
+  - `sheet_divergence` should be about 1e-14. Larger values mean the waveguide
     port is unhealthy.
 - `csv/modes.csv` has one row per solved TEM mode:
   `port,source_index,mode_index,conductor,conductor_id,driven,normal,position_m,impedance_ohm,eps_eff,capacitance_F_per_m,inductance_H_per_m,v_phase_m_per_s`.
@@ -176,7 +176,7 @@ f_Hz,re_Z_ohm,im_Z_ohm,mag_Z_ohm,phase_deg
 
 - `csv/sources.csv`:
   `source,kind,drive,current_A,voltage_V,resistance_ohm,flux_linkage_Wb,inductance_kind`.
-  - `kind` is `loop` (Set Current filament) or `port` (Current Port).
+  - `kind` is `loop` (Set Current filament) or `port` (DC Current Port).
   - `voltage_V` is set for a voltage-driven port only.
   - `resistance_ohm` is the port circuit's DC resistance; it is empty for a
     circuit closed by PEC alone.
@@ -228,7 +228,7 @@ it is `<project_slug>_<port label>`, and the file is that port's S11 with every
 other port in its own termination. That value is only meaningful for a driven
 port.
 
-A modal port's own `Z_ref` is written in the Touchstone comments for reference.
+A waveguide port's own `Z_ref` is written in the Touchstone comments for reference.
 The S-parameters still use `Z0`.
 
 ### 4.2 Port matrix (run_dir with `drive_<k>` subfolders)
@@ -239,9 +239,9 @@ subfolder holds `results.npz`, `summary.json` and `job.json`.
 
 **Which port drive k energised** is read in this order:
 1. `<run_dir>/matrix.json`, if present:
-   `{"ports": [{"family": "modal"|"lumped", "index": <job list index>, "name": "..."}, ...]}`,
+   `{"ports": [{"family": "waveguide"|"lumped", "index": <job list index>, "name": "..."}, ...]}`,
    in drive order.
-2. Otherwise each drive's `job.json`: the single `modal_ports`/`lumped_ports`
+2. Otherwise each drive's `job.json`: the single `waveguide_ports`/`lumped_ports`
    entry with a non-zero excitation amplitude (lumped entries with
    `drive: "none"` are ignored). Zero or several live ports in a drive is an
    error.
@@ -294,7 +294,7 @@ PNGs are written with matplotlib's Agg backend at 110 dpi. Wherever a
 |---|---|
 | `<label>.png` | Time series against time in ns. Ports show V (left axis) and I (right axis, dashed). |
 | `<label>_spectrum.png` | Magnitude spectrum on a log axis. Ports show V and I on twin axes. The grey shading is the usable band. |
-| `<port label>_impedance.png` | Bode plot: \|Z\| on a log axis over the phase in degrees. A dashed line marks `Z_ref` for modal ports. A note gives the lumped `C_cell`. Gaps are masked out-of-band bins. |
+| `<port label>_impedance.png` | Bode plot: \|Z\| on a log axis over the phase in degrees. A dashed line marks `Z_ref` for waveguide ports. A note gives the lumped `C_cell`. Gaps are masked out-of-band bins. |
 | `<stem>_s_db.png` | \|Sij\| in dB, derived from Z. |
 | `zmatrix.png` | Re and Im of every Z-matrix entry (port matrix). |
 | `mode_<port>_<mi>.png` | TEM mode potential φ (normalised, 1 V on the driven conductor). Black outlines are the conductors. The title gives Z0. |

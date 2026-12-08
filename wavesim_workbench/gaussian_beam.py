@@ -51,7 +51,7 @@ Rendering
 Like the TEM source, the beam draws as a translucent plane on the chosen face
 spanning the domain box, with an arrow (kept at a fixed on-screen size) pointing
 into the domain along the propagation direction. It shares the amber of the
-other launch faces, a lighter shade than the modal port's.
+other launch faces, a lighter shade than the waveguide port's.
 
 Units: FreeCAD geometry/properties are in millimetres; the solver works in SI.
 :func:`gaussian_beam_spec` emits the face, the polarization angle (degrees), the
@@ -117,7 +117,7 @@ _EXCITATIONS = exc.EXCITATION_LABELS
 _PORT_BC = "PML"
 
 # Translucent amber plane: the light end of the source/port group's icon
-# palette (#f0b46b), so it reads as a launch face but not as the modal port.
+# palette (#f0b46b), so it reads as a launch face but not as the waveguide port.
 _BEAM_COLOR = (0.941, 0.706, 0.420)
 _BEAM_TRANSPARENCY = 0.6
 
@@ -217,7 +217,7 @@ class GaussianBeamObject:
 
     def execute(self, obj):
         """Size/orient the drawn launch plane to the domain bounds and face."""
-        from wavesim_workbench import modal_port as modal_mod
+        from wavesim_workbench import waveguide_port as waveguide_mod
 
         sim = active_simulation(obj.Document)
         dom = domain_mod.find_domain(sim) if sim else None
@@ -229,7 +229,7 @@ class GaussianBeamObject:
             mn = FreeCAD.Vector(-half, -half, -half)
             mx = FreeCAD.Vector(half, half, half)
         obj.Corners = [FreeCAD.Vector(*p)
-                       for p in modal_mod._face_corners(mn, mx, str(obj.Face))]
+                       for p in waveguide_mod._face_corners(mn, mx, str(obj.Face))]
 
     def dumps(self):
         return {"Type": getattr(self, "Type", _BEAM_TYPE)}
@@ -422,7 +422,7 @@ if _GUI_AVAILABLE:
     # Reuse the point source's excitation widgets/plot mixin and the TEM source's
     # plane/arrow coin geometry (identical launch-plane visual, different colour).
     from wavesim_workbench import source as source_mod
-    from wavesim_workbench import modal_port as modal_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
 
     class GaussianBeamViewProvider:
         """Coin view provider drawing the beam's launch plane, translucent.
@@ -487,7 +487,7 @@ if _GUI_AVAILABLE:
             arrow.addChild(self._arrow_scale)
             self._arrow_rot = coin.SoRotation()
             arrow.addChild(self._arrow_rot)
-            arrow.addChild(modal_mod._build_arrow_geometry())
+            arrow.addChild(waveguide_mod._build_arrow_geometry())
             self._arrow_on = False
             root.addChild(arrow)
 
@@ -511,7 +511,7 @@ if _GUI_AVAILABLE:
             if height_px <= 0.0:
                 return
             world = mm.multVecMatrix(coin.SbVec3f(0.0, 0.0, 0.0))
-            size = vv.getWorldToScreenScale(world, modal_mod._ARROW_PIXELS / height_px)
+            size = vv.getWorldToScreenScale(world, waveguide_mod._ARROW_PIXELS / height_px)
             last = getattr(self, "_arrow_last_size", 0.0)
             if size > 0.0 and abs(size - last) > 1e-6 * max(size, last):
                 self._arrow_last_size = size
@@ -555,7 +555,7 @@ if _GUI_AVAILABLE:
                 self._border_lines.coordIndex.deleteValues(len(edges))
 
             self._arrow_pos.translation.setValue(*pts[0])
-            d = modal_mod._flow_direction(str(obj.Face))
+            d = waveguide_mod._flow_direction(str(obj.Face))
             self._arrow_rot.rotation.setValue(
                 coin.SbRotation(coin.SbVec3f(0.0, 1.0, 0.0), coin.SbVec3f(*d))
             )

@@ -1,5 +1,5 @@
 {
- "api_version": 2,
+ "api_version": 3,
  "workbench_version": "0.3.0",
  "functions": [
   {
@@ -95,7 +95,7 @@
      "default": null
     }
    ],
-   "doc": "Drive a DC current across a gap in a conductor (magnetostatic mode).\n\nSame as *Add Current Port*. Positive current leaves ``terminal_a``,\ncrosses the gap to ``terminal_b``, and returns from B to A through the\nconductor (PEC, a conductive body, or the flux walls). The gap between\nthe two faces is the port's channel and must hold no metal.\n\n:param terminal_a: ``{\"object\": ref, \"face\": selector}`` -- the flat face\n    on the side the current leaves from, e.g. ``{\"object\": \"Wire\",\n    \"face\": {\"normal\": \"+z\", \"at_z\": 4}}``.\n:param terminal_b: the flat face across the gap from it.\n:param current: amperes, a number or a quantity such as ``\"500 mA\"``.\n    The default when neither ``current`` nor ``voltage`` is given: 1 A.\n:param voltage: volts instead: an EMF driving I = V/R, R being the\n    circuit's DC resistance, so the circuit needs a conductive body (an\n    all-PEC circuit has R = 0 and the run refuses it). Give one of\n    ``current`` and ``voltage``, not both.\n:param label: optional label for the new object.\n:returns: the new Current Port object."
+   "doc": "Drive a DC current across a gap in a conductor (magnetostatic mode).\n\nSame as *Add DC Current Port*. Positive current leaves ``terminal_a``,\ncrosses the gap to ``terminal_b``, and returns from B to A through the\nconductor (PEC, a conductive body, or the flux walls). The gap between\nthe two faces is the port's channel and must hold no metal.\n\n:param terminal_a: ``{\"object\": ref, \"face\": selector}`` -- the flat face\n    on the side the current leaves from, e.g. ``{\"object\": \"Wire\",\n    \"face\": {\"normal\": \"+z\", \"at_z\": 4}}``.\n:param terminal_b: the flat face across the gap from it.\n:param current: amperes, a number or a quantity such as ``\"500 mA\"``.\n    The default when neither ``current`` nor ``voltage`` is given: 1 A.\n:param voltage: volts instead: an EMF driving I = V/R, R being the\n    circuit's DC resistance, so the circuit needs a conductive body (an\n    all-PEC circuit has R = 0 and the run refuses it). Give one of\n    ``current`` and ``voltage``, not both.\n:param label: optional label for the new object.\n:returns: the new DC Current Port object."
   },
   {
    "name": "add_dissipation_monitor",
@@ -268,49 +268,6 @@
     {
      "name": "excitation",
      "default": null
-    }
-   ],
-   "doc": "Add a lumped R/L/C port (optionally a voltage/current source) across a gap.\n\nUse for a two-terminal circuit element on a straight line between two\nconductors: a 50 ohm termination, a Thevenin/Norton feed, an L or C load.\nFor a nonlinear or larger circuit use :func:`add_spice_line_port`.\n\nThe line is given by **terminals** (what the panel takes from the 3D\nselection) or by two explicit points:\n\n* ``plus`` / ``minus`` -- each ``{\"object\": ref, \"vertex\"|\"edge\"|\"face\":\n  selector}``. Two planar faces facing each other across the gap give a\n  line normal to them from the '+' face's centre (pick the faces that face\n  the gap, e.g. a trace's underside ``{\"normal\": \"-z\"}`` and the ground's\n  top ``{\"normal\": \"+z\"}``). Two vertices are joined directly. A single\n  edge (``plus`` only, with ``\"edge\": selector``) or a whole curve object\n  (``plus=\"Sketch\"``) carries both ends, '+' at its start.\n* ``points`` -- ``[[x, y, z], [x, y, z]]`` in mm ('+' end first): a hidden\n  ``Part::Line`` helper is added to the document and used as the terminal.\n\nSelectors: ``{\"normal\": \"+z\"}``, ``{\"at_z\": 1.6}``, ``{\"parallel_to\": \"x\"}``,\n``{\"near_point\": [x, y, z]}`` (combinable; must match exactly one).\n\n:param label: unique label (default auto, e.g.\n    ``\"Lumped Port (R 50 ohm)\"``).\n:param reverse: swap '+' and '-'. Positive port current leaves '+'.\n:param resistance: ohm (> 0), or None for no R branch. Default 50.\n:param inductance: H (> 0, e.g. ``\"2 nH\"``), or None (default) for no L.\n:param capacitance: F (> 0, e.g. ``\"0.5 pF\"``), or None (default) for no C.\n:param topology: ``\"series\"`` or ``\"parallel\"`` wiring of several branches.\n:param drive: ``\"none\"`` (passive load), ``\"voltage\"`` (Thevenin: load in\n    series with the EMF) or ``\"current\"`` (Norton: load in parallel).\n:param excitation: waveform dict for a voltage/current drive (refused with\n    ``drive=\"none\"``); amplitude is volts or amperes.\n:returns: the LumpedPort object.\n\nExample::\n\n    add_lumped_port(plus={\"object\": \"Trace\", \"face\": {\"normal\": \"-z\"}},\n                    minus={\"object\": \"Ground\", \"face\": {\"normal\": \"+z\"}},\n                    resistance=50, drive=\"voltage\",\n                    excitation={\"type\": \"gaussian\", \"fmax\": \"10 GHz\"})"
-  },
-  {
-   "name": "add_modal_port",
-   "category": "excitation",
-   "params": [
-    {
-     "name": "sim",
-     "default": null
-    },
-    {
-     "name": "label",
-     "default": null
-    },
-    {
-     "name": "face",
-     "default": "z0"
-    },
-    {
-     "name": "drive_mode",
-     "default": "waveform"
-    },
-    {
-     "name": "conductors",
-     "default": null
-    },
-    {
-     "name": "excitation",
-     "default": null
-    },
-    {
-     "name": "bounds",
-     "default": null
-    },
-    {
-     "name": "conductor_index",
-     "default": 0
-    },
-    {
-     "name": "fields",
-     "default": "EH"
     },
     {
      "name": "netlist",
@@ -333,7 +290,7 @@
      "default": false
     }
    ],
-   "doc": "Add a modal (TEM) waveguide port on a domain face and return it.\n\nUse to feed and terminate a transmission line (coax, stripline,\nmicrostrip...) whose PEC cross-section cuts a domain face. This is also\nthe old \"TEM Source\" and, with ``drive_mode=\"spice\"``, the SPICE-driven\nTEM port. Same object as *Wavesim -> Add Modal Port* + OK in its panel.\n\nWith the **waveform** drive the face becomes the port itself (no PML, no\nPEC, no background gap) and every listed conductor gets an impedance\nsheet: driven rows launch their mode, undriven rows only absorb it. The\n**SPICE** drive is a lumped launch on an interior plane coupled to an\nngspice netlist; its face is forced to PML.\n\n:param label: unique label (default auto, e.g. ``\"Modal Port (z0, Pin,\n    Gaussian Pulse @ 30 GHz)\"``).\n:param face: ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``.\n:param drive_mode: ``\"waveform\"`` (default) or ``\"spice\"``.\n:param conductors: the conductor table, one row per PEC conductor the port\n    terminates. ``None`` (default) = what the panel proposes: every signal\n    conductor the plane cuts (the grounded shield touching the solve\n    region's edge excluded), largest first, only the first driven. ``[]``\n    = no table (whole face, solver's dominant mode / ``conductor_index``).\n    Items: a body reference (label/name), or ``{\"body\": ref, \"face\":\n    selector, \"drive\": bool, \"excitation\": {...}}`` where ``face`` picks\n    one face of the body that the plane crosses (needed only when one body\n    holds several conductors) and ``drive`` (default True) energizes it.\n:param excitation: waveform dict applied to every row (rows' own\n    ``excitation`` override it); amplitude = launched forward-wave volts.\n    Refused with the SPICE drive.\n:param bounds: optional ``{\"object\": ref, \"edge\"|\"face\": selector}`` whose\n    in-plane bounding box confines the mode solve to a sub-rectangle.\n:param conductor_index: legacy solver conductor label (0 = dominant mode),\n    used with no table and by the SPICE drive.\n:param fields: SPICE drive only: ``\"EH\"`` (directional) or ``\"E\"``.\n:param netlist: SPICE drive: path to the ngspice netlist (required).\n:param node_plus: SPICE drive: netlist node on '+' (default ``port1p``).\n:param node_minus: SPICE drive: netlist node on '-' (default ``0``).\n:param use_initial_conditions: SPICE drive: ``.tran ... uic``.\n:param invert_port_current: SPICE drive: flip the port current sign.\n:returns: the ModalPort object.\n\nExample::\n\n    add_modal_port(face=\"z0\", conductors=[\"Pin\"],\n                   excitation={\"type\": \"gaussian\", \"fmax\": \"8 GHz\"})"
+   "doc": "Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit.\n\nUse for a two-terminal circuit element on a straight line between two\nconductors: a 50 ohm termination, a Thevenin/Norton feed, an L or C load.\nFor a nonlinear, active or larger circuit use ``drive=\"spice\"`` with an\nngspice ``netlist``: the netlist then replaces the R/L/C network.\n\nThe line is given by **terminals** (what the panel takes from the 3D\nselection) or by two explicit points:\n\n* ``plus`` / ``minus`` -- each ``{\"object\": ref, \"vertex\"|\"edge\"|\"face\":\n  selector}``. Two planar faces facing each other across the gap give a\n  line normal to them from the '+' face's centre (pick the faces that face\n  the gap, e.g. a trace's underside ``{\"normal\": \"-z\"}`` and the ground's\n  top ``{\"normal\": \"+z\"}``). Two vertices are joined directly. A single\n  edge (``plus`` only, with ``\"edge\": selector``) or a whole curve object\n  (``plus=\"Sketch\"``) carries both ends, '+' at its start.\n* ``points`` -- ``[[x, y, z], [x, y, z]]`` in mm ('+' end first): a hidden\n  ``Part::Line`` helper is added to the document and used as the terminal.\n\nSelectors: ``{\"normal\": \"+z\"}``, ``{\"at_z\": 1.6}``, ``{\"parallel_to\": \"x\"}``,\n``{\"near_point\": [x, y, z]}`` (combinable; must match exactly one).\n\n:param label: unique label (default auto, e.g.\n    ``\"Lumped Port (R 50 ohm)\"``).\n:param reverse: swap '+' and '-'. Positive port current leaves '+'.\n:param resistance: ohm (> 0), or None for no R branch. Default 50.\n:param inductance: H (> 0, e.g. ``\"2 nH\"``), or None (default) for no L.\n:param capacitance: F (> 0, e.g. ``\"0.5 pF\"``), or None (default) for no C.\n:param topology: ``\"series\"`` or ``\"parallel\"`` wiring of several branches.\n:param drive: ``\"none\"`` (passive load), ``\"voltage\"`` (Thevenin: load in\n    series with the EMF), ``\"current\"`` (Norton: load in parallel) or\n    ``\"spice\"`` (co-simulated ngspice netlist; R/L/C are ignored).\n:param excitation: waveform dict for a voltage/current drive (refused with\n    ``drive=\"none\"`` and ``\"spice\"``); amplitude is volts or amperes.\n:param netlist: SPICE drive: path to the ngspice netlist (required). The\n    two nodes must exist in it with a DC path to ground ``0``; place no\n    port component.\n:param node_plus: SPICE drive: node on the '+' terminal (default ``port1p``).\n:param node_minus: SPICE drive: node on the '-' terminal (default ``0``).\n:param use_initial_conditions: SPICE drive: skip the DC operating point\n    (``.tran ... uic``).\n:param invert_port_current: SPICE drive: flip the coupling sign.\n:returns: the LumpedPort object.\n\nA document with a SPICE-driven port cannot be swept by the port matrix.\n\nExample::\n\n    add_lumped_port(plus={\"object\": \"Trace\", \"face\": {\"normal\": \"-z\"}},\n                    minus={\"object\": \"Ground\", \"face\": {\"normal\": \"+z\"}},\n                    resistance=50, drive=\"voltage\",\n                    excitation={\"type\": \"gaussian\", \"fmax\": \"10 GHz\"})"
   },
   {
    "name": "add_probe",
@@ -421,100 +378,6 @@
    "doc": "Add a soft point source and return it.\n\nUse for a simple point excitation (dipole-like) of one field component.\nSame object as *Wavesim -> Add Point Source* + OK in its panel.\n\n:param label: unique label; default is the auto label\n    ``\"Source (Ez, Gaussian Pulse @ 30 GHz)\"``, kept in sync with the\n    settings until renamed.\n:param component: field component driven: ``Ex``, ``Ey``, ``Ez``, ``Hx``,\n    ``Hy`` or ``Hz``.\n:param position: ``[x, y, z]`` world position (mm by default; quantities and\n    param expressions allowed), snapped to the nearest cell at run time.\n    Default: the domain centre (or the geometry centre). Each coordinate\n    must lie within +-1e6 mm.\n:param excitation: waveform dict (see module doc), e.g.\n    ``{\"type\": \"gaussian\", \"fmax\": \"20 GHz\"}``. Default: Gaussian pulse,\n    fmax 30 GHz, amplitude 1.\n:returns: the Source object.\n\nExample::\n\n    add_source(component=\"Ez\", position=[0, 0, \"=H/2\"],\n               excitation={\"type\": \"sinusoid\", \"frequency\": \"5 GHz\"})\n\nElectrostatic simulations refuse it (no time axis). The domain grows to\ninclude the source."
   },
   {
-   "name": "add_spice_line_port",
-   "category": "excitation",
-   "params": [
-    {
-     "name": "sim",
-     "default": null
-    },
-    {
-     "name": "label",
-     "default": null
-    },
-    {
-     "name": "curve",
-     "default": null
-    },
-    {
-     "name": "points",
-     "default": null
-    },
-    {
-     "name": "netlist",
-     "default": null
-    },
-    {
-     "name": "node_plus",
-     "default": "port1p"
-    },
-    {
-     "name": "node_minus",
-     "default": "0"
-    },
-    {
-     "name": "use_initial_conditions",
-     "default": false
-    },
-    {
-     "name": "invert_port_current",
-     "default": false
-    }
-   ],
-   "doc": "Add a straight lumped port coupled to an ngspice netlist (co-simulation).\n\nUse when the circuit across a gap is nonlinear, active or larger than an\nR/L/C (otherwise prefer :func:`add_lumped_port`). The port line is the\nlinked curve's chord, '+' at its start.\n\n:param label: unique label (default auto ``\"SPICE Line Port (<netlist>,\n    port1p/0)\"``).\n:param curve: a curve object (sketch, ``Part::Line``, wire...) giving the\n    line -- what the panel's \"Port curve\" picks.\n:param points: alternatively ``[[x, y, z], [x, y, z]]`` (mm, '+' first): a\n    hidden ``Part::Line`` helper is added and linked.\n:param netlist: path to the ngspice netlist (required). The two nodes must\n    exist in it with a DC path to ground ``0``; place no port component.\n:param node_plus: node on the '+' terminal (default ``port1p``).\n:param node_minus: node on the '-' terminal (default ``0``).\n:param use_initial_conditions: skip the DC operating point (``uic``).\n:param invert_port_current: flip the coupling sign.\n:returns: the SpiceLinePort object.\n\nA document with SPICE ports cannot be swept by the port matrix."
-  },
-  {
-   "name": "add_spice_tem_port",
-   "category": "excitation",
-   "params": [
-    {
-     "name": "sim",
-     "default": null
-    },
-    {
-     "name": "label",
-     "default": null
-    },
-    {
-     "name": "face",
-     "default": "z0"
-    },
-    {
-     "name": "fields",
-     "default": "EH"
-    },
-    {
-     "name": "conductor_index",
-     "default": 0
-    },
-    {
-     "name": "bounds",
-     "default": null
-    },
-    {
-     "name": "netlist",
-     "default": null
-    },
-    {
-     "name": "node_plus",
-     "default": "port1p"
-    },
-    {
-     "name": "node_minus",
-     "default": "0"
-    },
-    {
-     "name": "use_initial_conditions",
-     "default": false
-    },
-    {
-     "name": "invert_port_current",
-     "default": false
-    }
-   ],
-   "doc": "Add a legacy SPICE TEM port (a TEM plane driven by an ngspice netlist).\n\nKept for the still-registered *Add SPICE TEM Port* command; new work\nshould use ``add_modal_port(drive_mode=\"spice\", ...)``, which is the same\ndrive. The launch face is forced to PML.\n\n:param face: ``x0``..``z1`` launch face.\n:param fields: ``\"EH\"`` (directional) or ``\"E\"`` (bidirectional).\n:param conductor_index: solver conductor label to drive (0 = dominant).\n:param bounds: optional ``{\"object\": ref, \"edge\"|\"face\": selector}``\n    confining the mode solve to its in-plane bounding box.\n:param netlist: ngspice netlist path (required); see\n    :func:`add_spice_line_port` for the node rules.\n:returns: the SpiceTEMPort object."
-  },
-  {
    "name": "add_voltage_monitor",
    "category": "monitor",
    "params": [
@@ -532,6 +395,69 @@
     }
    ],
    "doc": "Add a voltage monitor V(t) = integral of E.dl and return it.\n\nGUI: *Add Voltage Monitor*, then drag an open sketch onto it. Here the\npath is given directly and attached the same way. V is integrated from the\npath's first point to its last (sign follows that direction) -- e.g.\nacross a gap between two conductors.\n\n:param label: unique label; default the GUI's auto label\n    ``\"Voltage Monitor (<path label>)\"``.\n:param path: either ``[[x, y, z], ...]`` (>= 2 points, open; lengths in\n    mm by default; a 2-point path also accepts param expressions per\n    coordinate) -- a ``Part::Line`` / ``Part::Polygon`` curve object\n    labelled ``\"<label> Path\"`` is created -- or the name/label of an\n    existing curve object (sketch, Draft wire, ...).\n:returns: the VoltageMonitor object (its ``Sketch`` links the path).\n\nExample: ``add_voltage_monitor(sim, path=[[0, 0, 0], [0, 0, \"=SUB_H\"]])``"
+  },
+  {
+   "name": "add_waveguide_port",
+   "category": "excitation",
+   "params": [
+    {
+     "name": "sim",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": null
+    },
+    {
+     "name": "face",
+     "default": "z0"
+    },
+    {
+     "name": "drive_mode",
+     "default": "waveform"
+    },
+    {
+     "name": "conductors",
+     "default": null
+    },
+    {
+     "name": "excitation",
+     "default": null
+    },
+    {
+     "name": "bounds",
+     "default": null
+    },
+    {
+     "name": "conductor_index",
+     "default": 0
+    },
+    {
+     "name": "fields",
+     "default": "EH"
+    },
+    {
+     "name": "netlist",
+     "default": null
+    },
+    {
+     "name": "node_plus",
+     "default": "port1p"
+    },
+    {
+     "name": "node_minus",
+     "default": "0"
+    },
+    {
+     "name": "use_initial_conditions",
+     "default": false
+    },
+    {
+     "name": "invert_port_current",
+     "default": false
+    }
+   ],
+   "doc": "Add a waveguide (TEM) port on a domain face and return it.\n\nUse to feed and terminate a transmission line (coax, stripline,\nmicrostrip...) whose PEC cross-section cuts a domain face, driven by a\nwaveform or, with ``drive_mode=\"spice\"``, by an ngspice netlist. Same\nobject as *Wavesim -> Add Waveguide Port* + OK in its panel.\n\nWith the **waveform** drive the face becomes the port itself (no PML, no\nPEC, no background gap) and every listed conductor gets an impedance\nsheet: driven rows launch their mode, undriven rows only absorb it. The\n**SPICE** drive is a lumped launch on an interior plane coupled to an\nngspice netlist; its face is forced to PML.\n\n:param label: unique label (default auto, e.g. ``\"Waveguide Port (z0, Pin,\n    Gaussian Pulse @ 30 GHz)\"``).\n:param face: ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``.\n:param drive_mode: ``\"waveform\"`` (default) or ``\"spice\"``.\n:param conductors: the conductor table, one row per PEC conductor the port\n    terminates. ``None`` (default) = what the panel proposes: every signal\n    conductor the plane cuts (the grounded shield touching the solve\n    region's edge excluded), largest first, only the first driven. ``[]``\n    = no table (whole face, solver's dominant mode / ``conductor_index``).\n    Items: a body reference (label/name), or ``{\"body\": ref, \"face\":\n    selector, \"drive\": bool, \"excitation\": {...}}`` where ``face`` picks\n    one face of the body that the plane crosses (needed only when one body\n    holds several conductors) and ``drive`` (default True) energizes it.\n:param excitation: waveform dict applied to every row (rows' own\n    ``excitation`` override it); amplitude = launched forward-wave volts.\n    Refused with the SPICE drive.\n:param bounds: optional ``{\"object\": ref, \"edge\"|\"face\": selector}`` whose\n    in-plane bounding box confines the mode solve to a sub-rectangle.\n:param conductor_index: solver conductor label (0 = dominant mode),\n    used with no table and by the SPICE drive.\n:param fields: SPICE drive only: ``\"EH\"`` (directional) or ``\"E\"``.\n:param netlist: SPICE drive: path to the ngspice netlist (required).\n:param node_plus: SPICE drive: netlist node on '+' (default ``port1p``).\n:param node_minus: SPICE drive: netlist node on '-' (default ``0``).\n:param use_initial_conditions: SPICE drive: ``.tran ... uic``.\n:param invert_port_current: SPICE drive: flip the port current sign.\n:returns: the WaveguidePort object.\n\nExample::\n\n    add_waveguide_port(face=\"z0\", conductors=[\"Pin\"],\n                   excitation={\"type\": \"gaussian\", \"fmax\": \"8 GHz\"})"
   },
   {
    "name": "assign_material",
@@ -707,7 +633,7 @@
      "default": null
     }
    ],
-   "doc": "Validate a port-matrix (Z/Y) selection and return the sweep plan.\n\nUse before :func:`export_port_matrix_jobs` to see which ports a matrix can\nspan and what the sweep will do. Nothing is stored on the document (the\nPort Matrix dialog keeps no state either).\n\n:param ports: list of port names to span (as listed in the plan's\n    ``available``: a lumped port's label, a modal port's label or\n    ``\"<label> — <conductor>\"`` for one row of a multi-conductor port; a\n    modal port's label selects all its rows). None = every port (the\n    dialog's default). At least two.\n:returns: ``{\"ports\": [{name, kind, family, index}], \"available\": [...],\n    \"runs\": N, \"matrix\": \"NxN\", \"excitation\": {...}, \"sweep_dir\", \"notes\"}``.\n    ``index`` is provisional (rebound to the real job at export).\n\nRefused in electrostatic mode, with fewer than two ports, with SPICE ports\nin the document, or when no selected port carries a waveform."
+   "doc": "Validate a port-matrix (Z/Y) selection and return the sweep plan.\n\nUse before :func:`export_port_matrix_jobs` to see which ports a matrix can\nspan and what the sweep will do. Nothing is stored on the document (the\nPort Matrix dialog keeps no state either).\n\n:param ports: list of port names to span (as listed in the plan's\n    ``available``: a lumped port's label, a waveguide port's label or\n    ``\"<label> — <conductor>\"`` for one row of a multi-conductor port; a\n    waveguide port's label selects all its rows). None = every port (the\n    dialog's default). At least two.\n:returns: ``{\"ports\": [{name, kind, family, index}], \"available\": [...],\n    \"runs\": N, \"matrix\": \"NxN\", \"excitation\": {...}, \"sweep_dir\", \"notes\"}``.\n    ``index`` is provisional (rebound to the real job at export).\n\nRefused in electrostatic mode, with fewer than two ports, with SPICE-driven ports\nin the document, or when no selected port carries a waveform."
   },
   {
    "name": "create_box",
@@ -1646,7 +1572,7 @@
      "default": null
     }
    ],
-   "doc": "Set the Domain box padding, boundary conditions and background medium.\n\nThe domain auto-sizes to every material-assigned body (plus sources and\nsnapshot planes); ``spacing`` adds background medium around that bound.\nThe PML sits *inside* the box (its outer ``pml_cells`` cells).\n\n:param spacing: background gap per face (default unit mm). A single value\n    for all faces, or ``{\"x0\": 5, \"z1\": \"10 mm\", ...}`` (faces x0 x1 y0\n    y1 z0 z1 = low/high x, y, z). Param expressions allowed.\n:param boundaries: full-wave boundary per face, ``'PML'`` or ``'PEC'``;\n    single value or dict. Faces carrying a modal port / beam are forced\n    by the port at export regardless.\n:param pml_cells: PML depth in cells (integer 1..100, default 8).\n:param background: material filling empty space (name/label), e.g.\n    ``\"Vacuum\"``. Re-derives the cell size, as the Domain panel does.\n:param es_boundaries: electrostatic boundary per face, ``'ground'``\n    (phi = 0) or ``'symmetry'`` (no normal field).\n:param ms_boundaries: magnetostatic boundary per face, ``'flux wall'``\n    (B normal = 0, a perfectly conducting wall) or ``'symmetry'``\n    (H tangential = 0)."
+   "doc": "Set the Domain box padding, boundary conditions and background medium.\n\nThe domain auto-sizes to every material-assigned body (plus sources and\nsnapshot planes); ``spacing`` adds background medium around that bound.\nThe PML sits *inside* the box (its outer ``pml_cells`` cells).\n\n:param spacing: background gap per face (default unit mm). A single value\n    for all faces, or ``{\"x0\": 5, \"z1\": \"10 mm\", ...}`` (faces x0 x1 y0\n    y1 z0 z1 = low/high x, y, z). Param expressions allowed.\n:param boundaries: full-wave boundary per face, ``'PML'`` or ``'PEC'``;\n    single value or dict. Faces carrying a waveguide port / beam are forced\n    by the port at export regardless.\n:param pml_cells: PML depth in cells (integer 1..100, default 8).\n:param background: material filling empty space (name/label), e.g.\n    ``\"Vacuum\"``. Re-derives the cell size, as the Domain panel does.\n:param es_boundaries: electrostatic boundary per face, ``'ground'``\n    (phi = 0) or ``'symmetry'`` (no normal field).\n:param ms_boundaries: magnetostatic boundary per face, ``'flux wall'``\n    (B normal = 0, a perfectly conducting wall) or ``'symmetry'``\n    (H tangential = 0)."
   },
   {
    "name": "set_excitation",
@@ -1669,7 +1595,7 @@
      "default": 0
     }
    ],
-   "doc": "Change the temporal waveform of a source, beam or port.\n\nUse to retune an existing excitation (frequency, bandwidth, amplitude,\nwaveform family) without recreating the object. Parameters left out keep\ntheir current values; ``type`` may be omitted to keep the current family.\n\n:param obj: the Source / Gaussian beam / LumpedPort / ModalPort (name or\n    label).\n:param excitation: waveform dict (see module doc), e.g.\n    ``{\"type\": \"gaussian_sine\", \"frequency\": \"5 GHz\", \"fmax\": \"2 GHz\"}``.\n:param index: drive row for a multi-conductor modal port (0 = first row,\n    in the order of its ``Conductors`` table); 0 for everything else.\n:returns: the modified object.\n\nA lumped port with ``drive=\"none\"`` stores the waveform but does not use\nit until it gets a drive. The auto label follows the change."
+   "doc": "Change the temporal waveform of a source, beam or port.\n\nUse to retune an existing excitation (frequency, bandwidth, amplitude,\nwaveform family) without recreating the object. Parameters left out keep\ntheir current values; ``type`` may be omitted to keep the current family.\n\n:param obj: the Source / Gaussian beam / LumpedPort / WaveguidePort (name\n    or label).\n:param excitation: waveform dict (see module doc), e.g.\n    ``{\"type\": \"gaussian_sine\", \"frequency\": \"5 GHz\", \"fmax\": \"2 GHz\"}``.\n:param index: drive row for a multi-conductor waveguide port (0 = first row,\n    in the order of its ``Conductors`` table); 0 for everything else.\n:returns: the modified object.\n\nA lumped port with ``drive=\"none\"`` stores the waveform but does not use\nit until it gets a drive. The auto label follows the change."
   },
   {
    "name": "set_material",

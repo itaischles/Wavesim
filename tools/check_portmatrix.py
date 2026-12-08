@@ -94,7 +94,7 @@ def _known_z(freqs, n):
 def synth_sweep(root, n, window=None):
     """Write N drive directories whose records realise ``_known_z`` exactly."""
     times = np.arange(NSAMP) * DT
-    ports = [pm.MatrixPort(pm.FAMILY_MODAL, k, "P{}".format(k))
+    ports = [pm.MatrixPort(pm.FAMILY_WAVEGUIDE, k, "P{}".format(k))
              for k in range(n)]
 
     # One arbitrary, independent current record per (port, drive). Different
@@ -239,7 +239,7 @@ def _littered_spec():
         "steps": 100,
         "source": {"component": "Ez", "x": 0.0, "y": 0.0, "z": 0.0,
                    "excitation": exc(3.0)},
-        "modal_ports": [
+        "waveguide_ports": [
             {"name": "MP a", "normal": "z", "excitation": exc(1.0)},
             {"name": "MP b", "normal": "z", "excitation": exc(0.0)},
             {"name": "MP c", "normal": "z", "excitation": exc(2.5)},
@@ -257,7 +257,7 @@ def _live_amplitudes(spec):
     """Every nonzero excitation amplitude in *spec*, as (owner, value)."""
     live = []
     entries = [("source", spec.get("source"))]
-    for key in ("modal_ports", "lumped_ports", "gaussian_beams"):
+    for key in ("waveguide_ports", "lumped_ports", "gaussian_beams"):
         for e in spec.get(key) or []:
             entries.append((e.get("name", key), e))
     for owner, entry in entries:
@@ -275,7 +275,7 @@ def test_spec_surgery():
     ports = pm.spec_ports(spec)
     check("  spec_ports finds every port", len(ports) == 5,
           "{} found: {}".format(len(ports), [p.name for p in ports]))
-    check("  modal ports come first, in order",
+    check("  waveguide ports come first, in order",
           [p.name for p in ports[:3]] == ["MP a", "MP b", "MP c"])
     check("  array keys follow the spec index",
           [p.key_v for p in ports] ==

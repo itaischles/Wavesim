@@ -52,8 +52,8 @@ magnetostatic run a body with a conductivity can carry a DC current;
 `Carries current:` decides whether it does ([Section 10.5](10-magnetostatic.md#105-conductors-and-resistors)).
 
 > [!IMPORTANT]
-> **μ<sub>r</sub> and modal ports.** The mode solve behind a modal port
-> ([Section 8.3](08-full-wave.md#83-modal-ports)) assumes μ<sub>r</sub> = 1 on the port plane, so a magnetic
+> **μ<sub>r</sub> and waveguide ports.** The mode solve behind a waveguide port
+> ([Section 8.3](08-full-wave.md#83-waveguide-ports)) assumes μ<sub>r</sub> = 1 on the port plane, so a magnetic
 > material there leaves the reported $Z_0$, $L$ and $v$ unchanged. The
 > full-wave run itself does use μ<sub>r</sub>.
 
@@ -112,7 +112,7 @@ boundaries that cut through cells:
   face partly covered by a conductor is integrated over its open area, rather
   than counted as wholly metal or wholly open. This removes the first-order
   error in a line's impedance, and the spurious higher-order mode that a
-  staircased conductor launches at a modal port. In return, voxelisation takes
+  staircased conductor launches at a waveguide port. In return, voxelisation takes
   longer, because conductor surfaces are sampled finely, and the run may take
   more time steps. The smallest cut faces make the run unstable at the usual
   time step, so the solver measures each run and shortens the step as needed

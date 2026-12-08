@@ -1,7 +1,7 @@
 # What the Wavesim tools can and cannot build
 
 Feasibility reference for the specification phase. Source: `../docs/agent/TOOLS.md`
-(90 tools) and `../docs/agent/MISSING_TOOLS.md`. "No tool" means the agent has no
+(88 tools) and `../docs/agent/MISSING_TOOLS.md`. "No tool" means the agent has no
 tool for it — not necessarily that Wavesim cannot do it. Report anything in the
 "No tool" lists with the *Missing tool* template.
 
@@ -39,17 +39,17 @@ magnetic conductivity, frequency-dependent tables.
 - Soft point source of one field component: `add_source` (Ex…Hz).
 - Gaussian beam / plane-wave-like illumination from a domain face:
   `add_gaussian_beam` (not amplitude-calibrated).
-- Lumped R/L/C port, optional Thevenin/Norton drive: `add_lumped_port`.
-- Modal (TEM) port on a domain face: `add_modal_port` (waveform or SPICE drive).
-- SPICE co-simulation: `add_spice_line_port`, `add_modal_port(drive_mode="spice")`
-  (legacy `add_spice_tem_port`) — needs PySpice + ngspice; untested on the build
+- Lumped R/L/C port, optional Thevenin/Norton or SPICE drive: `add_lumped_port`.
+- Waveguide (TEM) port on a domain face: `add_waveguide_port` (waveform or SPICE drive).
+- SPICE co-simulation: `add_lumped_port(drive="spice")`,
+  `add_waveguide_port(drive_mode="spice")` — needs PySpice + ngspice; untested on the build
   machine. The **netlist file** must be provided by the user (the agent cannot
   write files).
 - Waveforms (`excitation` dict): `gaussian` (`fmax`), `gaussian_sine`
   (`frequency`, `fmax`), `sine`, `sinusoid` (ramped CW, `ramp_cycles`), `rect`
   (`start_time`, `rise_time`, `flat_time`, `fall_time`); `amplitude`, `phase`.
 - N-port Z/S matrix: `configure_port_matrix` + `run_port_matrix` (≥ 2 lumped or
-  modal ports; not with SPICE ports).
+  waveguide ports; not with SPICE-driven ports).
 **No tool:** TFSF plane wave, waveguide modes other than the TEM/dominant mode
 solve, user-defined arbitrary waveforms from a file, current sheet sources.
 

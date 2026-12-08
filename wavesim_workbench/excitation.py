@@ -155,12 +155,12 @@ EXCITATION_LABELS = [LABELS[t] for t in ORDER]
 # console mode.
 #
 # An object may carry **several** excitations, one per *index*: a multi-conductor
-# modal port drives each energized conductor with its own waveform and sums them
+# waveguide port drives each energized conductor with its own waveform and sums them
 # on the port plane, so it needs one full parameter set per drive row. Index 0
 # uses the bare property names (``Excitation``, ``Amplitude``, ...) and every
 # further index appends its 1-based number (``Excitation2``, ``Amplitude2``, ...).
 # That keeps a single-excitation object -- every point source, Gaussian beam and
-# legacy modal port -- byte-for-byte what it always was, and makes row 0 of a new
+# legacy waveguide port -- byte-for-byte what it always was, and makes row 0 of a new
 # port table *be* the property set such a port already had. Real properties
 # rather than a packed blob, because a FreeCAD expression can only drive a real
 # property (see :mod:`wavesim_workbench.expressions`), and driving a sweep parameter
@@ -296,7 +296,7 @@ def hide_props(obj, index=0):
     """Hide drive row *index*'s excitation properties outright (mode 2).
 
     For a port whose drive mode does not use a waveform at all (a SPICE-driven
-    modal port), where even the *active* waveform's parameters are noise.
+    waveguide port), where even the *active* waveform's parameters are noise.
     """
     for prop in [excitation_prop(index)] + [
             prop_for_key(key, index) for key in PROP_FOR_KEY]:

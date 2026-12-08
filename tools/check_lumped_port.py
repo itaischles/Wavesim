@@ -11,7 +11,9 @@ Writes a ``job.json`` holding four lumped ports into a scratch workdir, runs
 against the element's **own terminal law**. That is what pins down the whole
 chain: a branch value that arrived under the wrong keyword, a topology that was
 dropped, or an excitation that never reached the waveform builder all show up
-here as a residual of order one rather than of order 1e-16.
+here as a residual of order one rather than of order 1e-16. A lumped entry with
+the SPICE drive is checked separately, as far as the build (see
+:func:`_check_spice_drive`).
 
 What the laws are, and why kappa is absent from them
 ----------------------------------------------------
@@ -219,8 +221,40 @@ def main():
     print("  {:14s} {}".format("finite", "OK" if finite else "FAIL"))
     ok &= finite
 
+    ok &= _check_spice_drive(ws)
+
     print("\nRESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
+
+
+def _check_spice_drive(ws):
+    """``drive: "spice"`` builds a SpicePort on the entry's own line.
+
+    Only the build is checked: stepping it needs PySpice and ngspice, which a
+    gate cannot assume. That is still the whole of the job contract -- a
+    netlist, node pair, sign or ``uic`` arriving under the wrong key, or the
+    entry built as an R/L/C element, fails here. A missing netlist skips the
+    port rather than killing the run.
+    """
+    with tempfile.NamedTemporaryFile("w", suffix=".cir", delete=False) as fh:
+        fh.write("* gate\n.end\n")
+    line = {"p0": [9 * DX, 12 * DX, 12 * DX], "p1": [9 * DX, 12 * DX, 13 * DX]}
+    job = {"ngspice_dll": "ngspice.dll", "lumped_ports": [
+        dict(line, name="spice", drive="spice", netlist=fh.name,
+             nodes=["in", "0"], sign=-1.0, uic=True, resistance=50.0),
+        dict(line, name="no netlist", drive="spice", netlist=fh.name + ".x"),
+    ]}
+    try:
+        ports = runner._build_lumped_ports(ws, job)
+    finally:
+        os.unlink(fh.name)
+    ok = (len(ports) == 1 and isinstance(ports[0][1], ws.SpicePort)
+          and ports[0][1].p0 == tuple(line["p0"])
+          and ports[0][1].p1 == tuple(line["p1"])
+          and ports[0][1].nodes == ("in", "0") and ports[0][1].sign == -1.0
+          and ports[0][1].uic and ports[0][1].library_path == "ngspice.dll")
+    print("  {:14s} {}".format("SPICE drive", "OK" if ok else "FAIL"))
+    return ok
 
 
 if __name__ == "__main__":

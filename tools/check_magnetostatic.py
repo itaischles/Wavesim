@@ -46,7 +46,7 @@ matrix's assembly into ``summary.json``. So:
    (``PROBE_TOL``), and one linking nothing reads ~0 to the same accuracy.
 4. **Reverse**: the job written for a loop with ``Reverse`` is the same polygon
    in the opposite order, with the same current.
-5. **Current Port on a closed coax.** One PEC solid: a can (cavity radius
+5. **DC Current Port on a closed coax.** One PEC solid: a can (cavity radius
    ``COAX_B``, length ``COAX_LEN``) whose inner rod (radius ``COAX_A``) is cut
    by a ``COAX_GAP`` gap halfway along; the port sits across the gap, its two
    faces picked with the API's face selectors. Current crosses the gap, runs
@@ -265,7 +265,7 @@ def add_dual_rectangle(sim, spec):
 
 
 def build_coax(doc, rod_sigma=None):
-    """The closed coax with a gap in its rod, and a Current Port across it.
+    """The closed coax with a gap in its rod, and a DC Current Port across it.
 
     With *rod_sigma* the two rod halves are their own bodies of that
     conductivity (set to carry current) and only the can is PEC.
@@ -324,7 +324,7 @@ def check_coax():
         spec, arrays = vox_mod.build_job_from_document(doc, reuse=False)
         ports = spec["magnetostatic"]["ports"]
         check(len(ports) == 1 and ports[0]["name"] == "Gap",
-              "job carries the Current Port")
+              "job carries the DC Current Port")
         p = ports[0]
         n_a = p["terminals"]["a"]["normal"]
         n_b = p["terminals"]["b"]["normal"]

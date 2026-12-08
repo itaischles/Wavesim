@@ -122,7 +122,7 @@ class SourceTests(ExcitationTestCase):
         with self.assertRaises(api.ApiError):
             api.add_lumped_port(sim, points=[[0, 0, 0], [0, 0, 1]])
         with self.assertRaises(api.ApiError):
-            api.add_modal_port(sim)
+            api.add_waveguide_port(sim)
         with self.assertRaises(api.ApiError):
             api.configure_port_matrix(sim)
 
@@ -218,6 +218,37 @@ class LumpedPortTests(ExcitationTestCase):
         self.assertTrue(vport.P0.isEqual(FreeCAD.Vector(0, 0, 2), 1e-6))
         self.assertTrue(vport.P1.isEqual(FreeCAD.Vector(0, 0, 1), 1e-6))
 
+    def test_add_lumped_port_spice_drive(self):
+        from wavesim_workbench import lumped_port as lumped_mod
+
+        sim = self.new_sim()
+        self.gap_pair(sim)
+        port = api.add_lumped_port(sim, points=[[5, 5, 2], [5, 5, 1]],
+                                   drive="spice", netlist="c:/n/diode.cir",
+                                   invert_port_current=True)
+        self.assertEqual(port.Drive, lumped_mod.DRIVE_SPICE)
+        self.assertEqual(port.Netlist, "c:/n/diode.cir")
+        self.assertTrue(port.InvertPortCurrent)
+        self.assertEqual(port.Label, "Lumped Port (SPICE diode.cir, port1p/0)")
+        spec = lumped_mod.lumped_port_spec(port, (0.0, 0.0, 0.0))
+        self.assertEqual(spec["drive"], "spice")
+        self.assertEqual(spec["nodes"], ["port1p", "0"])
+        self.assertEqual(spec["sign"], -1.0)
+        self.assertNotIn("resistance", spec)
+        self.assertNotIn("excitation", spec)
+        with self.assertRaises(api.ApiError):
+            api.set_excitation(sim, obj=port, excitation={"amplitude": 1})
+        n = len(self.doc.Objects)
+        points = [[1, 1, 1], [1, 1, 2]]
+        for kwargs in (dict(drive="spice"),
+                       dict(drive="spice", netlist=""),
+                       dict(drive="spice", netlist="x.cir",
+                            excitation={"type": "gaussian"}),
+                       dict(netlist="x.cir")):
+            with self.assertRaises(api.ApiError, msg=str(kwargs)):
+                api.add_lumped_port(sim, points=points, **kwargs)
+        self.assertEqual(len(self.doc.Objects), n)
+
     def test_add_lumped_port_validation(self):
         sim = self.new_sim()
         self.gap_pair(sim)
@@ -247,40 +278,40 @@ class LumpedPortTests(ExcitationTestCase):
         self.assertEqual(len(self.doc.Objects), n)
 
 
-class ModalPortTests(ExcitationTestCase):
+class WaveguidePortTests(ExcitationTestCase):
 
-    def test_add_modal_port_auto_table_matches_gui_defaults(self):
-        from wavesim_workbench import modal_port as modal_mod
+    def test_add_waveguide_port_auto_table_matches_gui_defaults(self):
+        from wavesim_workbench import waveguide_port as waveguide_mod
 
         sim = self.new_sim()
         rod_a, rod_b = self.rods(sim)
-        port = api.add_modal_port(
+        port = api.add_waveguide_port(
             sim, excitation={"type": "gaussian", "fmax": "8 GHz"})
         self.assertEqual(port.Face, "z0")
         self.assertEqual(list(port.Conductors), [rod_a, rod_b])
         self.assertEqual(list(port.Energized), [True, False])
-        self.assertEqual(port.ExcitationMode, modal_mod.MODE_WAVEFORM)
+        self.assertEqual(port.ExcitationMode, waveguide_mod.MODE_WAVEFORM)
         self.assertAlmostEqual(port.Fmax, 8e9)
         self.assertAlmostEqual(port.Fmax2, 8e9)
-        self.assertIn("z0", domain_mod.modal_port_faces(sim))
-        self.assertTrue(port.Label.startswith("Modal Port (z0, RodA"))
-        signal, _ref, _scan = modal_mod.scan_port_plane(sim, "z0")
-        rows = modal_mod.default_drive_rows(signal)
+        self.assertIn("z0", domain_mod.waveguide_port_faces(sim))
+        self.assertTrue(port.Label.startswith("Waveguide Port (z0, RodA"))
+        signal, _ref, _scan = waveguide_mod.scan_port_plane(sim, "z0")
+        rows = waveguide_mod.default_drive_rows(signal)
         self.assertEqual([r["body"] for r in rows], list(port.Conductors))
-        specs = modal_mod.modal_port_specs(port, (0.0, 0.0, 0.0))
+        specs = waveguide_mod.waveguide_port_specs(port, (0.0, 0.0, 0.0))
         self.assertEqual(len(specs), 2)
         self.assertEqual(specs[1]["excitation"]["amplitude"], 0.0)
 
-        gui = self.gui_create(modal_mod.create_modal_port, sim)
+        gui = self.gui_create(waveguide_mod.create_waveguide_port, sim)
         self.assertEqual(gui.Face, "z0")
         self.assertEqual(list(gui.Conductors), [])
 
-    def test_add_modal_port_explicit_rows_and_spice(self):
-        from wavesim_workbench import modal_port as modal_mod
+    def test_add_waveguide_port_explicit_rows_and_spice(self):
+        from wavesim_workbench import waveguide_port as waveguide_mod
 
         sim = self.new_sim()
         rod_a, rod_b = self.rods(sim)
-        port = api.add_modal_port(
+        port = api.add_waveguide_port(
             sim, label="P1",
             conductors=[{"body": "RodB", "face": {"normal": "-z"},
                          "excitation": {"type": "sine",
@@ -294,11 +325,11 @@ class ModalPortTests(ExcitationTestCase):
         self.assertAlmostEqual(port.Frequency, 3e9)
         self.assertEqual(port.Excitation2, exc.LABELS[exc.GAUSSIAN])
 
-        spice = api.add_modal_port(sim, face="z1", drive_mode="spice",
+        spice = api.add_waveguide_port(sim, face="z1", drive_mode="spice",
                                    netlist="C:/circuits/load.cir",
                                    node_plus="in", conductor_index=1,
                                    fields="E")
-        self.assertEqual(spice.ExcitationMode, modal_mod.MODE_SPICE)
+        self.assertEqual(spice.ExcitationMode, waveguide_mod.MODE_SPICE)
         self.assertEqual(spice.Netlist, "C:/circuits/load.cir")
         self.assertEqual(spice.NodePlus, "in")
         self.assertEqual(spice.Fields, "E")
@@ -306,9 +337,14 @@ class ModalPortTests(ExcitationTestCase):
         dom = domain_mod.find_domain(sim)
         self.assertEqual(str(getattr(dom, domain_mod._FACE_TO_PROP["z1"])),
                          "PML")
-        self.assertEqual(spice.Label, "Modal Port (z1, load.cir)")
+        self.assertEqual(spice.Label, "Waveguide Port (z1, load.cir)")
+        spec = waveguide_mod.spice_tem_spec(spice, (0.0, 0.0, 0.0))
+        self.assertEqual(spec["kind"], "tem")
+        self.assertEqual(spec["nodes"], ["in", "0"])
+        self.assertFalse(spec["directional"])
+        self.assertEqual(spec["conductor_id"], 1)
 
-    def test_add_modal_port_validation(self):
+    def test_add_waveguide_port_validation(self):
         sim = self.new_sim()
         self.rods(sim)
         self.box("Dielectric", (20, 0, 0), (2, 2, 20))
@@ -328,45 +364,8 @@ class ModalPortTests(ExcitationTestCase):
         ]
         for kwargs in bad:
             with self.assertRaises(api.ApiError, msg=str(kwargs)):
-                api.add_modal_port(sim, **kwargs)
+                api.add_waveguide_port(sim, **kwargs)
         self.assertEqual(len(self.doc.Objects), n)
-
-
-class SpicePortTests(ExcitationTestCase):
-
-    def test_spice_line_and_tem_ports(self):
-        from wavesim_workbench import spice_port as spice_mod
-
-        sim = self.new_sim()
-        self.gap_pair(sim)
-        gui = self.gui_create(spice_mod.create_spice_line_port, sim)
-        self.assertIsNone(gui.Sketch)
-        line = api.add_spice_line_port(sim, points=[[5, 5, 2], [5, 5, 1]],
-                                       netlist="c:/n/diode.cir",
-                                       invert_port_current=True)
-        self.assertTrue(line.P0.isEqual(FreeCAD.Vector(5, 5, 2), 1e-6))
-        self.assertTrue(line.InvertPortCurrent)
-        self.assertEqual(line.Label, "SPICE Line Port (diode.cir, port1p/0)")
-        again = api.add_spice_line_port(sim, curve=line.Sketch.Label,
-                                        netlist="c:/n/diode.cir")
-        self.assertIs(again.Sketch, line.Sketch)
-        tem = api.add_spice_tem_port(sim, face="y0", fields="E",
-                                     netlist="c:/n/tl.cir",
-                                     bounds={"object": "Top",
-                                             "face": {"normal": "-y"}})
-        self.assertEqual(tem.Face, "y0")
-        self.assertEqual(tem.Fields, "E")
-        self.assertEqual(tem.BoundsSel[0].Label, "Top")
-        dom = domain_mod.find_domain(sim)
-        self.assertEqual(str(getattr(dom, domain_mod._FACE_TO_PROP["y0"])),
-                         "PML")
-        for kwargs in (dict(netlist="x.cir"),
-                       dict(curve="Top", netlist="x.cir"),
-                       dict(points=[[0, 0, 0], [0, 0, 1]])):
-            with self.assertRaises(api.ApiError, msg=str(kwargs)):
-                api.add_spice_line_port(sim, **kwargs)
-        with self.assertRaises(api.ApiError):
-            api.add_spice_tem_port(sim, netlist="")
 
 
 class SetExcitationTests(ExcitationTestCase):
@@ -382,7 +381,7 @@ class SetExcitationTests(ExcitationTestCase):
         api.set_excitation(sim, obj=src, excitation={"amplitude": 3})
         self.assertEqual(src.Excitation, exc.LABELS[exc.SINE])
         self.assertAlmostEqual(src.Amplitude, 3.0)
-        port = api.add_modal_port(sim)
+        port = api.add_waveguide_port(sim)
         api.set_excitation(sim, obj=port, index=1,
                            excitation={"type": "rect", "flat_time": "1 ns"})
         self.assertEqual(port.Excitation2, exc.LABELS[exc.RECTANGULAR])
@@ -394,10 +393,6 @@ class SetExcitationTests(ExcitationTestCase):
             api.set_excitation(sim, obj=src, excitation={"fmax": "1 GHz"})
         with self.assertRaises(api.ApiError):
             api.set_excitation(sim, obj="RodA", excitation={"amplitude": 1})
-        line = api.add_spice_line_port(sim, points=[[0, 0, 0], [0, 0, 1]],
-                                       netlist="x.cir")
-        with self.assertRaises(api.ApiError):
-            api.set_excitation(sim, obj=line, excitation={"amplitude": 1})
 
 
 class PotentialTests(ExcitationTestCase):
@@ -578,8 +573,8 @@ class PortMatrixTests(ExcitationTestCase):
         for ports in (["P1"], ["P1", "Nope"], ["P1", "P1"], "P1"):
             with self.assertRaises(api.ApiError, msg=str(ports)):
                 api.configure_port_matrix(sim, ports=ports)
-        api.add_spice_line_port(sim, points=[[5, 5, 1], [5, 5, 2]],
-                                netlist="x.cir")
+        api.add_lumped_port(sim, points=[[5, 5, 1], [5, 5, 2]],
+                            drive="spice", netlist="x.cir")
         with self.assertRaises(api.ApiError):
             api.configure_port_matrix(sim)
 

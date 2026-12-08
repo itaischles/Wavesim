@@ -1127,7 +1127,7 @@ def build_axis_nodes(snaps, lo, hi, coarse, ratio, pad_lo, pad_hi, min_cell=0.0,
 # Domain-level entry point
 # --------------------------------------------------------------------------- #
 
-def build_domain_nodes(sim, domain, force_pml_faces=(), modal_faces=(),
+def build_domain_nodes(sim, domain, force_pml_faces=(), waveguide_faces=(),
                        snaps_out=None):
     """Snapped, graded ``(NodesX, NodesY, NodesZ)`` (world mm) for *domain*.
 
@@ -1137,7 +1137,7 @@ def build_domain_nodes(sim, domain, force_pml_faces=(), modal_faces=(),
     bound and the per-face PML depth from ``domain_grid_params`` -- taken out of
     the inside of each absorbing face, so the returned arrays span exactly the
     domain box.
-    *force_pml_faces* (beam / SPICE-TEM launch faces) and *modal_faces* (Modal
+    *force_pml_faces* (beam / SPICE-driven waveguide-port launch faces) and *waveguide_faces* (Waveguide
     Port faces, which get no shell and no background gap) are forwarded so the
     node arrays carry exactly the absorber and spacing the run's boundary
     assumes, even when the face's stored property says otherwise. Each material
@@ -1173,7 +1173,7 @@ def build_domain_nodes(sim, domain, force_pml_faces=(), modal_faces=(),
 
     static = is_static(sim)
     params = domain_mod.domain_grid_params(
-        domain, force_pml_faces=force_pml_faces, modal_faces=modal_faces,
+        domain, force_pml_faces=force_pml_faces, waveguide_faces=waveguide_faces,
         static=static)
     sp_lo_mm = tuple(s * _MM_PER_M for s in params["spacing_lo"])
     sp_hi_mm = tuple(s * _MM_PER_M for s in params["spacing_hi"])

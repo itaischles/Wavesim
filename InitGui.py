@@ -71,24 +71,20 @@ class WavesimWorkbench(Gui.Workbench):
                 "Wavesim_RefineBody",
             )
             # Sources and ports: everything that puts energy into the domain or
-            # terminates it. SPICE TEM ports are a drive mode of the Modal Port
-            # (Wavesim_AddModalPort), so no separate toolbar button. The
-            # Wavesim_AddSpiceTEMPort command stays registered for backward
-            # compatibility with documents that still hold legacy SpiceTEMPort
-            # objects, as does the old Wavesim_AddTEMSource id.
+            # terminates it. A SPICE netlist is a drive of the Lumped Port and
+            # of the Waveguide Port, not a command of its own.
             #
             # Wavesim_SetPotential is the electrostatic member of the group and
             # Wavesim_SetCurrent the magnetostatic one: each drives its static
             # solve, the way the others drive a time-domain one. They are
-            # mutually exclusive by IsActive -- the first five grey out in
+            # mutually exclusive by IsActive -- the first four grey out in
             # either static mode, each static command greys out outside its
             # own mode -- so the toolbar never changes shape.
             add_group(
                 "Wavesim_AddSource",
-                "Wavesim_AddModalPort",
+                "Wavesim_AddWaveguidePort",
                 "Wavesim_AddGaussianBeam",
                 "Wavesim_AddLumpedPort",
-                "Wavesim_AddSpiceLinePort",
                 "Wavesim_SetPotential",
                 "Wavesim_SetCurrent",
                 "Wavesim_AddCurrentPort",

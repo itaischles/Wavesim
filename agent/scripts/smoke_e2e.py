@@ -10,7 +10,7 @@ It starts this repository's MCP server over stdio (exactly as VS Code does) and
 runs, printing PASS/FAIL per step:
 
 1. coax (cf. manual_coax.FCStd): project, SPECS/PARAMS, parametric cylinders +
-   boolean cut, PEC, run settings bound to PARAMS, domain, modal ports, probe,
+   boolean cut, PEC, run settings bound to PARAMS, domain, waveguide ports, probe,
    snapshot, energy monitor, validate, screenshot, voxel preview, short run in
    the console window, progress polling, export, read outputs, load results,
    param change -> automatic archiving + INDEX.md, cancel of a running job,
@@ -207,10 +207,10 @@ async def coax(agent: Agent, projects_root: Path, skip_sweep: bool):
         slug="smoke_coax", goal="coax line, short FDTD run, sweep of INNER_D.",
         geometry="Inner PEC rod d=INNER_D, PEC shield (tube) inner radius OUTER_RI, "
                  "thickness SHIELD_T, length LENGTH along z.",
-        sources="Gaussian pulse up to FMAX via the z0 modal port.",
-        ports="z0 driven modal port, z1 terminated modal port.",
+        sources="Gaussian pulse up to FMAX via the z0 waveguide port.",
+        ports="z0 driven waveguide port, z1 terminated waveguide port.",
         monitors="Ey probe between conductors, E snapshot on XZ, energy monitor.",
-        bounds="PEC on x/y faces, modal ports on z faces."))
+        bounds="PEC on x/y faces, waveguide ports on z faces."))
     record("write_specs", "written" in res)
     bad = await agent.call("write_params", expect_error=True,
                            content=COAX_PARAMS.replace("[GHz]", "[Ghz]"))
@@ -238,9 +238,9 @@ async def coax(agent: Agent, projects_root: Path, skip_sweep: bool):
     await agent.call("set_run_settings", max_frequency="=FMAX", max_time="=T_MAX")
     await agent.call("set_domain", boundaries={"x0": "PEC", "x1": "PEC", "y0": "PEC",
                                                "y1": "PEC", "z0": "PML", "z1": "PML"})
-    await agent.call("add_modal_port", face="z0", conductors=["Inner"],
+    await agent.call("add_waveguide_port", face="z0", conductors=["Inner"],
                      excitation={"type": "gaussian", "fmax": "=FMAX"})
-    await agent.call("add_modal_port", face="z1",
+    await agent.call("add_waveguide_port", face="z1",
                      conductors=[{"body": "Inner", "drive": False}])
     await agent.call("add_probe", label="P_gap", position=[0, 5, "=LENGTH/2"],
                      component="Ey")

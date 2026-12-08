@@ -8,7 +8,7 @@ electrostatic run it uses the same document, geometry, materials and mesh as a
 full-wave run, has no time axis and no absorber, and finds the field in a
 single solve. The currents are set in two ways: around a closed curve in space
 ([Section 10.3](#103-currents-around-a-curve-set-current)), or across a gap in a conductor, returning through the conductor
-itself ([Section 10.4](#104-currents-through-a-conductor-the-current-port)). [Section 4.3](04-quick-start.md#43-a-ring-with-a-resistor) works through a ring with a resistor from
+itself ([Section 10.4](#104-currents-through-a-conductor-the-dc-current-port)). [Section 4.3](04-quick-start.md#43-a-ring-with-a-resistor) works through a ring with a resistor from
 start to finish.
 
 ## 10.1 The static magnetic problem and inductance
@@ -73,14 +73,14 @@ and it shows the checkbox `Extract the inductance matrix`, on by default.
 | Box faces | PML or PEC | Flux wall or Symmetry ([Section 10.6](#106-boundaries-and-box-size)) |
 | Absorber | a PML layer inside the box | none |
 | Cell size from | cells per wavelength at the max frequency | cells across the thinnest feature, as in electrostatics ([Section 9.4](09-electrostatic.md#94-boundaries-and-mesh-in-electrostatic-mode)) |
-| Driven by | sources and ports | <kbd>Set Current</kbd> loops and Current Ports ([Section 10.3](#103-currents-around-a-curve-set-current), [Section 10.4](#104-currents-through-a-conductor-the-current-port)) |
+| Driven by | sources and ports | <kbd>Set Current</kbd> loops and DC Current Ports ([Section 10.3](#103-currents-around-a-curve-set-current), [Section 10.4](#104-currents-through-a-conductor-the-dc-current-port)) |
 | Records | time series, field animations, spectra | one B, H, A or J slice per snapshot monitor, each Current Monitor's $\oint \boldsymbol{H}\cdot d\boldsymbol{l}$, each source's flux linkage and resistance, the inductance matrix |
 | Compute backend | the Settings choice | always the CPU (Numba) |
 
-Point sources, modal ports, lumped ports and probes stay in the document but
+Point sources, waveguide ports, lumped ports and probes stay in the document but
 are ignored, and the run says so in the Report view. Their buttons are greyed
 out, as is <kbd>Set Potential</kbd>, and <kbd>Set Current</kbd> and
-<kbd>Add Current Port</kbd> become available (<a href="05-command-reference.md#52-sources-and-ports">Section 5.2</a>). The energy and
+<kbd>Add DC Current Port</kbd> become available (<a href="05-command-reference.md#52-sources-and-ports">Section 5.2</a>). The energy and
 voltage monitors record nothing, since there is no time axis. A snapshot
 monitor's panel offers `B`, `H`, `A` and `J`. The three solver modes keep
 separate boundary settings, so switching between them loses nothing.
@@ -113,16 +113,16 @@ The loop is carried as a filament with no thickness. Its self-inductance
 therefore depends on the mesh ([Section 10.1](#101-the-static-magnetic-problem-and-inductance)), and the inductance window greys
 it out ([Section 10.7](#107-running-and-reading-the-inductance-matrix)). Use a Set Current loop for the field of a known current,
 and for the **mutual** inductance between separate circuits. For the
-inductance of a real conductor, use a Current Port.
+inductance of a real conductor, use a DC Current Port.
 
-## 10.4 Currents through a conductor: the Current Port
+## 10.4 Currents through a conductor: the DC Current Port
 
-A **Current Port** drives a DC current through the model's own conductors. Cut
+A **DC Current Port** drives a DC current through the model's own conductors. Cut
 a gap in the conductor path, then give the port the two flat faces facing each
 other across it:
 
 1. **Pick the two faces.** Select the face on one side of the gap, then the
-   face on the other, and press <kbd>Add Current Port</kbd>. The panel also
+   face on the other, and press <kbd>Add DC Current Port</kbd>. The panel also
    sets each face with <kbd>Set from selection</kbd>, clears it with
    <kbd>Clear</kbd>, and exchanges the two with <kbd>Swap A / B</kbd>
    ([Figure 10.1](#figure-10-1)).
@@ -130,8 +130,8 @@ other across it:
    (default **1 A**), or `Voltage`, with the EMF in `Voltage:` ([Section 10.5](#105-conductors-and-resistors)).
 
 <a id="figure-10-1"></a>
-<p align="center"><img src="images/current-port.png" width="735" alt="The Current Port panel beside the port gap"></p>
-<p align="center"><em>Figure 10.1: The Current Port panel of the ring example, beside the port gap. Face B is tinted red, and the tip of the amber arrow from A to B shows in the gap. Face A, green, faces away from the viewer.</em></p>
+<p align="center"><img src="images/current-port.png" width="735" alt="The DC Current Port panel beside the port gap"></p>
+<p align="center"><em>Figure 10.1: The DC Current Port panel of the ring example, beside the port gap. Face B is tinted red, and the tip of the amber arrow from A to B shows in the gap. Face A, green, faces away from the viewer.</em></p>
 
 Positive current leaves terminal A, crosses the gap to terminal B, and returns
 from B to A through the conductor. The 3-D view tints face A green and face B
@@ -166,7 +166,7 @@ Whether a non-PEC body carries a port's current is set by its material's
   circuit.
 - **Insulator** — never carries current, whatever its conductivity.
 
-In series with a Current Port, a body's current is the port's current whatever
+In series with a DC Current Port, a body's current is the port's current whatever
 its conductivity is. σ sets the circuit's resistance, which the results report
 as R, and how the current spreads inside the body, not how much flows. A PEC
 path contributes no resistance, so a circuit closed by PEC alone reports none.
@@ -185,13 +185,13 @@ has other sources.
 <p align="center"><em>Figure 10.2: The material panel of the ring example's carbon block.</em></p>
 
 > [!CAUTION]
-> **A conductor no Current Port's circuit reaches carries no current**
+> **A conductor no DC Current Port's circuit reaches carries no current**
 >
 > A static field induces no current. A closed loop of PEC and resistors with no
-> Current Port in it carries nothing, and so does a resistor beside the circuit
+> DC Current Port in it carries nothing, and so does a resistor beside the circuit
 > rather than in it, whatever current flows nearby. Before the run, the
 > workbench names each conducting body that no port's circuit reaches. A ring
-> meant to carry current needs a gap with a Current Port across it.
+> meant to carry current needs a gap with a DC Current Port across it.
 
 ## 10.6 Boundaries and box size
 

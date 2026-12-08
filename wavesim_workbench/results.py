@@ -16,7 +16,7 @@ Simulation tree holding one leaf object per monitor that produced data:
   along a sketch curve; a vector adds a dropdown for |F|, Fx/Fy/Fz and the
   parts tangential and perpendicular to the curve.
 
-A port that solves a mode (a Modal Port, or a SPICE port driving a TEM mode) gets
+A Waveguide Port (whichever its drive) solves a mode, so it gets
 a **group node of its own** under Results, holding everything that port produced:
 its mode shape(s) and its V(t)/I(t) series. Those three are one measurement of
 one plane -- the V and I are projections onto the very mode the shape draws, and
@@ -83,13 +83,13 @@ _KIND_SPICE_V = "spice_v"   # SPICE co-simulation port voltage V(t)
 _KIND_SPICE_I = "spice_i"   # SPICE co-simulation port current I(t)
 _KIND_LUMPED_V = "lumped_v"  # lumped R/L/C port voltage V(t)
 _KIND_LUMPED_I = "lumped_i"  # lumped R/L/C port current I(t)
-# A modal port's own V(t)/I(t), recorded at its impedance sheet. Distinct kinds
+# A waveguide port's own V(t)/I(t), recorded at its impedance sheet. Distinct kinds
 # from the line-integral monitors above because they are a different measurement:
 # a projection onto the port's mode rather than an integral along a user curve,
 # referenced to the port's own Z_ref -- which the plot says out loud.
 _KIND_PORT_V = "port_v"
 _KIND_PORT_I = "port_i"
-# Z(f) = V(f)/I(f) at a port that recorded both -- modal, SPICE or lumped. One
+# Z(f) = V(f)/I(f) at a port that recorded both -- waveguide, SPICE or lumped. One
 # leaf per port rather than a view on the V leaf, because it is a different
 # measurement of the pair: neither series alone produces it, and it is the
 # answer a broadband run was for.
@@ -117,7 +117,7 @@ _KIND_ICONS = {
     _KIND_DISSIPATION: _icon("dissipation.svg"),
     _KIND_PROBE: _icon("probe.svg"),
     _KIND_SNAPSHOT: _icon("snapshot.svg"),
-    _KIND_MODE: _icon("port_modal.svg"),
+    _KIND_MODE: _icon("port_waveguide.svg"),
     _KIND_VOLTAGE: _icon("voltage.svg"),
     _KIND_CURRENT: _icon("current.svg"),
     _KIND_SPICE_V: _icon("port_spice.svg"),
@@ -200,10 +200,10 @@ class PortResultContainer:
     Holds everything a mode-solving port produced -- its mode shape(s) and its
     V(t)/I(t) series -- and carries the port's own scalars, which belong to the
     port rather than to any one of those leaves: ``PortName``, ``PortKind``
-    (``modal``/``spice``) and, for a modal port, ``ReferenceImpedance``.
+    (``waveguide``/``spice``) and, for a waveguide port, ``ReferenceImpedance``.
     """
 
-    def __init__(self, obj, kind="modal"):
+    def __init__(self, obj, kind="waveguide"):
         self.Type = _PORT_TYPE
         obj.Proxy = self
         _add_type_marker(obj, _PORT_TYPE)
@@ -296,7 +296,7 @@ class ResultObject:
             obj.addProperty(
                 "App::PropertyString", "ResultKind", "Result",
                 "Kind of result: energy, dissipation, probe, snapshot, mode, "
-                "voltage, current, impedance or a SPICE port series",
+                "voltage, current, impedance or a SPICE-driven port series",
             )
             obj.ResultKind = kind
             obj.setEditorMode("ResultKind", 1)
@@ -742,7 +742,7 @@ def _fill_dead(data, dead, layers=_DEAD_FILL_LAYERS):
 def _impedance_leaf(new_leaf, keys, name, v_key, i_key, parent=None):
     """Add the ``Z(f)`` leaf for a port that recorded both V(t) and I(t).
 
-    Every port family that records a pair gets one -- modal, SPICE, lumped --
+    Every port family that records a pair gets one -- waveguide, SPICE, lumped --
     and they all reach it the same way, so the three loops in
     :func:`build_results` call this rather than each growing a copy. Returns the
     new leaf (for the caller to stamp its port meta on), or ``None`` when either
@@ -837,9 +837,8 @@ def build_results(doc, sim, workdir, summary):
         # straight into the right group; they are attached to Results at the end
         # so the familiar monitor order is left alone and the ports follow it.
         #
-        # A modal port is listed in summary["ports"]; a SPICE port is one only if
-        # it solved a mode (kind "tem"), which summary["modes"] is what knows --
-        # a SPICE *line* port has no plane and stays flat.
+        # A waveguide port is listed in summary["ports"] with the waveform drive,
+        # and in summary["modes"] (flagged "spice") with the SPICE drive.
         port_groups = {}     # port name -> group object
 
         def _port_group(name, kind):
@@ -856,7 +855,7 @@ def build_results(doc, sim, workdir, summary):
             return group
 
         for meta in summary.get("ports", []):
-            group = _port_group(str(meta.get("name") or "Port"), "modal")
+            group = _port_group(str(meta.get("name") or "Port"), "waveguide")
             _store_port_meta(group, meta)
         for meta in summary.get("modes", []):
             if meta.get("spice"):
@@ -895,9 +894,8 @@ def build_results(doc, sim, workdir, summary):
                 name = meta.get("name") or "{} {}".format(prefix.title(), idx)
                 _new_leaf(name, kind, "{}_{}".format(prefix, idx))
 
-        # SPICE co-simulation ports: a voltage and a current time series each.
-        # A TEM port's pair goes under its port group (next to the mode it
-        # drives); a line port has no mode and stays a flat pair of leaves.
+        # SPICE-driven waveguide ports: a voltage and a current time series
+        # each, under the port group next to the mode they drive.
         for idx, meta in enumerate(summary.get("spice_ports", [])):
             name = meta.get("name") or "SPICE Port {}".format(idx)
             parent = port_groups.get(name)
@@ -928,7 +926,7 @@ def build_results(doc, sim, workdir, summary):
             if leaf is not None:
                 _store_lumped_meta(leaf, meta)
 
-        # Modal ports: the V(t)/I(t) the port's own impedance sheet recorded --
+        # Waveguide ports: the V(t)/I(t) the port's own impedance sheet recorded --
         # V the modal projection of the plane E, I the Poynting-paired
         # projection of the H one cell inside it, positive into the domain. Both
         # keyed by the port's plane index, the same one its mode shapes carry.
@@ -1217,7 +1215,7 @@ def build_matrix_results(doc, sim, sweep_dir, ports):
             leaf.ViewObject.Visibility = True
         grp.addObject(leaf)
 
-        kinds = {pm.FAMILY_MODAL: (_KIND_PORT_V, _KIND_PORT_I),
+        kinds = {pm.FAMILY_WAVEGUIDE: (_KIND_PORT_V, _KIND_PORT_I),
                  pm.FAMILY_LUMPED: (_KIND_LUMPED_V, _KIND_LUMPED_I)}
         for drive, driven in enumerate(ports):
             row = doc.addObject("App::DocumentObjectGroupPython", "Drive")
@@ -1561,7 +1559,7 @@ def _store_mode_meta(leaf, meta, normal_origin_mm=0.0):
 
 
 def _store_port_meta(obj, meta):
-    """Stash a modal port's own scalars on its group node / V-I leaves.
+    """Stash a waveguide port's own scalars on its group node / V-I leaves.
 
     ``ReferenceImpedance`` is ``Z_ref = 1/(s·G)`` -- the impedance the port's
     (V, I) pair is self-consistent against, so ``a = (V + Z_ref·I)/2`` and
@@ -1614,7 +1612,9 @@ def _store_lumped_meta(obj, meta):
     if len(parts) > 1:
         text += " ({})".format(meta.get("topology", "series"))
     drive = str(meta.get("drive", "none"))
-    if drive != "none":
+    if drive == "spice":
+        text = "SPICE netlist {}".format(meta.get("netlist") or "?")
+    elif drive != "none":
         text += ", {} drive".format(drive)
 
     _add("PortName", "App::PropertyString", str(meta.get("name", "")))
@@ -1857,9 +1857,9 @@ if _GUI_AVAILABLE:
 
         def getIcon(self):
             obj = getattr(self, "Object", None)
-            kind = str(getattr(obj, "PortKind", "modal"))
+            kind = str(getattr(obj, "PortKind", "waveguide"))
             return _icon("port_spice.svg" if kind == "spice"
-                         else "port_modal.svg")
+                         else "port_waveguide.svg")
 
         def dumps(self):
             return None
@@ -2570,13 +2570,13 @@ if _GUI_AVAILABLE:
 
     def _plot_spice_voltage(obj):
         _plot_series(
-            obj, "voltage (V)", "SPICE port voltage vs. time", "#2ca02c",
+            obj, "voltage (V)", "SPICE-driven port voltage vs. time", "#2ca02c",
             quantity="V",
         )
 
     def _plot_spice_current(obj):
         _plot_series(
-            obj, "current (A)", "SPICE port current vs. time", "#9467bd",
+            obj, "current (A)", "SPICE-driven port current vs. time", "#9467bd",
             quantity="I",
         )
 
@@ -2600,7 +2600,7 @@ if _GUI_AVAILABLE:
         return lines
 
     def _zref_lines(obj):
-        """The impedance a modal port's V/I pair is referenced to, as lines.
+        """The impedance a waveguide port's V/I pair is referenced to, as lines.
 
         Worth the corner of the figure: the pair is only half the story on its
         own -- Z_ref is what turns it into incident/outgoing wave amplitudes
@@ -2644,7 +2644,7 @@ if _GUI_AVAILABLE:
         # the title so it is not read as an ∫E·dl monitor that happens to sit
         # on the port plane.
         _plot_series(
-            obj, "voltage (V)", "Modal port voltage vs. time", "#2ca02c",
+            obj, "voltage (V)", "Waveguide port voltage vs. time", "#2ca02c",
             annotate=_corner_note(_zref_lines(obj)), quantity="V",
         )
 
@@ -2652,7 +2652,7 @@ if _GUI_AVAILABLE:
         # Positive *into* the domain (the solver signs it that way), so V·I is
         # the power the port delivers inward.
         _plot_series(
-            obj, "current (A)", "Modal port current vs. time (into the domain)",
+            obj, "current (A)", "Waveguide port current vs. time (into the domain)",
             "#9467bd", annotate=_corner_note(_zref_lines(obj)), quantity="I",
         )
 
@@ -4760,7 +4760,7 @@ if _GUI_AVAILABLE:
             else:
                 drive = drives[row] if row < len(drives) else "current"
                 ik = ind_kinds[row] if row < len(ind_kinds) else ""
-                kind_text = "Current Port, {} drive, {}".format(
+                kind_text = "DC Current Port, {} drive, {}".format(
                     drive, "DC (sigma path)" if ik == "dc"
                     else "HF (PEC only)")
             cells = (name, kind_text,

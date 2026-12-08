@@ -15,10 +15,10 @@ entries its kind calls for:
   ([Section 11.5](#115-the-snapshot-viewer)).
 - **Energy**, **Dissipation**, **Probe**, **Voltage**, **Current** — a time
   series ([Section 11.3](#113-time-series-windows)).
-- **Modal port** — a **group** of its own, holding the port's mode shape, its
+- **Waveguide port** — a **group** of its own, holding the port's mode shape, its
   voltage and current, and the impedance $Z(f)$ computed from them. They are
   grouped because they are one measurement of one plane.
-- **Lumped port** or **SPICE line port** — no plane and so no mode: its
+- **Lumped port** — no plane and so no mode: its
   voltage, current and impedance entries sit directly under Results.
 - **Field Along Curve** — a plot against the distance along the curve
   ([Section 9.6](09-electrostatic.md#96-fields-along-a-curve)).
@@ -76,8 +76,8 @@ the next run.
 ## 11.3 Time-series windows
 
 Energy, dissipation and probe entries open a single plot against time. Voltage
-and current entries — from a voltage or current monitor, a modal port, a lumped
-port or a SPICE port — add a row of two boxes beneath the plot ([Figure 11.1](#figure-11-1)):
+and current entries — from a voltage or current monitor, a waveguide port or a
+lumped port — add a row of two boxes beneath the plot ([Figure 11.1](#figure-11-1)):
 
 - **View** switches the record between `Time domain` and three frequency views:
   `Spectrum |X(f)|`, `Spectrum |X(f)| (dB)` and `Spectrum phase`.
@@ -102,9 +102,9 @@ both series receive the same taper, which largely cancels in the ratio:
   lumped content is easy to read here: a series inductance appears as the
   straight line $X = 2\pi f L$, and a zero crossing of $X$ marks a resonance.
 
-A modal port's impedance plot has a dotted guide line and a corner label at the
+A waveguide port's impedance plot has a dotted guide line and a corner label at the
 port's **reference impedance** $Z_{\mathrm{ref}}$, the $Z_0$ of its mode
-([Section 8.3](08-full-wave.md#83-modal-ports)), so the departure of the measured $Z(f)$ from it can be read
+([Section 8.3](08-full-wave.md#83-waveguide-ports)), so the departure of the measured $Z(f)$ from it can be read
 directly. In [Figure 11.2](#figure-11-2), R lies on the 50.17 Ω line across the band.
 
 Gaps in an impedance curve are not missing data. They are frequencies where the
@@ -157,13 +157,13 @@ potential, and **Field lines** only for a potential.
 
 ## 11.6 Mode results
 
-A modal port's mode entry opens the transverse mode shape the port launched and
+A waveguide port's mode entry opens the transverse mode shape the port launched and
 absorbed ([Figure 11.5](#figure-11-5)): the potential φ across the port plane in colour, the
 transverse E field as arrows, and the conductors outlined. The box in the upper
 left lists the energised conductor, the plane's position, $Z_0$,
 $\varepsilon_{\mathrm{eff}}$, the per-unit-length $C$ and $L$, the phase
 velocity and the band. These are the quantities <kbd>Compute Mode</kbd> reports
-before a run ([Section 8.3](08-full-wave.md#83-modal-ports)), stored with the result. The window has **Smooth**
+before a run ([Section 8.3](08-full-wave.md#83-waveguide-ports)), stored with the result. The window has **Smooth**
 and **Mask PEC** controls, which behave as in the snapshot viewer.
 
 <a id="figure-11-5"></a>

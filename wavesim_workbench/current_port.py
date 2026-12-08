@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Current Port: a DC current driven across a gap in a conductor (magnetostatics).
+"""DC Current Port: a DC current driven across a gap in a conductor (magnetostatics).
 
-Where a Set Current loop is a filament in free space, a Current Port drives a
+Where a Set Current loop is a filament in free space, a DC Current Port drives a
 current through the model's own conductors. The user cuts a gap in a conductor
 path and picks the two faces either side of it:
 
@@ -72,7 +72,7 @@ TWO_SOLVE_NOTE = ("Voltage drive with more than one source needs an extra "
 # --------------------------------------------------------------------------- #
 
 class CurrentPortObject:
-    """``Proxy`` for a Current Port.
+    """``Proxy`` for a DC Current Port.
 
     Properties:
         ``TerminalA`` / ``TerminalB`` -- the two planar faces either side of
@@ -175,7 +175,7 @@ def sources_group(sim):
 
 
 def find_current_ports(sim):
-    """Every Current Port under the Simulation *sim*."""
+    """Every DC Current Port under the Simulation *sim*."""
     grp = sources_group(sim)
     if grp is None:
         return []
@@ -199,12 +199,12 @@ def auto_label(obj):
     a = _link_desc(getattr(obj, "TerminalA", None))
     b = _link_desc(getattr(obj, "TerminalB", None))
     if a and b:
-        return "Current Port ({} -> {})".format(a, b)
-    return "Current Port"
+        return "DC Current Port ({} -> {})".format(a, b)
+    return "DC Current Port"
 
 
 def new_current_port(sim, terminal_a=None, terminal_b=None):
-    """Create a Current Port under *sim*, with the given ``(obj, [sub])`` links.
+    """Create a DC Current Port under *sim*, with the given ``(obj, [sub])`` links.
 
     The one creation path shared by the command and the scripting API; the
     caller owns the transaction and the recompute.
@@ -246,7 +246,7 @@ def terminal_face(obj, prop):
         return None, "{} must be a single face, not '{}'".format(
             which, owner.Label)
     if lumped_mod._face_plane(faces[0]) is None:
-        return None, ("{} is curved; a Current Port needs two flat faces "
+        return None, ("{} is curved; a DC Current Port needs two flat faces "
                       "facing each other across the gap".format(which))
     return faces[0], None
 
@@ -472,13 +472,13 @@ def return_path_warnings(sim, ports=None, drive=None):
             reached |= on[key]
             if not on[key]:
                 out.append(
-                    "Current Port '{}': terminal {} touches no conductor (PEC, "
+                    "DC Current Port '{}': terminal {} touches no conductor (PEC, "
                     "or a material that carries current), so the current has "
                     "nowhere to go. Pick a face of the conductor either side "
                     "of the gap.".format(port.Label, key))
         if on["A"] and on["B"] and not (on["A"] & on["B"]):
             out.append(
-                "Current Port '{}': the conductors at its two terminals do not "
+                "DC Current Port '{}': the conductors at its two terminals do not "
                 "touch each other, so the current has no way back from B to A "
                 "unless both reach a flux wall. Close the circuit with PEC or "
                 "a conductive body.".format(port.Label))
@@ -487,7 +487,7 @@ def return_path_warnings(sim, ports=None, drive=None):
             pb = {pec_group_of[i] for i in touching["B"] if i in pec_group_of}
             if pa & pb:
                 out.append(
-                    "Current Port '{}' is driven by voltage, but PEC alone "
+                    "DC Current Port '{}' is driven by voltage, but PEC alone "
                     "joins its two terminals, so its circuit has no "
                     "resistance and I = V/R is infinite; the run will refuse "
                     "it. Drive it by current, or put a resistor (a body set "
@@ -499,9 +499,9 @@ def return_path_warnings(sim, ports=None, drive=None):
         for i, (body, kind) in enumerate(bodies):
             if kind == "sigma" and group_of.get(i) not in reached:
                 out.append(
-                    "'{}' conducts but no Current Port's circuit runs "
+                    "'{}' conducts but no DC Current Port's circuit runs "
                     "through it, so it carries no current (a static field "
-                    "induces none). Put a Current Port in its circuit, or "
+                    "induces none). Put a DC Current Port in its circuit, or "
                     "leave it as it is if that is intended.".format(
                         body.Label))
     return out
@@ -699,7 +699,7 @@ if _GUI_AVAILABLE:
         return picks
 
     class TaskCurrentPortPanel:
-        """Terminals and current of one Current Port."""
+        """Terminals and current of one DC Current Port."""
 
         def __init__(self, obj, created=False):
             QtWidgets = _qt_widgets()
@@ -711,7 +711,7 @@ if _GUI_AVAILABLE:
             self._orig = {p: getattr(obj, p, None) for p in _TERMINALS}
 
             form = QtWidgets.QWidget()
-            form.setWindowTitle("Wavesim Current Port")
+            form.setWindowTitle("Wavesim DC Current Port")
             layout = QtWidgets.QFormLayout(form)
             self.form = form
 
@@ -808,7 +808,7 @@ if _GUI_AVAILABLE:
             faces = selected_faces()
             if not faces:
                 self._QtWidgets.QMessageBox.information(
-                    self.form, "Wavesim Current Port",
+                    self.form, "Wavesim DC Current Port",
                     "Select one flat face in the 3D view first, then click "
                     "'Set from selection'.")
                 return
@@ -872,7 +872,7 @@ if _GUI_AVAILABLE:
             for p in _TERMINALS:
                 setattr(self.obj, p, self._orig[p])
             old_auto = auto_label(self.obj)
-            doc.openTransaction("Wavesim: Edit Current Port")
+            doc.openTransaction("Wavesim: Edit DC Current Port")
             for p in _TERMINALS:
                 setattr(self.obj, p, new[p])
             self.obj.Current = float(self._current.value())
@@ -888,7 +888,7 @@ if _GUI_AVAILABLE:
         def reject(self):
             doc = self.obj.Document
             if self.created:
-                doc.openTransaction("Wavesim: Cancel Current Port")
+                doc.openTransaction("Wavesim: Cancel DC Current Port")
                 doc.removeObject(self.obj.Name)
                 doc.commitTransaction()
             else:
@@ -903,12 +903,12 @@ if _GUI_AVAILABLE:
         Gui.Control.showDialog(TaskCurrentPortPanel(obj, created=created))
 
     class CommandAddCurrentPort:
-        """Add a Current Port across a gap (magnetostatic mode)."""
+        """Add a DC Current Port across a gap (magnetostatic mode)."""
 
         def GetResources(self):
             return {
                 "Pixmap": _ICON,
-                "MenuText": "Add Current Port",
+                "MenuText": "Add DC Current Port",
                 "ToolTip": "Magnetostatic mode: drive a DC current across a "
                 "gap in a conductor. Select the two flat faces either side of "
                 "the gap first (A, then B), or pick them in the panel",
@@ -922,7 +922,7 @@ if _GUI_AVAILABLE:
             faces = selected_faces()
             a = faces[0] if faces else None
             b = faces[1] if len(faces) > 1 else None
-            doc.openTransaction("Wavesim: Add Current Port")
+            doc.openTransaction("Wavesim: Add DC Current Port")
             try:
                 obj = new_current_port(sim, a, b)
             except Exception:

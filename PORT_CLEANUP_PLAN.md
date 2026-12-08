@@ -90,6 +90,41 @@ current comes from ngspice.
 
 ## Phase 1 — Workbench and API: one Lumped Port, one Waveguide Port
 
+**Status: implemented on `port-cleanup`, pending full verification and the
+user's review.** Decided with the user: full rename (module, document type,
+command ID, job key, API; solver class in Phase 3), and "DC Current Port".
+The user also asked that the manual use only the new names and never mention
+the old ones ("previously modal port" and the like).
+
+What was done, beyond the list below:
+- Shared SPICE helpers live in `wavesim_workbench/spice_drive.py` (properties,
+  job fields, panel widgets), used by both ports.
+- `modal_port.py` → `waveguide_port.py`, `port_modal.svg` →
+  `port_waveguide.svg`, type `"WaveguidePort"`, command
+  `Wavesim_AddWaveguidePort`, API `add_waveguide_port`, job key
+  `waveguide_ports` (the runner's `tem_sources` fallback is gone). Internal
+  names followed: `waveguide_faces`, `FAMILY_WAVEGUIDE`, family/kind token
+  `"waveguide"` (port matrix, results tree, exporter, runner summary).
+- `onDocumentRestored` of the waveguide port no longer back-fills properties.
+- `API_VERSION` / `EXPECTED_API_VERSION` = 3; `api_catalog.json` and
+  `docs/agent/TOOLS.md` regenerated (`agent/scripts/dump_api_catalog.py` under
+  freecadcmd, then `agent/scripts/gen_tools_doc.py` with the agent venv).
+- `tools/check_lumped_port.py` checks the SPICE drive's build (no ngspice here).
+- Left for Phase 3: runner `_build_modal_port` and the solver `ModalPort`
+  class name. Left for Phase 5: "legacy" wording around the table-less
+  whole-face drive of the waveguide port (still live, reachable from the API).
+- Manual figures updated: `waveguide-port-panel.png` and
+  `waveguide-port-differential.png` retaken through the agent bridge (the
+  differential one on a rebuilt shield + two pins model), `current-port.png`
+  = new panel + the original 3D view, and the SPICE Line Port icon cut out of
+  the composed `toolbar-groups.png` / `toolbar-solver-modes.png` artwork.
+  `docs/manual/examples/manual_coax.FCStd` re-saved with Waveguide Ports.
+- Pre-existing gate failures, identical on `master` (not caused by this
+  work): `tools/check_exporter.py` coax "matched line: Z ~ Z_ref" and
+  `tools/check_ms_conductors.py` resistance tolerances.
+
+Original task list:
+
 1. **Merge SPICE Line Port into Lumped Port.** Add `SPICE` to the Lumped
    Port's `Drive` enum (`wavesim_workbench/lumped_port.py`). Show the netlist,
    node and advanced fields only for that drive. Move `ensure_spice_props` and
@@ -166,17 +201,17 @@ face forced to PML. Pick one option:
    behaviour (forward-volt calibration, matched Z₀, backward rejection,
    graded mesh, SPICE ↔ analytic golden equivalence). Drop anything that was
    only there because there were several classes.
-4. **Rename `ModalPort` → `WaveguidePort`** in the solver if open decision 2
-   says so.
+4. **Rename `ModalPort` → `WaveguidePort`** in the solver (decided: full
+   rename), with runner `_build_modal_port` and its docs.
 
 ## Phase 4 — Job schema and runner cleanup (no compatibility)
 
-- One `line_ports` list (`drive: none|voltage|current|spice`) replaces
-  `lumped_ports` + `spice_ports[kind=line]`. `modal_ports` (or
-  `waveguide_ports`) also carries SPICE-driven entries. `spice_ports` goes away.
-- Delete the runner's legacy job readers: `tem_sources` (runner.py ~115,
-  ~1077), the `direction` → `face` derivation, and any other "older job.json"
-  fallbacks. Same for `exporter.py`.
+- Done in Phase 1: SPICE-driven lumped ports are `lumped_ports` entries with
+  `drive: "spice"`; `modal_ports` is now `waveguide_ports`; `tem_sources` is
+  no longer read. `spice_ports` now holds only SPICE-driven waveguide ports.
+- Remaining: fold `spice_ports` into `waveguide_ports` (a `drive` field) unless
+  Phase 2a removes it anyway; delete the `direction` → `face` derivation and
+  any other "older job.json" fallbacks in the runner and `exporter.py`.
 - Keep the workbench (`voxelize.py` spec builders) and the runner in step:
   they are released together, so no version negotiation is needed.
 
@@ -200,11 +235,8 @@ Do this last, after Phases 1–4 have removed the port-related ones.
 ## Open decisions (ask the user before acting)
 
 1. Phase 2: option (a) or (b). Recommended: (a), after a prototype.
-2. Rename to "Waveguide Port" in the GUI only, or also the module, solver class,
-   job key and API (`waveguide_port.py`, `WaveguidePort`,
-   `add_waveguide_port`)? No compatibility is required, so a full rename is
-   possible.
-3. Name for the magnetostatic Current Port ("DC Current Port" proposed).
+2. ~~Rename scope~~ — decided: full rename.
+3. ~~Current Port name~~ — decided: "DC Current Port".
 4. Keep `TEMMode.to_source()` as a convenience, or delete it?
 
 ## Suggested order

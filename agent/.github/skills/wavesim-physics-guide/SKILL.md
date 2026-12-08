@@ -1,6 +1,6 @@
 ---
 name: wavesim-physics-guide
-description: 'Physics rules of thumb for Wavesim FDTD, electrostatic and magnetostatic simulations (FreeCAD Wavesim workbench + MCP tools), each cited to the Wavesim manual (v0.1; v0.3 for magnetostatics) or the Wavesim docs/source. Covers cells per wavelength, graded mesh, refine_body, CFL time step, PML depth and clearance, background spacing, PEC vs PML faces, symmetry, Gaussian / sinusoid / Gaussian+sine waveforms vs bandwidth, max_time and energy decay, conformal PEC, subpixel smoothing, lossy sigma limit, numba/numpy backend (no CUDA), modal/TEM vs lumped vs SPICE ports, port matrix Z/Y and S-parameters (Z0), probes, snapshots, energy/dissipation/voltage/current monitors, electrostatic capacitance (ground/symmetry, potentials, floating), magnetostatic inductance and resistance (flux wall/symmetry, Set Current loops, Current Ports, carries_current). Use when proposing or justifying mesh/cell size, PML, domain padding, boundaries, waveform, run length, ports, S-parameters, monitors, materials, electrostatic or magnetostatic setup, or diagnosing failed/unphysical runs.'
+description: 'Physics rules of thumb for Wavesim FDTD, electrostatic and magnetostatic simulations (FreeCAD Wavesim workbench + MCP tools), each cited to the Wavesim manual (v0.1; v0.3 for magnetostatics) or the Wavesim docs/source. Covers cells per wavelength, graded mesh, refine_body, CFL time step, PML depth and clearance, background spacing, PEC vs PML faces, symmetry, Gaussian / sinusoid / Gaussian+sine waveforms vs bandwidth, max_time and energy decay, conformal PEC, subpixel smoothing, lossy sigma limit, numba/numpy backend (no CUDA), waveguide (TEM) vs lumped ports and their SPICE drive, port matrix Z/Y and S-parameters (Z0), probes, snapshots, energy/dissipation/voltage/current monitors, electrostatic capacitance (ground/symmetry, potentials, floating), magnetostatic inductance and resistance (flux wall/symmetry, Set Current loops, DC Current Ports, carries_current). Use when proposing or justifying mesh/cell size, PML, domain padding, boundaries, waveform, run length, ports, S-parameters, monitors, materials, electrostatic or magnetostatic setup, or diagnosing failed/unphysical runs.'
 user-invocable: true
 ---
 
@@ -130,7 +130,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 - A body that ends, bends or changes cross-section inside the PML reflects; the
   workbench warns "In the PML" / "absorber is not invariant" (Manual §6.3,
   p. 24); `validate_setup` warns on objects in the PML (TOOLS).
-- Modal-port faces ignore spacing (taken as 0) (Manual §6.2, p. 24).
+- Waveguide-port faces ignore spacing (taken as 0) (Manual §6.2, p. 24).
 - Electrostatic: keep conductors off Ground faces with spacing (example: 3 mm
   on all faces for a 1 mm-gap plate pair) or use Symmetry (Manual §4.2.1,
   p. 14; §9.4, p. 42).
@@ -142,10 +142,10 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 - FDTD faces: **PML** (absorbs outgoing waves, default) or **PEC** (forces
   tangential E = 0: a perfect mirror) (Manual Table 6.1, p. 24; §8.1, p. 32).
   Tool: `set_domain(boundaries=)`.
-- PML suits a face a wave only has to leave; a modal port suits a face at which
+- PML suits a face a wave only has to leave; a waveguide port suits a face at which
   a line is driven or measured (Manual §8.3, p. 33).
-- Modal-port faces become the port (no PML/PEC/spacing); Gaussian-beam and
-  SPICE-driven modal-port faces are forced absorbing (Manual §6.2, p. 24;
+- Waveguide-port faces become the port (no PML/PEC/spacing); Gaussian-beam and
+  SPICE-driven waveguide-port faces are forced absorbing (Manual §6.2, p. 24;
   TOOLS set_domain).
 - Per-face CPML lets PEC walls and symmetry planes be combined with absorbing
   ends (README §Features). **Which field symmetries a PEC face represents, and
@@ -183,7 +183,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
   `wavesim_solver/sources.py`). Its spectrum above 10⁻³ of peak extends far past f_max
   (8 GHz pulse → ~30 GHz) (Manual §10.2, p. 45).
 - Point source: illuminate a resonator / probe a response; **not** for driving
-  a transmission line (use a modal port) (Manual §8.2, p. 32).
+  a transmission line (use a waveguide port) (Manual §8.2, p. 32).
 - Prefer the ramped sinusoid over a bare sine: an abrupt turn-on is a broadband
   impulse that excites unrelated resonances (src `sources.py` Sinusoid; Manual
   Table 8.1).
@@ -212,7 +212,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 
 - **Conformal (cut-cell) PEC** — on by default. Removes the first-order error in
   a line's impedance and the spurious higher-order mode a staircased conductor
-  launches at a modal port. Costs slower voxelisation and a shorter time step
+  launches at a waveguide port. Costs slower voxelisation and a shorter time step
   (more steps) where the smallest cut cells need it; barely-clipped cells are
   clamped at a threshold the run summary reports. Restricts the
   run to the CPU (Manual §7.4, p. 30). Tools: `set_run_settings(conformal_pec=,
@@ -241,7 +241,7 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 - Overlapping bodies of different materials: cell ownership not guaranteed →
   cut one from the other with `boolean` (Manual §7.1, p. 29).
 - Unassigned bodies take no part in the simulation (Manual §3.3, p. 6).
-- The modal-port mode solve assumes μ_r = 1 on the port plane (Z₀, L, v ignore
+- The waveguide-port mode solve assumes μ_r = 1 on the port plane (Z₀, L, v ignore
   μ_r); the full-wave run does use μ_r (Manual §7.2, p. 29; §8.3.1, p. 34).
 - **Backends:** the solver supports only `numpy` (reference, much slower) and
   `numba` (multithreaded, ~10–12× faster, bit-identical) (README §Features;
@@ -255,20 +255,21 @@ Detailed material: [ports and port matrix](./references/ports.md) ·
 - Numba sweet spot ~4–6 threads (memory-bound stencil) (README §Quickstart) —
   not exposed by any tool.
 
-## 9. Ports: lumped vs modal/TEM vs SPICE
+## 9. Ports: lumped vs waveguide (TEM), and the SPICE drive
 
 Summary; rules and pitfalls in [references/ports.md](./references/ports.md).
 
-- **Modal port** (`add_modal_port`) — feed/terminate a transmission line whose
+- **Waveguide port** (`add_waveguide_port`) — feed/terminate a transmission line whose
   PEC cross-section cuts a domain face; exact matched TEM termination down to
   DC; records V, I and Z(f). The line must reach the face and end there (Manual
   §8.3, p. 32–33).
 - **Lumped port** (`add_lumped_port`) — R/L/C (+ optional V/I source) on a
   straight line across a gap; delivers exactly the typed value; the gap's own
   cell capacitance sits in parallel (Manual §8.4, p. 35–36).
-- **SPICE** (`add_spice_line_port`, `add_modal_port(drive_mode="spice")`) —
-  only for nonlinear / many-component circuits; a plain R/L/C belongs in a
-  lumped port; needs PySpice + ngspice; experimental (Manual App. A.2, p. 55).
+- **SPICE drive** (`add_lumped_port(drive="spice")`,
+  `add_waveguide_port(drive_mode="spice")`) — only for nonlinear /
+  many-component circuits; a plain R/L/C belongs in the lumped port's own
+  network; needs PySpice + ngspice; experimental (Manual App. A.2, p. 55).
 - **Gaussian beam** (`add_gaussian_beam`) — illuminate scatterers/apertures;
   keep the beam inside the face; launch not amplitude-calibrated (Manual
   App. A.1, p. 54–55).
@@ -276,8 +277,8 @@ Summary; rules and pitfalls in [references/ports.md](./references/ports.md).
 ## 10. Port matrix and S-parameters
 
 - The Z matrix (V = Z I) is a property of the structure; N ports → N runs, each
-  driving one port with all other sources silenced; needs ≥ 2 modal/lumped
-  ports and no SPICE port (Manual App. A.3, p. 55–56). Tools:
+  driving one port with all other sources silenced; needs ≥ 2 waveguide/lumped
+  ports and no SPICE-driven port (Manual App. A.3, p. 55–56). Tools:
   `configure_port_matrix`, `run_port_matrix`.
 - Check reciprocity error and drive conditioning (> 10¹⁰ → gap) before trusting
   a band (Manual App. A.3, p. 56).
@@ -287,7 +288,7 @@ Summary; rules and pitfalls in [references/ports.md](./references/ports.md).
   `export_results(z0=)` (TOOLS export_results). The
   workbench itself produces no S-matrix or Touchstone file (Manual App. A.3,
   p. 56). **The Z→S formula is not covered by the reviewed sources.** Ask the
-  user for the reference impedance (a modal port's own Z_ref is its mode Z₀ —
+  user for the reference impedance (a waveguide port's own Z_ref is its mode Z₀ —
   Manual §8.3.3, p. 35).
 
 More: [references/ports.md](./references/ports.md#port-matrix-z--y-and-s-parameters).
@@ -303,7 +304,7 @@ More: [references/ports.md](./references/ports.md#port-matrix-z--y-and-s-paramet
 | Voltage | V = ∫E·dl along an open path, first → last point | `add_voltage_monitor(path=)` | Manual §5.3, p. 19; §8.5, p. 37 |
 | Current | I = ∮H·dl around a closed loop, right-hand rule | `add_current_monitor(path= \| circle=)` | Manual §5.3, p. 19; §8.5, p. 37 |
 | Field along curve | φ / E / D vs distance along a curve (electrostatic only) | `add_field_line_monitor` | TOOLS only (not in manual v0.1) |
-| Ports | modal/lumped/SPICE ports record their own V(t), I(t) → Z(f) | — | Manual §8.3.3, p. 35; §10.1, p. 44 |
+| Ports | waveguide and lumped ports record their own V(t), I(t) → Z(f) | — | Manual §8.3.3, p. 35; §10.1, p. 44 |
 
 - Nothing is saved that no monitor asked for (except port records) (Manual
   §8.5, p. 36).
@@ -361,10 +362,10 @@ Citations in this section are to **Manual v0.3**.
 - **Sources.** Set Current (`add_current_loop`) is a zero-thickness filament:
   its self-inductance grows as the mesh is refined and is never a result; its
   mutual inductances are. Use it for the field of a known current and for
-  coupling between circuits. A Current Port (`add_current_port`) drives the
+  coupling between circuits. A DC Current Port (`add_current_port`) drives the
   model's own conductor across a gap: use it for a real conductor's inductance
   and resistance (§10.1, p. 41; §10.3, p. 42; §10.4, p. 42–43).
-- **Current Port gap.** Two flat, facing, non-coplanar faces; the gap holds no
+- **DC Current Port gap.** Two flat, facing, non-coplanar faces; the gap holds no
   metal. A gap thinner than one cell is rounded to one cell layer; one that
   holds no whole cell drops the port; both are warned before the run. The
   current returns through PEC, current-carrying bodies or the flux walls (one
@@ -375,7 +376,7 @@ Citations in this section are to **Manual v0.3**.
   p. 43). Tool: `create_material` / `set_material(carries_current=)`.
 - **Voltage drive** sets I = V/R from the circuit's own DC resistance, so it
   needs a conductive body; an all-PEC circuit is refused (§10.5, p. 43–44).
-- **A static field induces no current**: a closed loop without a Current Port,
+- **A static field induces no current**: a closed loop without a DC Current Port,
   or a body beside the circuit, carries nothing (§10.5, p. 44).
 - **Box and boundaries.** There is no open boundary: a flux wall lowers every
   inductance, a symmetry wall raises it, and the free-space value lies between.
@@ -393,7 +394,7 @@ Citations in this section are to **Manual v0.3**.
   the same mesh; iterations grow with the cells across the field region. With
   one source extraction is free; with N sources it takes N solves (§10.2,
   p. 42). Always CPU (Table 10.1, p. 42).
-- **Ignored**: point sources, modal and lumped ports, probes; energy and
+- **Ignored**: point sources, waveguide and lumped ports, probes; energy and
   voltage monitors record nothing (§10.2, p. 42).
 - **Checks.** A current monitor reads the current its curve encloses: exact on
   a curve through cell centres, a few % off for a circle (ring example:
@@ -411,7 +412,7 @@ Top items; the full table (symptom → cause → fix → tool → citation) is i
 - Waveform f_max ≠ Simulation f_max → energy above the meshed band (Manual §8.2).
 - Body ends inside the PML / zero spacing on a radiating face → reflections that
   look like a poor absorber (Manual §6.3).
-- Line not reaching, or passing through, a modal port → wrong Z, long ringing
+- Line not reaching, or passing through, a waveguide port → wrong Z, long ringing
   (Manual §8.3).
 - σ too large (k > 1) → silently wrong; use PEC (Manual §7.3).
 - Energy plateau → run too short or field trapped (Manual §4.1.4).
