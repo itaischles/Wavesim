@@ -1,0 +1,216 @@
+# Port cleanup plan (temporary — delete this file when the work is merged)
+
+Working notes for simplifying Wavesim's ports and sources. A future session
+should be able to pick this up from here. Read `CONTRIBUTING.md` first.
+
+## Ground rules
+
+- **Branch:** all work happens on `port-cleanup`. Merge to `master` only when
+  (1) every test suite passes, (2) current functionality is verified to work,
+  and (3) the user and the agent both agree. Never merge on test results alone.
+- **No backward compatibility.** Old `.FCStd` documents, old `job.json` files
+  and old API names do not need to keep working. Delete shims, aliases,
+  legacy proxies and `onDocumentRestored` back-fills that exist only for that
+  reason; do not add deprecated wrappers.
+- **Keep the test suite lean.** Drop tests that only pin removed or legacy
+  behaviour. Don't add tests that restate the implementation. When classes
+  merge, merge their tests rather than keeping one copy per old class.
+- "Legacy" in the conformal solver tests and code (`test_conformal_*`,
+  `grid.py`, `mode_solver.py`) means the **staircase** path, which is still
+  live. It is not a compatibility shim. Leave it alone.
+- Delete this file in the final commit before merging.
+
+## Test commands
+
+```powershell
+# Solver (Python 3.14 per wavesim_settings.json; slow tests run by default)
+cd solver; & "C:\Program Files\Python314\python.exe" -m pytest -q
+#   quick pass: add  -m "not slow"
+# Agent
+cd agent; .venv\Scripts\python.exe -m pytest -q
+# Workbench API (headless FreeCAD; must end with "API TESTS: OK")
+& "<FreeCAD>\bin\freecadcmd.exe" tests\run_api_tests.py
+# Workbench paths
+python -m unittest tests.test_workbench_paths
+# Cross-component gates (see CONTRIBUTING.md): tools\check_exporter.py,
+# tools\check_lumped_port.py, tools\check_spectrum.py, ...
+```
+
+## Background: what the ports actually are (from the code)
+
+There are two solver mechanisms:
+
+| Mechanism | Classes today | How it works |
+|---|---|---|
+| **A. Soft circuit injection** (Piket-May lumped element) | `LineSource`, `TEMPort`, `_ModalLaunch`, `SpicePort` (`solver/wavesim_solver/sources.py`) | Runs after the E update. Reads V over a footprint, solves for I, adds `coef·I` to E. Additive, so it needs PML behind it. |
+| **B. Impedance-sheet boundary** | `ModalPort` | Runs between the H and E updates. Overwrites the ghost H outside a domain face. The face is the termination: no PML, exact at DC, co-planar sheets add together. |
+
+Footprints are either a **line** (`p0→p1` rasterised onto E edges) or a
+**mode** (a solved TEM profile). The current mapping from GUI object to solver
+class:
+
+| GUI object | Solver object |
+|---|---|
+| Modal Port, waveform drive | `ModalPort` (B, on the face) |
+| Modal Port, SPICE drive | `SpicePort(mode=)` (A, interior plane, face forced to PML) — **not** `ModalPort` |
+| SPICE TEM Port (legacy command) | `SpicePort(mode=)` — same as the row above |
+| SPICE Line Port | `SpicePort(p0, p1)` (A, line) |
+| Lumped Port | `LineSource` (A, line, R/L/C + V/I drive) |
+| Current Port | `Magnetostatics.add_port` (magnetostatics only, unrelated) |
+| *(none — Python API only)* | `TEMPort`, `mode.to_source()` → `_ModalLaunch` |
+
+`TEMPort`, `_ModalLaunch` and `SpicePort(mode=)` use the same mechanism and
+differ only in how I is obtained. A SPICE Line Port is a Lumped Port whose
+current comes from ngspice.
+
+## Target model
+
+| Kind | GUI name | Solver | Drives |
+|---|---|---|---|
+| Waveguide port (domain face, terminates the line) | **Waveguide Port** | `ModalPort` (sheet) | waveform; SPICE (see Phase 2) |
+| Lumped port (across a gap, interior) | **Lumped Port** | `LineSource` | none / voltage / current / SPICE |
+| DC current feed (magnetostatics) | **DC Current Port** | `Magnetostatics.add_port` | current / voltage |
+
+## Done
+
+- [x] Created branch `port-cleanup`.
+- [x] Dropped legacy-only regression tests. Each one compared the code against
+  a reimplementation of removed pre-fix code. 29 tests in the affected files
+  pass, including the slow ones:
+  - `test_mode_solver_spacing.py`: `test_the_old_pairing_fails_that_test`,
+    `test_uniform_mesh_reproduces_the_old_pairing_bit_for_bit`,
+    `test_averaging_the_face_permittivity_fails_that_test`, plus helpers
+    `_legacy_face_coefs`, `_with_legacy_pairing`, `_shielded_line`.
+  - `test_grid_spacing_order.py`: `test_dual_for_H_is_only_first_order` and
+    the old-pairing branch of `_cavity_omega`.
+  - `test_modal_port_multi.py`: `test_single_port_is_bit_identical_to_the_legacy_write`,
+    `_LegacyModalPort`, and the `cls=` hook on `_run_single`.
+  - `test_directional_launch.py`: the "emulate old" second run in
+    `test_corrected_launch_rejects_the_backward_wave` (halves a slow test).
+
+## Phase 1 — Workbench and API: one Lumped Port, one Waveguide Port
+
+1. **Merge SPICE Line Port into Lumped Port.** Add `SPICE` to the Lumped
+   Port's `Drive` enum (`wavesim_workbench/lumped_port.py`). Show the netlist,
+   node and advanced fields only for that drive. Move `ensure_spice_props` and
+   `_spice_common_spec` out of `spice_port.py` into a small shared helper (or
+   into `lumped_port.py`). A SPICE drive has no R/L/C and no waveform.
+   - Job: a lumped entry with `drive: "spice"` carries
+     `netlist/nodes/sign/uic`. The runner builds the SPICE-driven line port
+     from it (see Phase 3 for the solver side).
+   - The port matrix refuses SPICE-driven lumped ports, as it refuses SPICE
+     ports today.
+2. **Delete the legacy SPICE objects.** Remove `wavesim_workbench/spice_port.py`
+   (`SpiceLinePortObject`, `SpiceTEMPortObject`, their view providers, task
+   panels and commands), the `Wavesim_AddSpiceLinePort` /
+   `Wavesim_AddSpiceTEMPort` registrations in `InitGui.py`, the
+   `find_spice_*` / `spice_*_spec` calls in `voxelize.py`, and the icon
+   aliases nothing else uses. The SPICE TEM spec builder that the Modal Port
+   needs moves into `modal_port.py` (or disappears in Phase 2a).
+3. **Delete `wavesim_workbench/tem_source.py`** (pre-rename proxy alias) and the
+   `TEMSource → ModalPort` re-stamping in `ModalPortObject.onDocumentRestored`.
+4. **Rename in the GUI and API:**
+   - Modal Port → **Waveguide Port**: menu text, labels, auto-labels, task
+     panel title, docs. Decide whether module, class and command IDs are
+     renamed too (open decision 2).
+   - Current Port → **DC Current Port** (labels and menu text).
+5. **Agent API** (`wavesim_workbench/api_excitation.py` and the agent MCP
+   registrations in `agent/`): delete `add_spice_line_port` and
+   `add_spice_tem_port`. Add `drive="spice"` (+ netlist kwargs) to
+   `add_lumped_port`. Rename `add_modal_port` if the GUI name changes. Update
+   `docs/agent/` and any skills that mention the old names.
+6. **Tests:** rewrite `tests/api/test_excitation.py::SpicePortTests` as a
+   SPICE-drive case of `LumpedPortTests`. Update `SetExcitationTests`, which
+   uses `add_spice_line_port`. Update `tools/check_*` scripts that reference
+   SPICE ports.
+7. **Results tree** (`results.py`): SPICE results are grouped by `meta["spice"]`.
+   Keep that working for SPICE-driven lumped and waveguide ports.
+
+## Phase 2 — Waveguide Port + SPICE uses the sheet (decision needed)
+
+Today a SPICE drive turns the Modal Port into an interior soft source with the
+face forced to PML. Pick one option:
+
+- **(a) Recommended:** drive `ModalPort` from ngspice. The sheet law
+  `H = ±s·(V̄ − 2a)·ĥ` is already a Thévenin form with source impedance `Z_ref`.
+  Hand ngspice the Thévenin pair `(V̄, Z_ref)` each step and take back `a`
+  (or I). The face then stays a true port whatever the drive (no PML, exact at
+  DC, S-parameter record unchanged). Removes `_interior_position`'s `d_pml`
+  branch, `force_spice_bc`, and the `kind:"tem"` SPICE path in the runner.
+  Needs a stability check (coupling at half a step) and a golden test: a
+  50 Ω netlist must match a matched waveform-driven `ModalPort`.
+- **(b) Fallback:** keep the interior launch. Keep `SpicePort(mode=)` but
+  state it plainly in the panel and API docs.
+
+## Phase 3 — Solver consolidation
+
+1. **One line/mode injector.** Make `LineSource` take
+   `footprint = line (p0, p1) | mode (TEMMode, directional)` and a
+   **circuit law** that maps `(v_mid, κ, dt, t) → I`:
+   - analytic: ideal V (hard write), ideal I, Thévenin/Norton with an R/L/C
+     `LumpedNetwork` (today's `LineSource`), or a fixed `Z₀` (today's `TEMPort`);
+   - SPICE: `SpiceCoupler.advance(v_mid, dt)` (today's `SpicePort`).
+
+   `inject` keeps one copy of the read-V / solve-I / add-to-E / record /
+   directional-H sequence. Today `SpicePort.inject` duplicates it.
+2. **Delete `TEMPort`, `_ModalLaunch`, `SpicePort`** as separate classes. Point
+   `TEMMode.to_source()` at the unified class, or delete it if nothing in the
+   workbench needs it (`GaussianBeam` does not use it). Update
+   `wavesim_solver/__init__.py` exports, `spectrum.py` (which lists the port
+   classes) and the module docstrings that cross-reference them.
+3. **Merge the tests:** `test_tem_port_impedance.py`,
+   `test_tem_port_nonuniform.py`, `test_directional_launch.py`, the
+   `to_source` cases in `test_gaussian_beam.py`, `test_modal_port.py` and
+   `test_homogeneous_fill.py`, and `test_conformal_threshold.py` become
+   parametrised cases of the unified class. Keep one physics check per
+   behaviour (forward-volt calibration, matched Z₀, backward rejection,
+   graded mesh, SPICE ↔ analytic golden equivalence). Drop anything that was
+   only there because there were several classes.
+4. **Rename `ModalPort` → `WaveguidePort`** in the solver if open decision 2
+   says so.
+
+## Phase 4 — Job schema and runner cleanup (no compatibility)
+
+- One `line_ports` list (`drive: none|voltage|current|spice`) replaces
+  `lumped_ports` + `spice_ports[kind=line]`. `modal_ports` (or
+  `waveguide_ports`) also carries SPICE-driven entries. `spice_ports` goes away.
+- Delete the runner's legacy job readers: `tem_sources` (runner.py ~115,
+  ~1077), the `direction` → `face` derivation, and any other "older job.json"
+  fallbacks. Same for `exporter.py`.
+- Keep the workbench (`voxelize.py` spec builders) and the runner in step:
+  they are released together, so no version negotiation is needed.
+
+## Phase 5 — Repo-wide legacy shim sweep
+
+Beyond ports, the non-test code has many `legacy` / `backward-compat` /
+`older document` comments (counts at the start of this work): `modal_port.py`
+31, `runner.py` 17, `domain.py` 16, `monitors.py` 15, `results.py` 9,
+`voxelize.py` 6, `api_excitation.py` 5, `commands.py` 5, `materials.py` 4,
+`exporter.py` 3, `excitation.py` 2, `InitGui.py`, `gaussian_beam.py`,
+`portmatrix.py`, `source.py` 1 each; `tools/check_lumped_geometry.py` 11.
+Classify each one:
+- **compatibility only** (old documents, old job keys, renamed properties,
+  `onDocumentRestored` back-fills of properties every new object already
+  has) → delete;
+- **live alternative path** (staircase vs conformal, solver fallbacks) → keep,
+  and reword the comment if "legacy" is misleading.
+
+Do this last, after Phases 1–4 have removed the port-related ones.
+
+## Open decisions (ask the user before acting)
+
+1. Phase 2: option (a) or (b). Recommended: (a), after a prototype.
+2. Rename to "Waveguide Port" in the GUI only, or also the module, solver class,
+   job key and API (`waveguide_port.py`, `WaveguidePort`,
+   `add_waveguide_port`)? No compatibility is required, so a full rename is
+   possible.
+3. Name for the magnetostatic Current Port ("DC Current Port" proposed).
+4. Keep `TEMMode.to_source()` as a convenience, or delete it?
+
+## Suggested order
+
+Phase 1 → Phase 3 → Phase 2 → Phase 4 → Phase 5. Commit each phase separately
+on `port-cleanup` and run the full suites at the end of each phase. Before
+proposing the merge, do a manual FreeCAD check: create, run and view results
+for a Lumped Port (R, V drive, SPICE drive), a Waveguide Port (waveform and
+SPICE) and a DC Current Port, then run the port matrix.

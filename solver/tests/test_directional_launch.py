@@ -147,35 +147,28 @@ def test_a_port_against_the_boundary_is_rejected():
 
 @pytest.mark.slow
 def test_corrected_launch_rejects_the_backward_wave():
-    """Measured on a real coax TEMPort: ≈ -30 dB before the fix, ≈ -48 dB after.
+    """Measured on a real coax TEMPort: ≈ -48 dB.
 
-    Bounds are deliberately loose — the point is the *improvement*, and the 3D
-    floor is set by PML reflection and conductor staircasing, not by the sheet
-    pairing.
+    The bound is deliberately loose: the 3D floor is set by PML reflection and
+    conductor staircasing, not by the sheet pairing.
     """
     n, nz, d_pml = 28, 150, 10
     k_port, k_bwd, k_fwd = 40, 25, 110
     freq, nsteps = 20e9, 1400
 
-    def run(emulate_old):
+    def run():
         grid, ds = _coax(n=n, nz=nz)
         mode = solve_tem_modes(grid, normal='z', position=k_port * ds,
                                compute_params=True)[0]
         cpml = ws.init_cpml(grid, d_pml=d_pml, faces=('z0', 'z1'))
         sim = ws.Simulation(grid, cpml=cpml)
-        port = sim.add_source(ws.TEMPort(
+        sim.add_source(ws.TEMPort(
             mode=mode, voltage=ws.Sinusoid(frequency=freq), directional=True))
         c = 0.5 * n * ds
         pi = int((c + 0.5 * (R_IN + R_OUT)) / ds)
         pj = int(c / ds)
         fwd, bwd = np.zeros(nsteps), np.zeros(nsteps)
         for step in range(nsteps):
-            if step == 1 and emulate_old:
-                # Pre-fix behaviour: H sheet at index k, driven with no shift.
-                port._h_lag_steps = 0.0
-                port._port['hedges'] = {
-                    comp: (ii, jj, kk + 1, w)
-                    for comp, (ii, jj, kk, w) in port._port['hedges'].items()}
             g = sim.step()
             fwd[step] = g.Ex[pi, pj, k_fwd]
             bwd[step] = g.Ex[pi, pj, k_bwd]
@@ -189,9 +182,5 @@ def test_corrected_launch_rejects_the_backward_wave():
             return abs(2.0 * np.sum(sig[idx] * ref) / n_win)
         return 20 * np.log10(amp(bwd) / amp(fwd))
 
-    corrected = run(emulate_old=False)
-    old = run(emulate_old=True)
+    corrected = run()
     assert corrected < -42.0, f"backward rejection only {corrected:.1f} dB"
-    assert old - corrected > 10.0, (
-        f"correction gained only {old - corrected:.1f} dB "
-        f"({old:.1f} -> {corrected:.1f})")

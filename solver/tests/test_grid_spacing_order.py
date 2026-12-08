@@ -74,11 +74,11 @@ def _amplification_radius(grid):
 # The gate: 2nd-order convergence on a graded mesh
 # ---------------------------------------------------------------------- #
 
-def _cavity_omega(N, variant):
+def _cavity_omega(N):
     """Lowest resonance of a 1D PEC cavity, E on nodes / H on centres.
 
     Mirrors the z-staggering of the 3D code (Ex at an integer z-node, Hy at a z
-    cell centre) as a 1D operator, so the two pairings can be compared directly
+    cell centre) as a 1D operator, so the convergence order can be measured
     without needing a 3D eigen-decomposition.
     """
     z = _graded_nodes(N)
@@ -89,10 +89,7 @@ def _cavity_omega(N, variant):
     S = np.zeros((n, n))
     for r in range(n):
         k = r + 1
-        if variant == 'primary_for_H':
-            hi, lo, w = dp[k], dp[k - 1], dd[k - 1]
-        else:                                     # dual_for_H — the old pairing
-            hi, lo, w = (dd[k] if k < N - 1 else dp[k]), dd[k - 1], dp[k - 1]
+        hi, lo, w = dp[k], dp[k - 1], dd[k - 1]
         if r + 1 < n:
             S[r, r + 1] = (1.0 / hi) / w
         S[r, r] = -(1.0 / hi + 1.0 / lo) / w
@@ -101,21 +98,15 @@ def _cavity_omega(N, variant):
     return C0 * np.sqrt(-np.linalg.eigvals(S).real.max())
 
 
-def _orders(variant, sizes=(20, 40, 80, 160)):
+def _orders(sizes=(20, 40, 80, 160)):
     exact = np.pi * C0 / L
-    errs = [abs(_cavity_omega(N, variant) - exact) / exact for N in sizes]
+    errs = [abs(_cavity_omega(N) - exact) / exact for N in sizes]
     return [np.log2(a / b) for a, b in zip(errs[:-1], errs[1:])]
 
 
 def test_primary_for_H_is_second_order_on_a_graded_mesh():
-    orders = _orders('primary_for_H')
+    orders = _orders()
     assert min(orders) > 1.9, orders
-
-
-def test_dual_for_H_is_only_first_order():
-    """Pins the regression this fix addresses: the old pairing loses an order."""
-    orders = _orders('dual_for_H')
-    assert max(orders) < 1.5, orders
 
 
 def test_update_denominators_use_the_second_order_pairing():
