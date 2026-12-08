@@ -239,13 +239,19 @@ def common_excitation(spec, ports):
 
     All N runs must illuminate the same band or the matrix is only valid on the
     intersection, and a matrix whose entries are trustworthy over different
-    spans is a trap. So one waveform is taken -- the first enrolled port that
-    carries one -- and stamped onto every drive.
+    spans is a trap. So one waveform is taken and stamped onto every drive: the
+    first enrolled port that actually drives (non-zero amplitude), else the
+    first that carries a waveform at all, driven at amplitude 1. An undriven
+    waveguide row carries its waveform at amplitude 0, and a zero-amplitude
+    sweep would excite nothing.
     """
-    for port in ports:
-        exc = _excitation_of(port.entry(spec))
-        if exc is not None:
-            return copy.deepcopy(exc)
+    found = [exc for exc in (_excitation_of(p.entry(spec)) for p in ports)
+             if exc is not None]
+    live = [exc for exc in found if exc.get("amplitude", 1.0)]
+    if live:
+        return copy.deepcopy(live[0])
+    if found:
+        return dict(copy.deepcopy(found[0]), amplitude=1.0)
     raise SweepError(
         "None of the selected ports carries an excitation waveform to drive "
         "the sweep with. Give at least one of them a waveform (any drive "

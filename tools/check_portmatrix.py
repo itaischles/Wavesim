@@ -292,6 +292,13 @@ def test_spec_surgery():
     check("  common_excitation takes one waveform",
           excitation.get("amplitude") == 1.0 and excitation.get("type") ==
           "gaussian")
+    # An undriven port listed first must not hand the sweep its amplitude 0.
+    quiet_first = pm.select_ports(spec, ["MP b", "MP a"])
+    check("  common_excitation skips an amplitude-0 waveform",
+          pm.common_excitation(spec, quiet_first).get("amplitude") == 1.0)
+    only_quiet = [p for p in pm.spec_ports(spec) if p.name == "MP b"]
+    check("  and drives an all-zero selection at amplitude 1",
+          pm.common_excitation(spec, only_quiet).get("amplitude") == 1.0)
 
     for k, port in enumerate(chosen):
         job = pm.drive_job(spec, chosen, k, excitation)
