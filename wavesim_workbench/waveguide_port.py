@@ -206,15 +206,6 @@ class WaveguidePortObject:
             )
             obj.Face = list(_FACES)
             obj.Face = "z0"
-        if not hasattr(obj, "Conductor"):
-            obj.addProperty(
-                "App::PropertyInteger", "Conductor", "Port",
-                "Which solved TEM mode to launch: the conductor label of the "
-                "energized conductor (shown in the mode plot after 'Compute "
-                "Mode'). 0 = the dominant (first) mode. Legacy fallback, read "
-                "only when the port carries no conductor table.",
-            )
-            obj.Conductor = 0
 
         # The conductor table: which conductors this port terminates, which of
         # them it energizes, and each one's own waveform (see ``_ensure_table_props``).
@@ -362,24 +353,10 @@ _ENERGIZED_PROP = "Energized"
 
 
 def _ensure_table_props(obj):
-    """Add/refresh the conductor-table properties and every row's waveform props.
+    """Add the conductor-table properties and every row's waveform props.
 
-    Idempotent. On a port saved before the table existed all three lists come
-    back empty, which :func:`drive_rows` reads as "no table" and answers with the
-    legacy single-drive row -- so such a document runs exactly as it did.
+    Idempotent. Empty lists mean "no table" (see :func:`drive_rows`).
     """
-    # A ``Conductors`` of the wrong type is from a pre-release build of this
-    # feature; drop it (with its rows) rather than read it as something it is not.
-    if hasattr(obj, _CONDUCTORS_PROP):
-        try:
-            kind = obj.getTypeIdOfProperty(_CONDUCTORS_PROP)
-        except Exception:
-            kind = "App::PropertyLinkList"
-        if kind != "App::PropertyLinkList":
-            try:
-                obj.removeProperty(_CONDUCTORS_PROP)
-            except Exception:
-                pass
     if not hasattr(obj, _CONDUCTORS_PROP):
         obj.addProperty(
             "App::PropertyLinkList", _CONDUCTORS_PROP, "Port",
@@ -423,8 +400,8 @@ def conductor_label(body, sub=""):
 def drive_rows(obj):
     """``[(body, sub, energized, excitation_index), ...]`` for *obj*'s table.
 
-    Empty when the port carries no table -- callers then fall back to the legacy
-    single drive (the whole face, the integer ``Conductor``, excitation index 0).
+    Empty when the port carries no table -- callers then use the single
+    whole-face drive (the dominant mode, excitation index 0).
     """
     bodies = list(getattr(obj, _CONDUCTORS_PROP, None) or [])
     subs = list(getattr(obj, _CONDUCTOR_FACES_PROP, None) or [])
@@ -452,7 +429,7 @@ def set_drive_rows(obj, conductors, energized):
     Adds the waveform property set each new row needs and removes the ones a
     shrunk table no longer uses, so the property editor never shows an orphan
     row. Row 0's properties are never removed -- they are the set every
-    single-excitation source carries and the legacy fallback still reads.
+    single-excitation source carries and the whole-face drive reads.
     """
     _ensure_table_props(obj)
     old_count = drive_row_count(obj)
@@ -814,9 +791,9 @@ def conductors_on_face(sim, dom, face, bounds_sel=None):
 
     **Signal conductors come first**, largest cross-section leading, with the
     reference ones after them. Row 0 therefore lands on a conductor that actually
-    has a mode, which matters because row 0's waveform properties are the ones a
-    single-drive port already carried: a legacy port opened in the new panel finds
-    its own excitation on a signal conductor rather than on the shield.
+    has a mode, which matters because row 0's waveform properties are the ones
+    the whole-face drive uses: a port that had no table keeps its excitation on a
+    signal conductor rather than on the shield.
     """
     from wavesim_workbench import materials as materials_mod
 
@@ -1025,7 +1002,6 @@ def waveguide_port_spec(obj, origin_m):
         "normal": axis,
         "position": position,
         "face": face,
-        "conductor_id": int(getattr(obj, "Conductor", 0)),
     }
     _add_bounds_spec(spec, dom, face, axis, getattr(obj, "BoundsSel", None), origin_m)
     return spec
@@ -1052,8 +1028,8 @@ def _set_drive(spec, obj, index, energized, spice_row):
 def waveguide_port_specs(obj, origin_m):
     """Every ``job.json`` ``waveguide_ports`` entry for *obj* -- **one per drive row**.
 
-    A port whose conductor table is empty yields the single legacy entry
-    :func:`waveguide_port_spec` builds, unchanged. A port with a table yields one
+    A port whose conductor table is empty yields the single whole-face entry
+    :func:`waveguide_port_spec` builds (the dominant mode). A port with a table yields one
     entry per row, all sharing the plane (``normal``/``position``/``face``/
     ``bounds``) and differing in:
 
@@ -1111,10 +1087,6 @@ def waveguide_port_specs(obj, origin_m):
         # already named "Body (Face13)", and nesting that reads as noise.
         spec["name"] = "{} — {}".format(base["name"], label)
         spec["conductor"] = label
-        # The point is the authority; leave the legacy label at 0 so a point
-        # matching no solved mode falls back to the dominant one rather than to
-        # a number that was chosen for a different conductor.
-        spec["conductor_id"] = 0
         spec["conductor_point"] = [
             point[0] / _MM_PER_M - origin_m[ia],
             point[1] / _MM_PER_M - origin_m[ib],
@@ -1215,7 +1187,7 @@ def scan_port_plane(sim, face, bounds_sel=None):
 def default_drive_rows(signal):
     """The table a fresh port opens with: every signal conductor, the first
     (largest) energized. ``[]`` when the plane carries no PEC geometry, which
-    leaves the port on the legacy whole-face drive."""
+    leaves the port on the whole-face drive."""
     return [{"body": r["body"], "sub": r["sub"], "energized": i == 0}
             for i, r in enumerate(signal)]
 
@@ -1496,15 +1468,6 @@ if _GUI_AVAILABLE:
                 max(0, list(_FACES).index(str(getattr(obj, "Face", "z0"))))
             )
 
-            # Legacy fallback: which solved mode to launch, by the solver's own
-            # conductor label. Only reachable for a port whose plane carries no
-            # PEC geometry to build a table from -- with a table the conductor is
-            # picked by identity, not by a number assigned after the fact.
-            self._conductor = QtWidgets.QSpinBox()
-            self._conductor.setRange(0, 999)
-            self._conductor.setSpecialValueText("Dominant (first mode)")
-            self._conductor.setValue(int(getattr(obj, "Conductor", 0)))
-
             layout.addRow("Port face:", self._face)
 
             # Optional in-plane bounds: pick an edge/face whose bounding box
@@ -1690,10 +1653,6 @@ if _GUI_AVAILABLE:
             self._table_hint.setWordWrap(True)
             layout.addRow(self._table_hint)
 
-            # Legacy fallback row, shown only while the table has no conductor.
-            self._conductor_row_label = QtWidgets.QLabel("Energize conductor:")
-            layout.addRow(self._conductor_row_label, self._conductor)
-
             # The selected row's remaining waveform parameters (family and
             # amplitude live in the row itself), one page per row.
             self._detail = QtWidgets.QStackedWidget()
@@ -1861,8 +1820,6 @@ if _GUI_AVAILABLE:
         def _sync_table_state(self):
             """Enable/disable per-row widgets and refresh the hint text."""
             has_body = any(r["body"] is not None for r in self._rows)
-            self._conductor_row_label.setVisible(not has_body)
-            self._conductor.setVisible(not has_body)
             self._btn_remove.setEnabled(has_body and len(self._rows) > 1)
             for entry in self._rows:
                 driven = entry["check"].isChecked()
@@ -2036,7 +1993,7 @@ if _GUI_AVAILABLE:
             """Persist the table (conductors, drive flags, per-row waveforms).
 
             Call inside an open transaction. A table of bodiless rows clears the
-            stored one, which is what puts the port back on the legacy single
+            stored one, which is what puts the port back on the whole-face
             drive that :func:`drive_rows` answers ``[]`` for.
             """
             bodies = [(r["body"], r["sub"])
@@ -2047,7 +2004,6 @@ if _GUI_AVAILABLE:
                 set_drive_rows(obj, bodies, flags)
             else:
                 set_drive_rows(obj, [], [])
-                obj.Conductor = int(self._conductor.value())
             # Each row's waveform. The properties must exist before the editor
             # writes them, and only ``set_drive_rows`` above has added them for
             # the rows that are staying.
@@ -2109,9 +2065,6 @@ if _GUI_AVAILABLE:
             self.obj.ExcitationMode = self._selected_mode()
             # Persist both drives' inputs (only the active one is read at run
             # time) so toggling the mode back and forth keeps what was entered.
-            # The table owns Conductor too: it writes the legacy label only for a
-            # bodiless ("whole face") table, which is the one case it still means
-            # anything.
             self._write_conductor_table(self.obj)
             self._spice.write(self.obj)
             _sync_mode_visibility(self.obj)
@@ -2160,25 +2113,20 @@ if _GUI_AVAILABLE:
         Gui.Control.closeDialog()
         Gui.Control.showDialog(TaskWaveguidePortPanel(obj, created=created))
 
-    def _isolate_port(spec, arrays, port_obj):
+    def _isolate_port(spec, port_obj):
         """Cut a job *spec* down to the single mode-solved port *port_obj*.
 
         "Compute Mode" previews one port, so the other ports' (expensive) mode
         solves have nothing to do here. Ports are matched on the ``port`` key
         their ``*_spec`` writes -- the owning object's label, which every drive
         row of a multi-conductor port shares (its ``name`` is per row) and which
-        the runner echoes into ``summary["modes"]``. A legacy job entry carrying
-        no ``port`` key falls back to its ``name``. Returns ``False`` when
+        the runner echoes into ``summary["modes"]``. Returns ``False`` when
         *port_obj* has no entry in the job at all.
-
-        *arrays* is accepted (and left alone) so the signature survives: the mode
-        is solved on the run's own grid, so ``materials.npz`` carries nothing
-        port-specific to prune.
         """
         name = str(getattr(port_obj, "Label", "") or getattr(port_obj, "Name", ""))
 
         def _owns(entry):
-            return (entry.get("port") or entry.get("name")) == name
+            return entry.get("port") == name
 
         own = [t for t in spec.get("waveguide_ports") or [] if _owns(t)]
         if not own:
@@ -2230,7 +2178,7 @@ if _GUI_AVAILABLE:
                 "before computing a mode.",
             )
             return
-        if not _isolate_port(spec, arrays, port_obj):
+        if not _isolate_port(spec, port_obj):
             QtWidgets.QMessageBox.warning(
                 main, "Wavesim Mode Solve",
                 "This port has no plane to solve. Check it sits under the "

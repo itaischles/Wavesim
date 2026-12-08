@@ -360,7 +360,6 @@ class WaveguidePortTests(ExcitationTestCase):
             dict(drive_mode="spice", netlist="a.cir",
                  conductors=["RodA", "RodB"]),
             dict(netlist="a.cir"),
-            dict(conductor_index=-1),
             dict(conductors=[{"body": "RodA", "colour": 1}]),
         ]
         for kwargs in bad:

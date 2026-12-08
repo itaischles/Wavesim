@@ -78,12 +78,10 @@ class SnapshotMonitor:
     Capture a 2D slice of a field component at regular intervals.
 
     The slice is the plane perpendicular to ``normal`` ('x', 'y' or 'z') at
-    position ``at_z`` (metres) along that axis:
+    position ``position`` (metres) along that axis:
         - normal='z' -> an XY slice, ``grid[:, :, k]`` (the default)
         - normal='y' -> an XZ slice, ``grid[:, j, :]``
         - normal='x' -> a YZ slice, ``grid[i, :, :]``
-    ``at_z`` keeps its name for backward compatibility; for a non-z normal it is
-    simply the coordinate along ``normal``.
 
     ``component`` selects what is recorded:
         - A single component: 'Ex', 'Ey', 'Ez', 'Hx', 'Hy', 'Hz'
@@ -131,7 +129,7 @@ class SnapshotMonitor:
     advanced E to the end of the step.
     """
     component: str      # 'Ex'..'Hz', or '|E|' / '|H|'
-    at_z: float         # slice position (metres) along `normal` (use 0 for a 1-cell axis)
+    position: float         # slice position (metres) along `normal` (use 0 for a 1-cell axis)
     every_N_steps: int  # record every N timesteps
     normal: str = 'z'   # axis the slice plane is perpendicular to: 'x'/'y'/'z'
     snapshots:   list = field(default_factory=list)
@@ -215,7 +213,7 @@ def _collocate_slice(arr: np.ndarray, comp: str, normal: str,
 def _collocated_frame(monitor: SnapshotMonitor, grid: FDTDGrid) -> np.ndarray:
     """The monitor's current 2D frame, collocated to cell centres."""
     normal = getattr(monitor, 'normal', 'z')
-    idx = grid.axis_index(normal, monitor.at_z)
+    idx = grid.axis_index(normal, monitor.position)
     shape = (grid.Nx, grid.Ny, grid.Nz)
     comp = monitor.component
 
@@ -283,13 +281,11 @@ class PoyntingMonitor:
     through the plane.
 
     The slice is the plane perpendicular to ``normal`` ('x', 'y' or 'z') at
-    position ``at_z`` (metres) along that axis — identical to
+    position ``position`` (metres) along that axis — identical to
     :class:`SnapshotMonitor`:
         - normal='z' -> an XY slice (the default)
         - normal='y' -> an XZ slice
         - normal='x' -> a YZ slice
-    ``at_z`` keeps its name for parity with SnapshotMonitor; for a non-z normal
-    it is simply the coordinate along ``normal``.
 
     Output contract
     ---------------
@@ -320,7 +316,7 @@ class PoyntingMonitor:
     ``snap_times[n]`` is the physical time of the frame, ``(time_step + 1) * dt``
     at the recording step.
     """
-    at_z: float         # slice position (metres) along `normal` (use 0 for a 1-cell axis)
+    position: float         # slice position (metres) along `normal` (use 0 for a 1-cell axis)
     every_N_steps: int  # record every N timesteps
     normal: str = 'z'   # axis the slice plane is perpendicular to: 'x'/'y'/'z'
     snapshots:   list = field(default_factory=list)   # each (Na, Nb, 3): Sx,Sy,Sz
@@ -353,7 +349,7 @@ def record_poynting(monitor: PoyntingMonitor, grid: FDTDGrid) -> PoyntingMonitor
         return monitor
 
     normal = getattr(monitor, 'normal', 'z')
-    idx = grid.axis_index(normal, monitor.at_z)
+    idx = grid.axis_index(normal, monitor.position)
     shape = (grid.Nx, grid.Ny, grid.Nz)
 
     # H at this step is at t - dt/2 relative to the E it accompanies; needed both

@@ -747,7 +747,7 @@ def list_setup(sim=None):
             "max_time_s": float(getattr(sim, "MaxTime", 0.0)),
             "max_frequency_hz": float(getattr(sim, "MaxFrequency", 0.0)),
             "subpixel": bool(getattr(sim, "SubpixelSmoothing", False)),
-            "conformal_pec": bool(getattr(sim, "ConformalPEC", False)),
+            "conformal_pec": bool(getattr(sim, "ConformalPEC", True)),
             "extract_capacitance": commands.extract_capacitance(sim),
             "unset_conductors": commands.unset_conductor_mode(sim),
             "expressions": c.describe(sim).get("expressions", {}),

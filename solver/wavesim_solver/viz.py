@@ -1055,7 +1055,7 @@ def plot_tem_mode(mode, ax=None, n_levels: int = 20, quiver_step: int = None):
     a_name, b_name = mode.transverse_axes
 
     # Transverse node coordinates → correct extents on a non-uniform mesh. Fall
-    # back to a uniform da/db ruler for legacy modes that carry no node arrays.
+    # back to a uniform da/db ruler for a mode that carries no node arrays.
     a_nodes = (mode.a_nodes if mode.a_nodes is not None
                else np.arange(Na + 1) * mode.da)
     b_nodes = (mode.b_nodes if mode.b_nodes is not None

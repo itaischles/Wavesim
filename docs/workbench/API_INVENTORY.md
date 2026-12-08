@@ -879,7 +879,7 @@ console. Dimensions registered: Resistance (resistance), Inductance
 drive])`, e.g. `Lumped Port (R 75 ohm + C 1 pF (parallel), voltage drive)`,
 or `Lumped Port (SPICE <netlist>, <+>/<−>)` with the SPICE drive.
 
-##### Wavesim_AddWaveguidePort → `add_waveguide_port(sim, *, label, face='z0', drive_mode='waveform', conductors=None, excitation=None, bounds=None, conductor_index=0, fields='EH', netlist=None, node_plus='port1p', node_minus='0', use_initial_conditions=False, invert_port_current=False)`
+##### Wavesim_AddWaveguidePort → `add_waveguide_port(sim, *, label, face='z0', drive_mode='waveform', conductors=None, excitation=None, bounds=None, netlist=None, node_plus='port1p', node_minus='0', use_initial_conditions=False, invert_port_current=False)`
 
 `App::FeaturePython` "WaveguidePort", proxy `WaveguidePortObject`, VP
 `WaveguidePortViewProvider`. `WavesimType = "WaveguidePort"`.
@@ -888,8 +888,7 @@ or `Lumped Port (SPICE <netlist>, <+>/<−>)` with the SPICE drive.
 |---|---|---|---|
 | Face | Enumeration x0…z1 | z0 | `face` |
 | ExcitationMode | Enumeration Waveform\|SPICE | Waveform | `drive_mode` (`waveform`/`spice`, or the panel labels) |
-| Conductors / ConductorFaces / Energized | LinkList / StringList / BoolList (read-only, the table) | empty (= legacy whole-face drive) | `conductors` |
-| Conductor | Integer | 0 | `conductor_index` (0 … 999; written with no table) |
+| Conductors / ConductorFaces / Energized | LinkList / StringList / BoolList (read-only, the table) | empty (= whole face, dominant mode) | `conductors` |
 | BoundsSel | LinkSub, hidden | None | `bounds` = `{"object", "edge"|"face": selector}` |
 | Netlist / NodePlus / NodeMinus | File / String / String | '' / port1p / 0 | SPICE drive |
 | UseInitialConditions / InvertPortCurrent | Bool | False | SPICE drive |
@@ -1546,7 +1545,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `add_field_line_monitor` | monitor | `sim=null, label=null, path=null, circle=null, field="E", start_vertex=0, end_vertex=-1, reversed=false` | Add a field-along-curve monitor and return it (*Add Field Along Curve*). |
 | `add_gaussian_beam` | excitation | `sim=null, label=null, face="z0", angle=0.0, waist=0.0, directional=true, excitation=null` | Add a Gaussian-beam boundary source on a domain face and return it. |
 | `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit. |
-| `add_waveguide_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, conductor_index=0, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a waveguide (TEM) port on a domain face and return it. |
+| `add_waveguide_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a waveguide (TEM) port on a domain face and return it. |
 | `add_probe` | monitor | `sim=null, label=null, position=null, component="Ez"` | Add a point field probe and return it (*Wavesim -> Add Probe*). |
 | `add_snapshot` | monitor | `sim=null, label=null, field=null, normal="z", offset=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
 | `add_source` | excitation | `sim=null, label=null, component="Ez", position=null, excitation=null` | Add a soft point source and return it. |

@@ -11,7 +11,7 @@ This top-level package re-exports the public API so a script needs only::
 
     sim = ws.Simulation(grid, cpml=cpml)
     sim.add_source(ws.PointSource('Ez', 50e-3, 50e-3, 0.0, ws.GaussianPulse.for_fmax(10e9)))
-    snap = sim.add_monitor(ws.SnapshotMonitor('Ez', at_z=0.0, every_N_steps=20))
+    snap = sim.add_monitor(ws.SnapshotMonitor('Ez', position=0.0, every_N_steps=20))
     sim.run(2000)
 
 instead of a dozen ``from wavesim_solver.<module> import ...`` lines. The individual

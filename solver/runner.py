@@ -90,13 +90,8 @@ job.json schema
                                                 # conductor whose mode to launch
                                                 # (solver metres, transverse slice
                                                 # order). The mode with phi ~ 1 V
-                                                # there is the one; takes priority
-                                                # over "conductor_id"
-                       "conductor_id": 0,       # legacy: which solved mode to
-                                                # launch by conductor label (see
-                                                # summary "modes"), 0/absent =
-                                                # dominant. Read only when no
-                                                # "conductor_point" is given
+                                                # there is the one; absent =
+                                                # the dominant (first) mode
                        "port": "<label>",       # optional: the owning port object;
                                                 # every drive row of one multi-
                                                 # conductor port shares it
@@ -288,9 +283,8 @@ point inside the wanted conductor's cross-section, in solver metres on the two
 transverse axes. ``mode_solver._solve_one`` pins φ to exactly 1.0 on the
 energized conductor and 0.0 on the others, so the mode with φ ~ 1 there is that
 conductor's -- an assignment fixed by the geometry, not by ``ndimage.label``'s
-raster ordering, which is what the legacy integer ``conductor_id`` (still read
-when no point is given) indexes into. A point matching no mode falls back to the
-dominant one with an stderr note.
+raster ordering. With no point, or a point matching no mode (stderr note), the
+entry drives the dominant (first) mode.
 
 **Several entries may name one plane.** A multi-conductor port emits one entry
 per energized conductor, all on the same face; their sheets superpose on the
@@ -874,9 +868,7 @@ def _mode_at_point(np, modes, grid, point, name):
     conductor's CAD cross-section. ``mode_solver._solve_one`` pins φ to **exactly
     1.0** on the energized conductor and 0.0 on every other one, so the mode whose
     φ is ~1 there *is* the one driving that conductor. That makes the assignment a
-    property of the geometry rather than of ``ndimage.label``'s raster ordering,
-    which is what the integer ``conductor_id`` had to be read against and why it
-    could only be chosen after looking at a solve.
+    property of the geometry rather than of ``ndimage.label``'s raster ordering.
 
     ``None`` (with an stderr note) when the point lands on no conductor -- a
     conductor that moved off the plane, or a table built against different
@@ -904,35 +896,16 @@ def _mode_at_point(np, modes, grid, point, name):
 
 
 def _choose_mode(np, modes, grid, entry, name):
-    """Pick the mode an entry drives: by conductor point, else by label.
-
-    The point (``conductor_point``, written by a port's conductor table) wins
-    when present; the integer ``conductor_id`` is the legacy path for a port
-    with no table. Either way an unmatched request falls back to the dominant
-    (first) mode with an stderr note.
+    """Pick the mode an entry drives: the one energizing the conductor at
+    ``conductor_point`` (written by a port's conductor table), else the dominant
+    (first) mode.
     """
     point = entry.get("conductor_point")
     if point:
         match = _mode_at_point(np, modes, grid, point, name)
         if match is not None:
             return match
-        return modes[0]
-
-    wanted = int(entry.get("conductor_id", 0))
-    chosen = modes[0]
-    if wanted > 0:
-        match = next((m for m in modes if m.conductor_id == wanted), None)
-        if match is None:
-            sys.stderr.write(
-                "wavesim: port '{}' requested conductor {} but only conductors "
-                "{} were solved; using conductor {} instead.\n".format(
-                    name, wanted, [m.conductor_id for m in modes],
-                    modes[0].conductor_id,
-                )
-            )
-        else:
-            chosen = match
-    return chosen
+    return modes[0]
 
 
 def _build_waveguide_port(ws, mode, grid, face, name, waveform=None, circuit=None):
@@ -1441,21 +1414,14 @@ def _line_samples(np, grid, sol, field, points):
 ES_PROGRESS_STEPS = 1000
 
 
-def _es_progress_stage(func, first, count, n_solves):
-    """``progress=`` keyword for *func* covering solves ``first..first+count``.
+def _es_progress_stage(first, count, n_solves):
+    """``progress=`` keyword for a static solve covering solves
+    ``first..first+count``.
 
     Maps the solver's ``[0, 1]`` fraction onto that stage's share of the run's
     :data:`ES_PROGRESS_STEPS` (out of *n_solves* equal solves) and prints a
-    ``PROGRESS`` line whenever the integer step moves. Empty if the installed
-    wavesim's *func* predates the ``progress`` argument, in which case the bar
-    only jumps when the stage ends.
+    ``PROGRESS`` line whenever the integer step moves.
     """
-    import inspect
-    try:
-        if "progress" not in inspect.signature(func).parameters:
-            return {}
-    except (TypeError, ValueError):
-        return {}
     last = {"done": -1}
 
     def report(fraction):
@@ -1527,7 +1493,7 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
         es.set_floating(name, float(charge))
     t0 = time.perf_counter()
     sol = es.solve(boundary=boundary, method=method,
-                   **_es_progress_stage(ws.Electrostatics.solve, 0, 1,
+                   **_es_progress_stage(0, 1,
                                         n_solves))
     wall_time = time.perf_counter() - t0
 
@@ -1609,7 +1575,7 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
             # is one stage covering every solve after the first.
             cap = ws.capacitance_matrix(
                 grid, names, boundary=boundary, method=method,
-                **_es_progress_stage(ws.capacitance_matrix, 1, len(names),
+                **_es_progress_stage(1, len(names),
                                      n_solves))
             result_arrays["capacitance_maxwell"] = np.asarray(cap.maxwell)
             es_summary["capacitance"] = {
@@ -1852,11 +1818,6 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
     materials and cut cells, nothing read from ``dt`` or the field arrays (bar
     the H arrays lent to the probe quadrature and handed back).
     """
-    if not hasattr(ws, "Magnetostatics"):
-        raise RuntimeError(
-            "the installed wavesim solver has no magnetostatic solver "
-            "(wavesim_solver.Magnetostatics); update the solver checkout that the "
-            "workbench's Wavesim path points to.")
     cfg = job.get("magnetostatic") or {}
     boundary = cfg.get("boundary") or "flux_wall"
     method = str(cfg.get("method", "auto"))
@@ -1953,7 +1914,7 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
                     n_sources, extract_solves))
             ind = ws.inductance_matrix(
                 ms, boundary=boundary, method=method,
-                **_es_progress_stage(ws.inductance_matrix, stage,
+                **_es_progress_stage(stage,
                                      extract_solves, n_solves))
             stage += extract_solves
             found = dict(ind.resistances or {})
@@ -1964,8 +1925,7 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
                 "2 applies I = V/R ({:,} cells)...".format(
                     n_sources, grid.Nx * grid.Ny * grid.Nz))
             pre = ms.solve(boundary=boundary, method=method,
-                           **_es_progress_stage(ws.Magnetostatics.solve,
-                                                stage, 1, n_solves))
+                           **_es_progress_stage(stage, 1, n_solves))
             stage += 1
             found = {name: pre.resistance(name) for name in volts}
         for name, v in volts.items():
@@ -1983,7 +1943,7 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
                 grid.Nx * grid.Ny * grid.Nz, n_sources, n_solves))
         ind, sol = ws.inductance_matrix(
             ms, boundary=boundary, method=method, return_solution=True,
-            **_es_progress_stage(ws.inductance_matrix, stage, extract_solves,
+            **_es_progress_stage(stage, extract_solves,
                                  n_solves))
         stage += extract_solves
     else:
@@ -1994,7 +1954,7 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
             "{}{}...".format(grid.Nx * grid.Ny * grid.Nz, n_sources,
                              stage + 1, n_solves, later))
         sol = ms.solve(boundary=boundary, method=method,
-                       **_es_progress_stage(ws.Magnetostatics.solve, stage, 1,
+                       **_es_progress_stage(stage, 1,
                                             n_solves))
         stage += 1
     wall_time = time.perf_counter() - t0
@@ -2048,7 +2008,7 @@ def _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary):
                          "solves)...".format(n_sources, extract_solves))
             ind = ws.inductance_matrix(
                 ms, boundary=boundary, method=method,
-                **_es_progress_stage(ws.inductance_matrix, stage,
+                **_es_progress_stage(stage,
                                      extract_solves, n_solves))
         names = list(ind.names)
         matrix = np.asarray(ind.matrix, dtype=np.float64)
@@ -2754,10 +2714,7 @@ def run_job(workdir):
         # fails, so it is echoed here as a status line and stored in the summary.
         # Round-off is ~1e-14 and a real failure ~1e-1, so the threshold is not a
         # tuning knob; it comes from the solver so there is one owner of it.
-        try:
-            from wavesim_solver.mode_solver import _SHEET_DIVERGENCE_TOL as _DIV_TOL
-        except ImportError:          # a solver predating the measurement
-            _DIV_TOL = None
+        from wavesim_solver.mode_solver import _SHEET_DIVERGENCE_TOL as _DIV_TOL
         port_meta = []
         for si, name, port in waveguide_ports:
             times = np.asarray(port.times)
@@ -2773,8 +2730,7 @@ def run_job(workdir):
                 "modal_conductance": _f(getattr(port, "modal_conductance", None)),
                 "sheet_divergence": _f(divergence),
             })
-            if final and _DIV_TOL is not None and divergence is not None \
-                    and divergence > _DIV_TOL:
+            if final and divergence is not None and divergence > _DIV_TOL:
                 _emit_status(
                     "Port '{}': the injected modal sheet has a transverse "
                     "divergence of {:.3g} (round-off is ~1e-14). It will pile a "

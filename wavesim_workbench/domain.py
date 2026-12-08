@@ -162,10 +162,6 @@ _SPACING_PROPS = (
     ("z1", "SpacingZMax", "Background gap added outside the high-z material bound"),
 )
 
-# Pre-2026-07 documents carried one scalar gap for all six faces; migrated on
-# restore (see DomainObject.onDocumentRestored).
-_LEGACY_SPACING_PROP = "Spacing"
-
 # Task-panel row labels for the six faces (shared by the spacing and BC rows).
 _FACE_LABELS = {
     "x0": "X min (x0):", "x1": "X max (x1):",
@@ -319,10 +315,7 @@ class DomainObject:
                     "internally)".format(name[-1].lower()),
                 )
                 obj.setEditorMode(name, 2)  # hidden
-        for _face, prop, doc in _SPACING_PROPS:
-            if not hasattr(obj, prop):
-                obj.addProperty("App::PropertyLength", prop, "Domain", doc)
-                setattr(obj, prop, "0 mm")
+        self._ensure_spacing_props(obj)
         if not hasattr(obj, "Background"):
             obj.addProperty(
                 "App::PropertyLink", "Background", "Domain",
@@ -363,7 +356,7 @@ class DomainObject:
     def onDocumentRestored(self, obj):
         obj.Proxy = self
         self.Type = getattr(self, "Type", _DOMAIN_TYPE)
-        self._migrate_spacing(obj)
+        self._ensure_spacing_props(obj)
         _ensure_es_bc_props(obj)
         _ensure_ms_bc_props(obj)
         _ensure_grid_plane_props(obj)
@@ -372,23 +365,12 @@ class DomainObject:
         _ensure_snap_props(obj)
 
     @staticmethod
-    def _migrate_spacing(obj):
-        """Ensure the six per-face spacings exist, carrying a legacy value over.
-
-        Documents saved before the gap became per-face hold one scalar
-        ``Spacing`` length; copy it onto every face (which is exactly what it
-        meant) and drop the old property, so the geometry of an existing model is
-        unchanged. Idempotent: a no-op once the six properties are in place.
-        """
-        legacy = getattr(obj, _LEGACY_SPACING_PROP, None)
+    def _ensure_spacing_props(obj):
+        """Add the six per-face spacings if absent (idempotent)."""
         for _face, prop, doc in _SPACING_PROPS:
             if not hasattr(obj, prop):
                 obj.addProperty("App::PropertyLength", prop, "Domain", doc)
                 setattr(obj, prop, "0 mm")
-            if legacy is not None:
-                setattr(obj, prop, "{} mm".format(legacy.Value))
-        if legacy is not None:
-            obj.removeProperty(_LEGACY_SPACING_PROP)
 
     def execute(self, obj):
         """Resize the boxes and derived counts from the geometry + settings."""
@@ -622,7 +604,7 @@ def min_cell_size_m(obj):
 
     Only meaningful with ``UseNonuniformGrid`` on; the snapper clamps its finest
     cells to this so automatic feature-snapping cannot produce an extremely fine
-    mesh. Falls back to 0 (no limit) for older documents lacking the property.
+    mesh. 0 (no limit) when the property is missing.
     """
     q = getattr(obj, "MinCellSize", None)
     if q is None:
@@ -636,8 +618,7 @@ def curvature_refinement(obj):
     The snapper asks for a fine cell where a curved face is tangent to a grid
     plane; the size it wants scales inversely with curvature and so is unbounded
     for a gently curved body, which is what this caps -- the finest such cell is
-    ``coarse / factor``. Defaults to 1 (off) for documents predating the
-    property, so an existing model's mesh is unchanged until it is turned on.
+    ``coarse / factor``. 1 (off) when the property is missing.
     """
     return float(getattr(obj, "CurvatureRefinement", 1.0) or 1.0)
 
@@ -874,18 +855,13 @@ def time_steps_for(domain, max_time_s):
 
 
 def spacings_m(domain):
-    """Per-face background gap in metres, keyed by face name (``'x0'``..``'z1'``).
-
-    Falls back to a legacy scalar ``Spacing`` (same gap on every face) for a
-    domain that has not been through :meth:`DomainObject._migrate_spacing` yet,
-    and to zero for one with neither.
+    """Per-face background gap in metres, keyed by face name (``'x0'``..``'z1'``);
+    zero for a face whose property is missing.
     """
-    legacy = getattr(domain, _LEGACY_SPACING_PROP, None)
-    default = float(legacy.Value) if legacy is not None else 0.0
     out = {}
     for face, prop, _doc in _SPACING_PROPS:
         value = getattr(domain, prop, None)
-        mm = float(value.Value) if value is not None else default
+        mm = float(value.Value) if value is not None else 0.0
         out[face] = mm / _MM_PER_M
     return out
 
@@ -916,11 +892,10 @@ _SNAP_PROPS = ("SnapsX", "SnapsY", "SnapsZ")
 
 
 def _ensure_grid_plane_props(obj):
-    """Add the three grid-plane positions, back-filling an older document.
+    """Add the three grid-plane positions if absent.
 
-    Idempotent; called from ``__init__`` and ``onDocumentRestored``. A restored
-    domain gets them unplaced, so the next recompute parks them on the min faces
-    -- exactly where they used to be nailed.
+    Idempotent; called from ``__init__`` and ``onDocumentRestored``. They start
+    unplaced, so the next recompute parks them on the min faces.
     """
     for prop, axis, plane in _GRID_PLANE_PROPS:
         if not hasattr(obj, prop):
@@ -1076,9 +1051,8 @@ def _ensure_feature_prop(obj):
 def _set_snaps(obj, snaps):
     """Store the snapped grid lines (per-axis mm lists), or clear them.
 
-    Tolerant of a document whose ``SnapsX/Y/Z`` are missing, for the same reason
-    every other write here is: a Domain restored from an older file gains them on
-    the next ``onDocumentRestored``, and a recompute must not raise in between.
+    Tolerant of a Domain whose ``SnapsX/Y/Z`` are not added yet: a recompute
+    must not raise.
     """
     for a, name in enumerate(_SNAP_PROPS):
         if hasattr(obj, name):
@@ -1808,7 +1782,7 @@ if _GUI_AVAILABLE:
             nodes_y = list(getattr(obj, "NodesY", []) or [])
             nodes_z = list(getattr(obj, "NodesZ", []) or [])
             # Fall back to uniform ticks if the node arrays are not populated yet
-            # (e.g. an older document restored before the first recompute).
+            # (before the first recompute).
             if not nodes_x:
                 nodes_x = [mn.x + i * float(obj.Dx.Value)
                            for i in range(int((mx.x - mn.x) / max(float(obj.Dx.Value), 1e-9)) + 1)]
@@ -2001,7 +1975,7 @@ if _GUI_AVAILABLE:
             self._curvature.setSingleStep(1.0)
             self._curvature.setPrefix("up to ")
             self._curvature.setSuffix("x finer")
-            # Re-run here for the same reason as _migrate_spacing below: a
+            # Re-run here for the same reason as _ensure_spacing_props below: a
             # document whose Proxy failed to restore would otherwise reach the
             # panel without the property, and _write_to_obj's hasattr guard would
             # then drop every edit on the floor.
@@ -2026,10 +2000,10 @@ if _GUI_AVAILABLE:
 
             # Per-face background spacing, built like the per-face BCs below: a
             # "same on all faces" checkbox drives every face from the first
-            # (X min) box and greys the rest out. The migration is re-run here so
-            # a document whose Proxy failed to restore still has the six
-            # properties the widgets read and write (it no-ops once migrated).
-            DomainObject._migrate_spacing(obj)
+            # (X min) box and greys the rest out. Ensured here so a document
+            # whose Proxy failed to restore still has the six properties the
+            # widgets read and write.
+            DomainObject._ensure_spacing_props(obj)
             self._spacing_order = [prop for _f, prop, _d in _SPACING_PROPS]
             self._spacings = {}
             for _face, prop, _doc in _SPACING_PROPS:

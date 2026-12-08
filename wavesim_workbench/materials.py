@@ -241,9 +241,6 @@ CONDUCTOR_MODES = [MODE_DEFAULT, MODE_POTENTIAL, MODE_FLOATING]
 # this is the only place the two meet.
 CHARGE_PROP = "WavesimFloatingCharge"
 
-# The boolean this replaced, read once on migration. Never written.
-_LEGACY_SET_PROP = "WavesimPotentialSet"
-
 
 def ensure_potential_prop(body):
     """Add the conductor-condition properties to *body*. Returns *body*.
@@ -289,34 +286,22 @@ def ensure_potential_prop(body):
                 "Simulation's UnsetConductorMode if it touches none.",
             )
             setattr(body, MODE_PROP, CONDUCTOR_MODES)
-            # Back-fill for a document written before the property existed,
-            # where every PEC body carried a potential and 0.0 meant "not
-            # touched". A non-zero value was deliberate, so it reads as driven;
-            # a zero one reads as Default, which is the same physics either way
-            # -- an unset body with no driven neighbour is grounded at 0 V.
-            legacy = getattr(body, _LEGACY_SET_PROP, None)
-            was_set = bool(body_potential(body)) if legacy is None                 else bool(legacy)
-            setattr(body, MODE_PROP,
-                    MODE_POTENTIAL if was_set else MODE_DEFAULT)
+            setattr(body, MODE_PROP, MODE_DEFAULT)
         except Exception:
             pass
     return body
 
 
 def conductor_mode(body):
-    """``MODE_DEFAULT`` / ``MODE_POTENTIAL`` / ``MODE_FLOATING`` for *body*.
-
-    A body with no property at all is a pre-property document being read
-    outside :func:`ensure_potential_prop`; a non-zero potential on one is the
-    same back-fill the property itself gets.
-    """
+    """``MODE_DEFAULT`` / ``MODE_POTENTIAL`` / ``MODE_FLOATING`` for *body*
+    (``MODE_DEFAULT`` when it carries no mode property)."""
     if body is None:
         return MODE_DEFAULT
     try:
         mode = str(getattr(body, MODE_PROP, "") or "")
         if mode in CONDUCTOR_MODES:
             return mode
-        return MODE_POTENTIAL if body_potential(body) else MODE_DEFAULT
+        return MODE_DEFAULT
     except Exception:
         return MODE_DEFAULT
 
@@ -480,8 +465,7 @@ def conductor_charges(sim):
 def materials_group(sim):
     """Return the "Materials" child group of the Simulation container *sim*.
 
-    Falls back to *sim* itself if the expected child group is missing (e.g. an
-    older document), so a material is never left ungrouped.
+    Falls back to *sim* itself if the expected child group is missing, so a material is never left ungrouped.
     """
     if sim is None:
         return None

@@ -693,14 +693,6 @@ def _drive_mode(value):
     return waveguide_mod._MODE_FROM_LABEL[label]
 
 
-def _conductor_index(value):
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or not 0 <= value <= 999:
-        raise ApiError("conductor_index must be an integer 0..999 (0 = the "
-                       "dominant mode).")
-    return value
-
-
 def _bounds_link(doc, bounds):
     if bounds is None:
         return None
@@ -786,7 +778,7 @@ def _resolve_conductor_rows(sim, face, bounds_sel, conductors):
 @api_function("excitation")
 def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform",
                    conductors=None, excitation=None, bounds=None,
-                   conductor_index=0, netlist=None,
+                   netlist=None,
                    node_plus="port1p", node_minus="0",
                    use_initial_conditions=False, invert_port_current=False):
     """Add a waveguide (TEM) port on a domain face and return it.
@@ -810,7 +802,7 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
         terminates. ``None`` (default) = what the panel proposes: every signal
         conductor the plane cuts (the grounded shield touching the solve
         region's edge excluded), largest first, only the first driven. ``[]``
-        = no table (whole face, solver's dominant mode / ``conductor_index``).
+        = no table (whole face, the solver's dominant mode).
         Items: a body reference (label/name), or ``{"body": ref, "face":
         selector, "drive": bool, "excitation": {...}}`` where ``face`` picks
         one face of the body that the plane crosses (needed only when one body
@@ -820,8 +812,6 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
         Refused with the SPICE drive.
     :param bounds: optional ``{"object": ref, "edge"|"face": selector}`` whose
         in-plane bounding box confines the mode solve to a sub-rectangle.
-    :param conductor_index: solver conductor label (0 = dominant mode),
-        used only with no table.
     :param netlist: SPICE drive: path to the ngspice netlist (required).
     :param node_plus: SPICE drive: netlist node on '+' (default ``port1p``).
     :param node_minus: SPICE drive: netlist node on '-' (default ``0``).
@@ -842,7 +832,6 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
     label = _new_label(doc, label, "waveguide port")
     face = c.enum_choice(face, waveguide_mod._FACES, "port face")
     mode = _drive_mode(drive_mode)
-    conductor_index = _conductor_index(conductor_index)
     bounds_sel = _bounds_link(doc, bounds)
     spice = None
     if mode == waveguide_mod.MODE_SPICE:
@@ -886,8 +875,6 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
                                      [r[2] for r in rows])
         else:
             waveguide_mod.set_drive_rows(port, [], [])
-            # A tableless port picks its mode by the solver's conductor label.
-            port.Conductor = conductor_index
         for index in range(max(len(rows), 1)):
             _write_excitation(port, parsed, index)
             if index < len(row_parsed):

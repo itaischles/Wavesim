@@ -151,7 +151,7 @@ grid = ws.create_grid(Nx=200, Ny=200, Nz=1, dx=0.5e-3)   # dt set automatically
 grid = ws.set_vacuum(grid)
 cpml = ws.init_cpml(grid, d_pml=10)                       # absorb on all 4 faces
 src  = ws.GaussianPulse.for_fmax(10e9)                    # callable waveform src(t)
-snap = ws.SnapshotMonitor(component='Ez', at_z=0.0, every_N_steps=20)
+snap = ws.SnapshotMonitor(component='Ez', position=0.0, every_N_steps=20)
 
 for n in range(2000):
     t = n * grid.dt
@@ -170,7 +170,7 @@ import wavesim_solver as ws
 
 sim  = ws.Simulation(grid, cpml=cpml)                     # backend='numba' is faster in 3D
 sim.add_source(ws.PointSource('Ez', 50e-3, 50e-3, 0.0, ws.GaussianPulse.for_fmax(10e9)))
-snap = sim.add_monitor(ws.SnapshotMonitor('Ez', at_z=0.0, every_N_steps=20))
+snap = sim.add_monitor(ws.SnapshotMonitor('Ez', position=0.0, every_N_steps=20))
 sim.run(2000)                                             # bit-identical to the loop
 ```
 

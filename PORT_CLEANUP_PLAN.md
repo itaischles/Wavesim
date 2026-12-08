@@ -240,20 +240,31 @@ Original task list:
 
 ## Phase 5 — Repo-wide legacy shim sweep
 
-Beyond ports, the non-test code has many `legacy` / `backward-compat` /
-`older document` comments (counts at the start of this work): `modal_port.py`
-31, `runner.py` 17, `domain.py` 16, `monitors.py` 15, `results.py` 9,
-`voxelize.py` 6, `api_excitation.py` 5, `commands.py` 5, `materials.py` 4,
-`exporter.py` 3, `excitation.py` 2, `InitGui.py`, `gaussian_beam.py`,
-`portmatrix.py`, `source.py` 1 each; `tools/check_lumped_geometry.py` 11.
-Classify each one:
-- **compatibility only** (old documents, old job keys, renamed properties,
-  `onDocumentRestored` back-fills of properties every new object already
-  has) → delete;
-- **live alternative path** (staircase vs conformal, solver fallbacks) → keep,
-  and reword the comment if "legacy" is misleading.
+**Status: done on `port-cleanup`.**
 
-Do this last, after Phases 1–4 have removed the port-related ones.
+- User decision: a waveguide port without a conductor table always drives the
+  dominant mode. Removed the `Conductor` property, its panel spin box, the API
+  `conductor_index` argument and the job `conductor_id` input (the solved
+  mode's `conductor_id` is still reported in results).
+- Deleted migrations: Domain `Spacing` → per-face; `WavesimPotentialSet`;
+  snapshot `Component` → `Field` and the Field enum widening; energy-monitor
+  whole-grid default on restore; lumped-port terminal property-type upgrade
+  (and its gate case); excitation enum refresh; retired mode-convergence
+  property stripping; Domain-first reordering; restore-time expression unlock;
+  wrong-type `Conductors` cleanup.
+- Defaults now match a new simulation: `ConformalPEC` on, `SubpixelSmoothing`
+  off.
+- Results: dropped the single-component snapshot leaf path.
+- Runner: dropped solver-version checks (`progress` signature probe,
+  `_SHEET_DIVERGENCE_TOL` import guard, `Magnetostatics` presence); dead
+  no-Domain boundary branch in `build_job_from_document`.
+- Solver: `SnapshotMonitor`/`PoyntingMonitor` `at_z` → `position`; "legacy"
+  wording for the live staircase path reworded.
+- Kept on purpose: `onDocumentRestored` hooks that call the same idempotent
+  property setup as `__init__` (standard FreeCAD practice; removing the call
+  saves nothing).
+- `manual_coax.FCStd` re-saved without the orphan `Conductor` property; all
+  three examples open and build a job headless.
 
 ## Open decisions (ask the user before acting)
 

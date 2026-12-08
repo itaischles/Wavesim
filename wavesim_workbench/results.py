@@ -280,8 +280,7 @@ class ResultObject:
     monitor: the run directory (``ResultsDir``), the ``results.npz`` array key
     (``DataKey``) and the kind/component. Snapshot leaves also store the slice's
     physical in-plane extent and axis labels so the animation can be drawn in mm,
-    plus the recorded ``Field``/``Components`` the plot's selector offers
-    (``Component`` is set only on pre-merge single-component leaves).
+    plus the recorded ``Field``/``Components`` the plot's selector offers.
     """
 
     def __init__(self, obj, kind):
@@ -437,8 +436,8 @@ def _geometry_outlines(obj, deflection_mm):
     with geometry on the plane, each polyline an ``(N, 2)`` array of
     millimetres in the frame the snapshot is drawn in. A leaf carrying
     ``WorldFrame`` stores world mm already, so the CAD needs no shift at all;
-    an older leaf is drawn from its corner at zero and the section is shifted
-    by ``XWorld``/``YWorld``. Empty when neither is available, or when the
+    a corner-relative leaf is drawn from its corner at zero and the section is
+    shifted by ``XWorld``/``YWorld``. Empty when neither is available, or when the
     document no longer holds the simulation.
 
     ``is_pec`` is carried because the two overlays built from this section want
@@ -466,7 +465,7 @@ def _geometry_outlines(obj, deflection_mm):
     ax0, ax1 = axes
     if bool(getattr(obj, "WorldFrame", False)):
         # The leaf's own coordinates are world mm, so the section goes on
-        # unshifted. Returning early also keeps the legacy fallback below from
+        # unshifted. Returning early also keeps the DomainMin fallback below from
         # reading a DomainMin that has nothing to do with this frame.
         x0 = y0 = 0.0
     else:
@@ -935,23 +934,16 @@ def build_results(doc, sim, workdir, summary):
         # Snapshots (frame stacks). Capture the slice's physical extent from the
         # producing monitor so the animation can be drawn in millimetres.
         for idx, meta in enumerate(summary.get("snapshots", [])):
-            # A snapshot records a whole field as one stack per component; runs
-            # from before the merge carry a single unsuffixed stack instead.
+            # A snapshot records a whole field as one stack per component.
             comps = [c for c in meta.get("components", [])
                      if "snapshot_{}_{}_data".format(idx, c) in keys]
-            legacy = meta.get("component", "") \
-                if "snapshot_{}_data".format(idx) in keys else ""
-            if not comps and not legacy:
+            if not comps:
                 continue
             name = meta.get("name") or "Snapshot {}".format(idx)
-            leaf = _new_leaf(
-                name, _KIND_SNAPSHOT, "snapshot_{}".format(idx), legacy,
+            leaf = _new_leaf(name, _KIND_SNAPSHOT, "snapshot_{}".format(idx), "")
+            _store_snapshot_components(
+                leaf, meta.get("field", "E"), comps, meta.get("inplane", []),
             )
-            if comps:
-                _store_snapshot_components(
-                    leaf, meta.get("field", "E"), comps,
-                    meta.get("inplane", []),
-                )
             extent = _snapshot_extent(sim, name)
             if extent is not None:
                 _store_snapshot_extent(leaf, *extent)
@@ -966,8 +958,7 @@ def build_results(doc, sim, workdir, summary):
                 # Where the drawn frame's low corner sits in the world. Computed
                 # first, because everything else on this leaf is shifted by it;
                 # None (no extent, or a domain with no nodes) leaves the leaf in
-                # the old corner-relative frame, which is what a legacy leaf and
-                # its ``_geometry_outlines`` fallback already expect.
+                # the corner-relative frame ``_geometry_outlines`` falls back to.
                 world = (_store_snapshot_world(leaf, sim, extent[2], extent[3],
                                                npz[e0k][0], npz[e1k][0])
                          if extent is not None else None)
@@ -1041,7 +1032,7 @@ def build_results(doc, sim, workdir, summary):
             port_name = str(meta.get("name", "port"))
             # Name the conductor the way the user does when the port's table
             # picked it; the solver's raster-order label is what is left when
-            # nothing named it (a legacy port, or a mode no row claimed).
+            # nothing named it (a port without a table, or a mode no row claimed).
             cond = meta.get("conductor") if meta.get("driven") else None
             name = "{} mode ({})".format(
                 port_name,
@@ -1271,9 +1262,7 @@ def _matrix_ports_of(leaf):
 def _store_snapshot_components(leaf, field, comps, inplane):
     """Record which field (and components) a snapshot leaf's stacks hold.
 
-    The plot window offers these plus the derived magnitude; an empty
-    ``Components`` marks a pre-merge single-component leaf, which falls back to
-    its ``Component``. ``InPlane`` names the two components lying in the slice
+    The plot window offers these plus the derived magnitude. ``InPlane`` names the two components lying in the slice
     plane (in array-index order), which the quiver overlay draws as a vector.
     """
     for prop, value in (("Field", str(field)),
@@ -1391,7 +1380,7 @@ def _store_snapshot_world(leaf, sim, axis_x, axis_y, first_x_m, first_y_m):
 
     Also raises ``WorldFrame`` on the leaf, which is what tells the plot its
     stored coordinates are already world and the CAD needs no shift. A leaf
-    without it predates this and is drawn from its corner at zero, as it was.
+    without it is drawn from its corner at zero.
 
     Returns ``(x_mm, y_mm)``, or ``None`` when the domain cannot place it.
     """
@@ -1518,8 +1507,8 @@ def _store_mode_meta(leaf, meta, normal_origin_mm=0.0):
     _add("ModePosition", "App::PropertyFloat",
          float(meta.get("position", 0.0)) + float(normal_origin_mm) / _MM_PER_M)
     _add("ConductorId", "App::PropertyInteger", int(meta.get("conductor_id", 0)))
-    # The conductor the port's table named, when one did. Empty for a legacy
-    # port and for any mode no drive row claimed -- then ConductorId, the
+    # The conductor the port's table named, when one did. Empty for a port
+    # without a table and for any mode no drive row claimed -- then ConductorId, the
     # solver's own raster-order label, is all there is.
     _add("Conductor", "App::PropertyString",
          str(meta.get("conductor", "") if meta.get("driven") else ""))
@@ -1547,7 +1536,7 @@ def _store_port_meta(obj, meta):
     ``b = (V − Z_ref·I)/2`` are the incident and outgoing wave amplitudes. It is
     the mode's Z₀ whenever the solver derived the admittance scale (it always
     does here), but it is *this* number the two series are referenced to, so
-    this is the one stored beside them. NaN when the run predates it.
+    this is the one stored beside them. NaN when the run has none.
     """
     def _add(prop, kind, value, group="Port"):
         if not hasattr(obj, prop):
@@ -2571,7 +2560,7 @@ if _GUI_AVAILABLE:
         own -- Z_ref is what turns it into incident/outgoing wave amplitudes
         ``(V ± Z_ref·I)/2``, and it is a property of this port's own discrete
         mode, not a number to look up elsewhere. Empty when the leaf carries
-        none (a run predating it).
+        none.
         """
         z_ref = _zref_of(obj)
         return [] if z_ref is None else ["Z$_{{ref}}$ = {:.4g} Ω".format(z_ref)]
@@ -3568,21 +3557,17 @@ if _GUI_AVAILABLE:
         times = _load_array(workdir, key + "_times")
 
         # What this leaf can show: every recorded component plus the magnitude
-        # derived from them. Pre-merge leaves recorded one quantity and offer
-        # only that.
+        # derived from them.
         comps = [c for c in str(getattr(obj, "Components", "")).split(",") if c]
         field = str(getattr(obj, "Field", "")) or "E"
         if len(comps) > 1:
             magnitude = "|{}|".format(field)
             choices = comps + [magnitude]
-        elif comps:
+        else:
             # A scalar quantity (the electrostatic potential): there is nothing
             # to take a magnitude of, and offering |phi| would suggest otherwise.
             magnitude = None
             choices = list(comps)
-        else:
-            magnitude = None
-            choices = [str(getattr(obj, "Component", "")) or "field"]
 
         # Stacks are big, so load each component only when it is first shown
         # (the magnitude pulls in all three).
@@ -3602,8 +3587,8 @@ if _GUI_AVAILABLE:
                         total = sq if total is None else total + sq
                     _cache[choice] = None if total is None else np.sqrt(total)
                 else:
-                    suffix = "_{}_data".format(choice) if comps else "_data"
-                    _cache[choice] = _load_array(workdir, key + suffix)
+                    _cache[choice] = _load_array(
+                        workdir, "{}_{}_data".format(key, choice))
             return _cache[choice]
 
         # Open on the magnitude: it is the one view that means the same thing for
@@ -4999,9 +4984,7 @@ if _GUI_AVAILABLE:
         # min corner (both build paths add that corner; see
         # :func:`_grid_origins_mm`). Prefer the real transverse coordinate
         # arrays from the runner (which honour a non-uniform grid); fall back to
-        # a constant da/db spacing for older runs, which is also the one case
-        # left drawing from zero -- a run predating the coordinate arrays has
-        # nothing to say where its plane was.
+        # a constant da/db spacing from zero if they do not match the data.
         #
         # φ and the PEC mask are **node**-indexed -- ``phi[i, j]`` is the
         # potential at node ``(a[i], b[j])`` -- and the runner's arrays are the
@@ -5009,8 +4992,6 @@ if _GUI_AVAILABLE:
         # sample positions (``_edges_from_centres`` builds midpoint edges around
         # whatever it is handed), so nothing here cares which lattice they name;
         # what matters is that they are the lattice the data is actually on.
-        # Runs saved before that was fixed carry cell centres instead and plot
-        # skewed on a graded mesh -- re-run the port to redraw them straight.
         #
         # The E components are the one thing still half a cell out: ``Ea[i]`` is
         # the field on the *edge* from node i to node i+1, so drawing it at node

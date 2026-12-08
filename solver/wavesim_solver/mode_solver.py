@@ -68,7 +68,7 @@ from wavesim_solver.pec import (build_pec_edge_masks, build_conformal_edge_masks
 # For each propagation normal we record, in slice (a, b) order:
 #   axes   — the two transverse axis letters,
 #   ds     — attribute names of the two scalar cell sizes (min width per axis;
-#            kept for legacy display only — the solve uses the per-cell arrays),
+#            used for display only — the solve uses the per-cell arrays),
 #   dp     — attribute names of the two primary-width arrays (per-cell widths),
 #   cen    — attribute names of the two cell-center coordinate arrays,
 #   node   — attribute names of the two node-coordinate arrays (length N+1),
@@ -129,7 +129,7 @@ _NORMAL_CFG = {
 # actually applies (:func:`wavesim_solver.pec.build_conformal_edge_masks`), and not from
 # the fractions directly; the two agree wherever the geometry genuinely cuts.
 #
-# Every weight below is the legacy weight times an open fraction, so a grid
+# Every weight below is the staircase weight times an open fraction, so a grid
 # whose fractions are all 1.0 reproduces the staircase assembly bit-for-bit on
 # any mesh (``tests/test_conformal_mode_solver.py``).
 # ====================================================================== #
@@ -157,7 +157,7 @@ def _plane_open_fractions(grid: FDTDGrid, cfg: dict, normal: str, k: int):
     """``(f_a, f_b)`` open fractions of the two transverse E edges on the plane.
 
     ``(None, None)`` when the grid carries no cut-cell geometry, which is the
-    single switch between the conformal and the legacy assembly.
+    single switch between the conformal and the staircase assembly.
     """
     if not grid.is_conformal:
         return None, None
@@ -405,7 +405,7 @@ class TEMMode:
     # Length (Na+1, Nb+1); the true cell boundaries along each transverse axis.
     # Carried so a non-uniform mesh plots with correct physical extents (viz)
     # rather than assuming the constant da/db above. ``None`` ⇒ derive a uniform
-    # ruler from da/db (legacy).
+    # ruler from da/db.
     a_nodes: np.ndarray = None
     b_nodes: np.ndarray = None
 

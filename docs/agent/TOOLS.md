@@ -1218,7 +1218,7 @@ there is a table) and the other rows keep terminating their modes.
     terminates. ``None`` (default) = what the panel proposes: every signal
     conductor the plane cuts (the grounded shield touching the solve
     region's edge excluded), largest first, only the first driven. ``[]``
-    = no table (whole face, solver's dominant mode / ``conductor_index``).
+    = no table (whole face, the solver's dominant mode).
     Items: a body reference (label/name), or ``{"body": ref, "face":
     selector, "drive": bool, "excitation": {...}}`` where ``face`` picks
     one face of the body that the plane crosses (needed only when one body
@@ -1228,8 +1228,6 @@ there is a table) and the other rows keep terminating their modes.
     Refused with the SPICE drive.
 :param bounds: optional ``{"object": ref, "edge"|"face": selector}`` whose
     in-plane bounding box confines the mode solve to a sub-rectangle.
-:param conductor_index: solver conductor label (0 = dominant mode),
-    used only with no table.
 :param netlist: SPICE drive: path to the ngspice netlist (required).
 :param node_plus: SPICE drive: netlist node on '+' (default ``port1p``).
 :param node_minus: SPICE drive: netlist node on '-' (default ``0``).
@@ -1248,10 +1246,9 @@ Example::
 | `label` | any (JSON) | no | null | unique label (default auto, e.g. ``"Waveguide Port (z0, Pin, Gaussian Pulse @ 30 GHz)"``). |
 | `face` | any (JSON) | no | null | ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``. (default "z0") |
 | `drive_mode` | any (JSON) | no | null | ``"waveform"`` (default) or ``"spice"``. (default "waveform") |
-| `conductors` | any (JSON) | no | null | the conductor table, one row per PEC conductor the port terminates. ``None`` (default) = what the panel proposes: every signal conductor the plane cuts (the grounded shield touching the solve region's edge excluded), largest first, only the first driven. ``[]`` = no table (whole face, solver's dominant mode / ``conductor_index``). Items: a body reference (label/name), or ``{"body": ref, "face": selector, "drive": bool, "excitation": {...}}`` where ``face`` picks one face of the body that the plane crosses (needed only when one body holds several conductors) and ``drive`` (default True) energizes it. |
+| `conductors` | any (JSON) | no | null | the conductor table, one row per PEC conductor the port terminates. ``None`` (default) = what the panel proposes: every signal conductor the plane cuts (the grounded shield touching the solve region's edge excluded), largest first, only the first driven. ``[]`` = no table (whole face, the solver's dominant mode). Items: a body reference (label/name), or ``{"body": ref, "face": selector, "drive": bool, "excitation": {...}}`` where ``face`` picks one face of the body that the plane crosses (needed only when one body holds several conductors) and ``drive`` (default True) energizes it. |
 | `excitation` | any (JSON) | no | null | waveform dict applied to every row (rows' own ``excitation`` override it); amplitude = launched forward-wave volts. Refused with the SPICE drive. |
 | `bounds` | any (JSON) | no | null | optional ``{"object": ref, "edge"\|"face": selector}`` whose in-plane bounding box confines the mode solve to a sub-rectangle. |
-| `conductor_index` | any (JSON) | no | null | solver conductor label (0 = dominant mode), used only with no table. (default 0) |
 | `netlist` | any (JSON) | no | null | SPICE drive: path to the ngspice netlist (required). |
 | `node_plus` | any (JSON) | no | null | SPICE drive: netlist node on '+' (default ``port1p``). (default "port1p") |
 | `node_minus` | any (JSON) | no | null | SPICE drive: netlist node on '-' (default ``0``). (default "0") |

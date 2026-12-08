@@ -176,13 +176,6 @@ def _field_components(field):
     return [f + axis for axis in ("x", "y", "z")]
 
 
-def _field_of(component):
-    """The field ('E'/'H'/'S') a legacy component label belongs to ('Ez', '∣H∣')."""
-    text = str(component).replace(_BAR, "").replace("|", "")
-    head = text[:1].upper()
-    return head if head in ("H", "S") else "E"
-
-
 # Snapshot slice planes: display label -> (normal axis, in-plane axes).
 _PLANES = ["XY", "YZ", "XZ"]
 _PLANE_NORMAL = {"XY": "z", "YZ": "x", "XZ": "y"}
@@ -267,12 +260,7 @@ class ProbeObject:
 
 
 def _ensure_snapshot_field(obj):
-    """Add the ``Field`` property, migrating a pre-merge ``Component`` choice.
-
-    Snapshots used to record a single component, so one monitor per component was
-    needed to see a whole field. They now record E or H whole; an old monitor's
-    ``Component`` picks the field it belonged to and the property is dropped.
-    """
+    """Add the ``Field`` property if absent (idempotent)."""
     if not hasattr(obj, "Field"):
         obj.addProperty(
             "App::PropertyEnumeration", "Field", "Monitor",
@@ -283,22 +271,7 @@ def _ensure_snapshot_field(obj):
             "recorded (and the magnitude derived), selectable when plotting",
         )
         obj.Field = _ALL_FIELDS
-        obj.Field = _field_of(getattr(obj, "Component", "E"))
-    else:
-        # A monitor saved before electrostatics existed carries the three-value
-        # enumeration; widen it in place, keeping whatever it was set to.
-        try:
-            current = str(obj.Field)
-            if set(obj.getEnumerationsOfProperty("Field")) != set(_ALL_FIELDS):
-                obj.Field = _ALL_FIELDS
-                obj.Field = current if current in _ALL_FIELDS else _ALL_FIELDS[0]
-        except Exception:
-            pass
-    if hasattr(obj, "Component"):
-        try:
-            obj.removeProperty("Component")
-        except Exception:
-            obj.setEditorMode("Component", 2)  # can't remove it: hide it
+        obj.Field = "E"
 
 
 class SnapshotObject:
@@ -416,8 +389,8 @@ class SnapshotObject:
     __setstate__ = loads
 
 
-def _ensure_region_props(obj, quantity, legacy=False):
-    """Add the two region-selection properties, defaulting per *legacy*.
+def _ensure_region_props(obj, quantity):
+    """Add the two region-selection properties.
 
     Shared by the Energy and Dissipation monitors, which map onto the two solver
     monitors carrying the same ``region``/``d_pml``/``faces`` trio (and filled
@@ -427,9 +400,7 @@ def _ensure_region_props(obj, quantity, legacy=False):
     A new monitor defaults to the interior alone: the PML absorbs whatever
     reaches it, so a whole-grid sum conflates what is still stored in the model
     with what is already on its way out, while the interior series decays to ~0
-    once the fields have left. *legacy* is for a monitor restored from a document
-    saved before the regions existed: it recorded the whole grid, so it migrates
-    to that and keeps recording what it always did.
+    once the fields have left.
     """
     if not hasattr(obj, "RecordInterior"):
         obj.addProperty(
@@ -437,27 +408,23 @@ def _ensure_region_props(obj, quantity, legacy=False):
             "Record the {} of the physical domain only, excluding the PML "
             "absorbing layers".format(quantity),
         )
-        obj.RecordInterior = not legacy
+        obj.RecordInterior = True
     if not hasattr(obj, "RecordFullDomain"):
         obj.addProperty(
             "App::PropertyBool", "RecordFullDomain", "Monitor",
             "Record the {} of the whole grid, including the PML absorbing "
             "layers".format(quantity),
         )
-        obj.RecordFullDomain = legacy
+        obj.RecordFullDomain = False
 
 
-def _ensure_energy_regions(obj, legacy=False):
+def _ensure_energy_regions(obj):
     """Region properties for the Energy monitor (see :func:`_ensure_region_props`)."""
-    _ensure_region_props(obj, "energy", legacy=legacy)
+    _ensure_region_props(obj, "energy")
 
 
 def _ensure_dissipation_regions(obj):
-    """Region properties for the Dissipation monitor.
-
-    No *legacy* case: this monitor postdates the region split, so every
-    document that has one has one with both properties already.
-    """
+    """Region properties for the Dissipation monitor."""
     _ensure_region_props(obj, "ohmic power dissipated in")
 
 
@@ -485,8 +452,7 @@ class EnergyObject:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
-        # Documents saved before the region choice existed summed the whole grid.
-        _ensure_energy_regions(obj, legacy=True)
+        _ensure_energy_regions(obj)
         self.Type = getattr(self, "Type", _ENERGY_TYPE)
 
     def execute(self, obj):
@@ -728,8 +694,7 @@ def is_dissipation_monitor(obj):
 def monitors_group(sim):
     """Return the "Monitors" child group of the Simulation container *sim*.
 
-    Falls back to *sim* itself if the expected child group is missing (e.g. an
-    older document), so a monitor is never left ungrouped.
+    Falls back to *sim* itself if the expected child group is missing, so a monitor is never left ungrouped.
     """
     if sim is None:
         return None
@@ -2193,8 +2158,8 @@ if _GUI_AVAILABLE:
             """Recording interval to pre-fill, in the display time unit.
 
             Uses the stored ``RecordInterval`` (seconds) when set; otherwise
-            derives an equivalent from the legacy ``EveryNSteps`` and the grid's
-            CFL step so existing snapshots open showing a sensible time.
+            derives an equivalent from ``EveryNSteps`` and the grid's CFL step
+            so a step-count snapshot opens showing a sensible time.
             """
             interval_s = float(getattr(obj, "RecordInterval", 0.0))
             if interval_s <= 0.0 and self._dt_s > 0.0:

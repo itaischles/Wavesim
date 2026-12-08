@@ -275,9 +275,8 @@ def _sizing_for(sim, default_padding):
     Uses the Domain object's per-face spacing and PML padding when one exists
     (with beam faces forced to PML and waveguide-port faces stripped of
     their pad and gap, matching the drawn box and the run so the derived cell
-    counts are the ones the job will use); otherwise falls back to the legacy
-    uniform ``default_padding`` cells on every side with no background spacing
-    (so a document without a domain runs as before).
+    counts are the ones the job will use); otherwise (no simulation or domain)
+    ``default_padding`` cells on every side with no background spacing.
     """
     from wavesim_workbench import domain as domain_mod
     from wavesim_workbench.commands import is_static
@@ -1705,7 +1704,7 @@ def voxelize_materials(materials, cell_size_m,
         Per-axis PML depth in cells at the low/high face of x, y, z, taken from
         **inside** the box (they add no extent, only a floor of
         ``pad_lo + pad_hi + 1`` cells per axis). From the Domain's per-face
-        boundary settings; the legacy default is 8 cells all round.
+        boundary settings; 8 cells all round without a Domain.
     extra_points_mm : iterable of (x, y, z)
         Extra world-mm points the grid must contain (the source positions). The
         bounding box is grown to include them so a source outside the material
@@ -2365,8 +2364,8 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     cell_size_m = domain_mod.cell_sizes_m(dom)
 
     # Number of time steps: derived from the simulation's maximum time and the
-    # CFL step, unless an explicit count was passed. Fall back to a fixed count
-    # for older documents that predate the MaxTime setting.
+    # CFL step, unless an explicit count was passed; a fixed count when MaxTime
+    # is unset.
     if steps is None:
         max_time_s = float(getattr(sim, "MaxTime", 0.0))
         steps = domain_mod.time_steps_for(dom, max_time_s) or 800
@@ -2433,12 +2432,9 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
         if all(len(a) >= 2 for a in candidate):
             nodes_m = candidate
     # Subpixel smoothing of dielectric interfaces: whatever the Simulation
-    # container's checkbox says. A new simulation is created with it **off**;
-    # the getattr default is True only for legacy documents that predate the
-    # property, which were smoothed.
-    subpixel = bool(getattr(sim, "SubpixelSmoothing", True))
-    # Conformal (Dey-Mittra) PEC: off unless the Simulation asks for it, and off
-    # for legacy documents that predate the property.
+    # container's checkbox says (off for a new simulation).
+    subpixel = bool(getattr(sim, "SubpixelSmoothing", False))
+    # Conformal (Dey-Mittra) PEC: whatever the Simulation says (on for a new one).
     from wavesim_workbench.commands import conformal_pec
 
     want_conformal, area_threshold = conformal_pec(sim)
@@ -2561,25 +2557,12 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
             "excitation": {"type": "gaussian", "fmax": fmax, "amplitude": 1.0},
         }
 
-    # Boundary: from the Domain's per-face settings when one exists (with beam
-    # faces already forced to PML and waveguide-port faces already stripped
-    # of both lists in ``grid_params`` above, so padding and boundary condition
-    # agree), else the legacy auto heuristic (in-plane faces for a thin domain,
-    # all six otherwise; no PEC walls).
-    if dom is not None:
-        pml_faces = grid_params["pml_faces"]
-        pec_faces = grid_params["pec_faces"]
-        d_pml = grid_params["d_pml"]
-    else:
-        if Nz == 1:
-            pml_faces = ["x0", "x1", "y0", "y1"]
-        else:
-            pml_faces = ["x0", "x1", "y0", "y1", "z0", "z1"]
-        pec_faces = []
-        # PML thickness: scale gently with the in-plane size, clamped to a sane
-        # band and never thicker than a quarter of the smallest absorbing axis.
-        d_pml = max(4, min(10, min(Nx, Ny) // 6))
-        d_pml = min(d_pml, min(Nx, Ny) // 4)
+    # Boundary: from the Domain's per-face settings (with beam faces already
+    # forced to PML and waveguide-port faces already stripped of both lists in
+    # ``grid_params`` above, so padding and boundary condition agree).
+    pml_faces = grid_params["pml_faces"]
+    pec_faces = grid_params["pec_faces"]
+    d_pml = grid_params["d_pml"]
 
     # Monitors: the user-defined probes/snapshots/energy, converted to
     # the solver frame. With none defined the job records nothing -- add an Energy

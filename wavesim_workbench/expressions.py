@@ -70,9 +70,7 @@ def is_bound(obj, prop):
 def allow_expressions(obj, *props):
     """Clear the read-only editor mode on *props* so they can take expressions.
 
-    Idempotent, and silent about properties the object does not have -- callers
-    run it from both ``__init__`` and ``onDocumentRestored``, where an older
-    document may be missing some of them.
+    Idempotent, and silent about properties the object does not have.
     """
     for prop in props:
         if obj is not None and hasattr(obj, prop):

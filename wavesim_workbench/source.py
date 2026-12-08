@@ -163,8 +163,7 @@ def is_source(obj):
 def sources_group(sim):
     """Return the "Sources" child group of the Simulation container *sim*.
 
-    Falls back to *sim* itself if the expected child group is missing (e.g. an
-    older document), so a source is never left ungrouped.
+    Falls back to *sim* itself if the expected child group is missing, so a source is never left ungrouped.
     """
     if sim is None:
         return None

@@ -211,24 +211,6 @@ def part_design_bodies():
     _say("  {:24s} {}   P0 = {}  P1 = {}".format(
         "drawn endpoints", "OK  " if drawn_ok else "FAIL", port.P0, port.P1))
     ok &= drawn_ok
-
-    # A port saved with the old local-scope property must migrate in place,
-    # keeping its terminals (FreeCAD refuses a local link into a Body).
-    legacy = doc.addObject("App::FeaturePython", "Legacy")
-    legacy.addProperty("App::PropertyLinkSub", "TerminalPlus", "Port", "")
-    legacy.addProperty("App::PropertyLinkSub", "TerminalMinus", "Port", "")
-    legacy.TerminalPlus = (pad_a, [fa])
-    legacy.TerminalMinus = (pad_b, [fb])
-    lp.LumpedPortObject(legacy)             # ensure_port_props -> upgrade
-    lp.sources_group(sim).addObject(legacy)
-    doc.recompute()
-    typed = legacy.getTypeIdOfProperty("TerminalPlus") == "App::PropertyLinkSubGlobal"
-    _say("  {:24s} {}   {}".format(
-        "legacy property upgrade", "OK  " if typed else "FAIL",
-        legacy.getTypeIdOfProperty("TerminalPlus")))
-    ok &= typed
-    ok &= _check("...terminals kept",
-                 lp.resolve_line(legacy), _vec(2, 4, 1), _vec(2, 10, 1))
     FreeCAD.closeDocument(doc.Name)
     return ok
 

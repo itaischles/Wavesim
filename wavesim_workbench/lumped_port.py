@@ -853,7 +853,7 @@ class LumpedPortObject:
 
 
 def _ensure_terminal_prop(obj, name, doc):
-    """Add — or upgrade in place — one global-scope terminal link property.
+    """Add one global-scope terminal link property if absent.
 
     The scope matters. A plain ``App::PropertyLinkSub`` is *local*, and a
     terminal is almost always a face or vertex of a PartDesign **Body**, which
@@ -861,30 +861,13 @@ def _ensure_terminal_prop(obj, name, doc):
     allowed scope ... reside within 'Body'". ``App::PropertyLinkSubGlobal`` is
     the same property with the scope check lifted, which is what a port picking
     geometry anywhere in the document needs.
-
-    A port saved with the local property is migrated here rather than left
-    broken: the value is read back, the property replaced, and the value
-    restored, so an existing document keeps its terminals.
     """
-    value = None
-    if hasattr(obj, name):
-        try:
-            if obj.getTypeIdOfProperty(name) == _TERMINAL_PROP_TYPE:
-                return
-            value = getattr(obj, name)
-            obj.removeProperty(name)
-        except Exception:
-            return          # an expression-bound or otherwise pinned property
-    obj.addProperty(_TERMINAL_PROP_TYPE, name, "Port", doc)
-    if value:
-        try:
-            setattr(obj, name, value)
-        except Exception:
-            pass
+    if not hasattr(obj, name):
+        obj.addProperty(_TERMINAL_PROP_TYPE, name, "Port", doc)
 
 
 def ensure_port_props(obj):
-    """Add the lumped port's properties; idempotent, so it doubles as a back-fill."""
+    """Add the lumped port's properties (idempotent)."""
     _ensure_terminal_prop(
         obj, "TerminalPlus",
         "Geometry giving the '+' terminal: a vertex, a planar face, or an "

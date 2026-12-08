@@ -45,9 +45,8 @@ index lookups and the PML.
 **Uniform grids reproduce today's results bit-for-bit.** ``create_grid`` builds
 the spacing arrays as exact constants (``np.full(N, ds)``) rather than by
 subtracting node coordinates, so ``dxp == dxd == ds`` to the last ULP and dt /
-the update coefficients are byte-identical to the pre-rehaul scalar path. The
-scalar ``dx``/``dy``/``dz`` fields are retained for backward compatibility: on a
-uniform grid they equal the spacing exactly; on a non-uniform grid they hold the
+the update coefficients are byte-identical to the scalar path. The scalar
+``dx``/``dy``/``dz`` fields: on a uniform grid they equal the spacing exactly; on a non-uniform grid they hold the
 *minimum* width per axis and must **not** be used for per-cell math — use the
 spacing arrays / :meth:`FDTDGrid.cell_volume` instead.
 """
@@ -85,7 +84,7 @@ class FDTDGrid:
     mu_z: np.ndarray
 
     # ------------------------------------------------------------------ #
-    # Grid spacing (metres) — scalar, retained for backward compatibility.
+    # Grid spacing (metres) — scalar.
     # Uniform grid: equals the (constant) spacing exactly.
     # Non-uniform grid: the MINIMUM width per axis — do not use for per-cell
     # math; use the spacing arrays (dxp/dxd …) or cell_volume() instead.
@@ -201,7 +200,7 @@ class FDTDGrid:
     # non-uniform grid. See wavesim_solver.pec.conformal_geometry.
     #
     # All six are set together or not at all. ``None`` (the default) selects the
-    # legacy staircase path, which is bit-identical to the pre-conformal solver.
+    # staircase path.
     # ``pec_mask`` remains the fully-covered test and is unaffected.
     # ------------------------------------------------------------------ #
     pec_edge_open_x: np.ndarray = field(default=None)
@@ -448,9 +447,8 @@ def create_grid(Nx: int, Ny: int, Nz: int,
     Allocate a **uniform** grid with all fields and materials initialised to
     zero/vacuum.
 
-    This is the backward-compatible entry point: pass scalar spacings and the
-    grid builds constant coordinate + spacing arrays that reproduce the
-    pre-rehaul results bit-for-bit. For a non-uniform (rectilinear) grid use
+    The uniform-grid entry point: pass scalar spacings and the grid builds
+    constant coordinate + spacing arrays. For a non-uniform (rectilinear) grid use
     :func:`create_grid_rectilinear`.
 
     Parameters

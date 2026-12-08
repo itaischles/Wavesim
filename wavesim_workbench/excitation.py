@@ -160,8 +160,8 @@ EXCITATION_LABELS = [LABELS[t] for t in ORDER]
 # uses the bare property names (``Excitation``, ``Amplitude``, ...) and every
 # further index appends its 1-based number (``Excitation2``, ``Amplitude2``, ...).
 # That keeps a single-excitation object -- every point source, Gaussian beam and
-# legacy waveguide port -- byte-for-byte what it always was, and makes row 0 of a new
-# port table *be* the property set such a port already had. Real properties
+# waveguide port without a conductor table -- on the bare names, and makes row 0
+# of a port table the same property set. Real properties
 # rather than a packed blob, because a FreeCAD expression can only drive a real
 # property (see :mod:`wavesim_workbench.expressions`), and driving a sweep parameter
 # into one row's amplitude is exactly what a multi-pin port is for.
@@ -220,10 +220,9 @@ def prop_group(index=0):
 def ensure_object_props(obj, index=0):
     """Add/refresh drive row *index*'s Excitation enum + one property per parameter.
 
-    Idempotent and safe on both freshly created and reloaded objects, so sources
-    saved before the extra waveforms existed pick up the new selectable families
-    and parameter properties. Parameters are stored in SI with the catalogue
-    defaults and edited through the task panel in display units.
+    Idempotent and safe on both freshly created and reloaded objects.
+    Parameters are stored in SI with the catalogue defaults and edited through
+    the task panel in display units.
     """
     enum_prop = excitation_prop(index)
     if not hasattr(obj, enum_prop):
@@ -233,13 +232,6 @@ def ensure_object_props(obj, index=0):
         )
         setattr(obj, enum_prop, EXCITATION_LABELS)
         setattr(obj, enum_prop, EXCITATION_LABELS[0])
-    else:
-        # Refresh the allowed options (older docs only offered Gaussian Pulse),
-        # preserving the current selection.
-        current = str(getattr(obj, enum_prop))
-        setattr(obj, enum_prop, EXCITATION_LABELS)
-        setattr(obj, enum_prop,
-                current if current in EXCITATION_LABELS else EXCITATION_LABELS[0])
 
     for key in PROP_FOR_KEY:
         prop = prop_for_key(key, index)
