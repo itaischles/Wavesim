@@ -1,4 +1,4 @@
-[Contents](README.md) · Previous: [11 Results and post-processing](11-results.md) · Next: [Appendix A: Advanced features](a-advanced-features.md)
+[Contents](README.md) · Previous: [11 Results and post-processing](11-results.md) · Next: [13 Chaining simulations](13-chaining.md)
 
 # 12 How the workbench uses the solver
 
@@ -145,4 +145,4 @@ their entries and keep the old numbers. The scripting function `load_results`
 rebuilds the whole group from any finished run folder ([Section C.1](c-scripting-and-agent-bridge.md#c1-the-scripting-api)). Anything
 else is read in Python ([Appendix B](b-run-files.md)).
 
-[Contents](README.md) · Previous: [11 Results and post-processing](11-results.md) · Next: [Appendix A: Advanced features](a-advanced-features.md)
+[Contents](README.md) · Previous: [11 Results and post-processing](11-results.md) · Next: [13 Chaining simulations](13-chaining.md)

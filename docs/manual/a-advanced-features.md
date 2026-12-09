@@ -1,4 +1,4 @@
-[Contents](README.md) · Previous: [12 How the workbench uses the solver](12-workbench-and-solver.md) · Next: [Appendix B: Files a run writes](b-run-files.md)
+[Contents](README.md) · Previous: [13 Chaining simulations](13-chaining.md) · Next: [Appendix B: Files a run writes](b-run-files.md)
 
 # Appendix A: Advanced features
 
@@ -197,4 +197,4 @@ linear network, and the matrix there is not to be trusted.
 > ([Section C.3](c-scripting-and-agent-bridge.md#c3-the-results-exporter)). A document that contains a SPICE-driven port is refused, because a
 > circuit-driven source cannot be silenced between runs.
 
-[Contents](README.md) · Previous: [12 How the workbench uses the solver](12-workbench-and-solver.md) · Next: [Appendix B: Files a run writes](b-run-files.md)
+[Contents](README.md) · Previous: [13 Chaining simulations](13-chaining.md) · Next: [Appendix B: Files a run writes](b-run-files.md)

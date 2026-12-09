@@ -22,9 +22,21 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
   Ports and task-panel or result-window images, and its skills cover the
   magnetostatic setup, physics and results. Sweeps add capacitance and
   inductance matrix entries to `results.csv`.
+- Chained simulations: a **Chain** document runs several simulation documents
+  together, in one solver process and on one time step, joined at their ports
+  through a circuit of wires, resistors, inductors and capacitors written as a
+  SPICE netlist ([manual chapter 13](docs/manual/13-chaining.md)). Lumped and
+  Waveguide Ports gain a *Chain interface* drive, the workbench a Wavesim Chain
+  toolbar and menu, and the solver `Chain`, `LinearNetwork` and a netlist
+  parser, with `runner.py --chain`. The scripting API (version 4) and the AI
+  agent have matching chain functions and tools.
 
 ### Changed
 
+- A Waveguide Port driven by a circuit now presents its own resistance,
+  `circuit_resistance`, to the circuit instead of the line's reference
+  impedance. It differs from `Z_ref` by the port sheet's same-step feedback,
+  which the circuit now solves together with the fields (see Fixed).
 - The user manual is now a set of Markdown chapters in `docs/manual/`, with
   its figures in `docs/manual/images/`, so it reads on GitHub and is kept up
   to date with the code. It has no version number of its own.
@@ -59,6 +71,15 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ### Fixed
 
+- A Waveguide Port driven by a low-impedance circuit (a short or a few ohms on
+  a coax) no longer goes unstable on fine or cubic meshes. The port read its
+  face voltage from the previous step, which made a feedback loop that grew at
+  the grid's own frequency once c·dt/h exceeded about 0.3; the circuit is now
+  solved in the same step as the port's sheet. Reflection coefficients are
+  unchanged.
+- Lumped and Waveguide Ports compiled before the time step changed (a
+  conformal run shortening its step, or a chain setting a shared one) now
+  re-time themselves before the first step.
 - Subpixel smoothing now treats permeability like permittivity. A cell cut by
   a magnetic body's surface used to take the volume-weighted mean of μ in
   every direction, which overstates μ for flux crossing the surface. On a

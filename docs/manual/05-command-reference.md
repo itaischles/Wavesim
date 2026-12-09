@@ -2,13 +2,15 @@
 
 # 5 Command reference
 
-The workbench adds two toolbars and one menu. The main toolbar, **Wavesim**,
+The workbench adds three toolbars and one menu. The main toolbar, **Wavesim**,
 holds 23 buttons in five groups separated in the order they are used: set up
 the model, drive it, measure it, run it, configure it ([Figure 1.1](01-introduction.md#figure-1-1)). The second
 toolbar, **Wavesim Cross Section**, occupies its own row below the first; it
-cuts the model open for inspection and changes nothing in it ([Section 5.6](#56-the-cross-section-toolbar)). The
+cuts the model open for inspection and changes nothing in it ([Section 5.6](#56-the-cross-section-toolbar)). The third,
+**Wavesim Chain**, works on chain documents, which run several simulations
+together ([Section 5.7](#57-the-chain-toolbar)). The
 **Wavesim** menu lists the same commands, the two cross-section buttons
-included.
+included, and the chain commands under **Wavesim → Chain**.
 
 Four rules hold for every button:
 
@@ -257,6 +259,24 @@ grid plane on the cut axis is drawn; switching the cut off hides all three. The
 first cut in a document is normal to Z, through the middle of the domain. Axis,
 position and Flip can be set before the cut is switched on, and are stored with
 the document.
+
+## 5.7 The chain toolbar
+
+The chain toolbar creates and runs **chains**: several simulation documents
+run together, joined at their chain-interface ports through a circuit
+([Chapter 13](13-chaining.md)). Except for <kbd>New Chain</kbd>, its buttons
+need a chain document to be active.
+
+<a id="table-5-7"></a>
+*Table 5.7: The chain toolbar.*
+
+| | Button and its tooltip |
+|:-:|---|
+| <img src="../../Resources/icons/chain_new.svg" width="24" alt=""> | **New Chain**<br>“Create a chain document: several simulation documents run together, joined at their chain-interface ports through a circuit” |
+| <img src="../../Resources/icons/chain_member.svg" width="24" alt=""> | **Add Chain Member**<br>“Add simulation documents (.FCStd) to the chain” |
+| <img src="../../Resources/icons/chain.svg" width="24" alt=""> | **Edit Chain**<br>“Members, wiring, circuit and run settings of the chain” |
+| <img src="../../Resources/icons/chain_run.svg" width="24" alt=""> | **Run Chain**<br>“Voxelise every member and run them together, joined by the chain's circuit” |
+| <img src="../../Resources/icons/chain.svg" width="24" alt=""> | **Load Chain Results**<br>“Load the last chain run's results into the chain document, and into each member document that is open” |
 
 **The cut itself.** Each visible solid is cut into a closed solid, with a
 capped face where the plane passed, so a cut conductor reads as metal rather

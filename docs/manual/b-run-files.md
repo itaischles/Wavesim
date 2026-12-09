@@ -80,4 +80,52 @@ after <kbd>Refresh Results</kbd>, a `partial` folder. Both are deleted when the
 finished run's results have been loaded; after a cancelled or failed run, the
 last `partial` folder stays, for the tree that still shows it.
 
+**Ports in a chain.** A port whose drive is <kbd>Chain interface</kbd>
+([Chapter 13](13-chaining.md)) is written to `job.json` with
+`drive: "chain"` and its `interface` name, in its `lumped_ports` or
+`waveguide_ports` entry; its `summary.json` entry repeats both and adds
+`chained`, true when the run was a chain run.
+
+## B.1 A chain run's files
+
+A chain run writes one folder, `<results folder>\<chain document>\chain`, with
+a run folder per member inside it, named after the member:
+
+```
+chain\
+├─ chain.json        the chain job
+├─ circuit.cir       the netlist, SPICE syntax
+├─ results.npz       the interfaces and the recorded nodes
+├─ summary.json
+├─ filter\           a member's run folder: job.json, materials.npz,
+└─ feed\             results.npz, summary.json, as above
+```
+
+**`chain.json`** gives `chain_version` (1); the `members`, each a `name` and
+its `workdir` relative to the chain folder; the `netlist` file; one `ports`
+entry per interface, naming its `member`, `interface` and the netlist nodes it
+sits on, `plus` and `minus`; and, optionally, `max_time` in seconds (else the
+longest member's own), the `circuit_backend` (`auto`; `linear` is the built-in
+one) and the `save_nodes` whose voltages to record.
+
+**The member folders** are ordinary run folders, and their `summary.json` adds
+a `chain` block: the chain folder, the member's name and `dt_requested`, the
+member's own time step before the chain set the shared one.
+
+**The chain folder's `results.npz`** uses a run folder's names (Table B.1): each
+interface's voltage and current as `lumped_kv_*` and `lumped_ki_*`, named
+`<member>.<interface>` under `lumped_ports` in `summary.json`, and each
+recorded node's voltage as `voltage_k_*`, named `V(<node>)` under `voltages`.
+The chain's **`summary.json`** carries `ok`, `chain: true`, `dt`, `steps`,
+`sim_time_s`, `wall_time_s`, the `circuit_backend` used, the `members` with
+their `dt_requested` and grid sizes, and the `interfaces`, each with its
+nodes, its `kind` (`lumped` or `waveguide`) and the `resistance` it presents
+to the circuit. A failed chain run writes `ok: false` and the `error` here.
+
+The chain folder runs without FreeCAD:
+
+```
+<solver-python> solver\runner.py --chain "<results folder>\<chain document>\chain"
+```
+
 [Contents](README.md) · Previous: [Appendix A: Advanced features](a-advanced-features.md) · Next: [Appendix C: Scripting and the Agent bridge](c-scripting-and-agent-bridge.md)

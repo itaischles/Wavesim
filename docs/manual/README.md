@@ -24,6 +24,7 @@ examples of [Chapter 4](04-quick-start.md).
 10. [Magnetostatic simulations](10-magnetostatic.md)
 11. [Results and post-processing](11-results.md)
 12. [How the workbench uses the solver](12-workbench-and-solver.md)
+13. [Chaining simulations](13-chaining.md)
 
 Appendices
 
