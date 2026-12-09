@@ -100,10 +100,11 @@ job.json schema
                        "bounds": [a0,a1,b0,b1], # optional in-plane subset (solver
                                                 # metres, transverse slice order);
                                                 # absent = the whole face
-                       "drive": "waveform"|"spice",
+                       "drive": "waveform"|"spice"|"chain",
                        "excitation": {"type":.., ...},   # drive "waveform"
                        "netlist": "<path>", "nodes": ["port1p","0"],
-                       "sign": 1.0, "uic": false}, ...], # drive "spice"
+                       "sign": 1.0, "uic": false,        # drive "spice"
+                       "interface": "<name>"}, ...],     # drive "chain"
                        # A waveguide port face carries NO PML and NO PEC: the port is
                        # the boundary (see "Waveguide ports" below). SEVERAL entries may
                        # share one face -- that is how a multi-conductor port
@@ -129,10 +130,11 @@ job.json schema
         {"name":.., "p0":[x,y,z], "p1":[x,y,z],
          "resistance":50.0, "inductance":.., "capacitance":..,  # each optional
          "topology":"series"|"parallel",
-         "drive":"none"|"voltage"|"current"|"spice",
+         "drive":"none"|"voltage"|"current"|"spice"|"chain",
          "excitation": {"type":.., ...},      # only when drive is voltage/current
          "netlist":"<path>", "nodes":["port1p","0"],  # only when drive == "spice"
-         "sign":1.0, "uic":false}, ...],
+         "sign":1.0, "uic":false,
+         "interface":"<name>"}, ...],         # only when drive == "chain"
                       # One wavesim_solver.sources.LineSource each: the given branches
                       # wired between the two terminals, optionally in company
                       # with an ideal voltage (Thevenin) or current (Norton)
@@ -469,6 +471,39 @@ in **parallel** with it, which moves with the mesh and is only fixable by meshin
 and two elements sharing a line inject sequentially rather than as one solved
 circuit, each then adding its own ``kappa/2`` in series — a single entry with a
 ``topology`` network is the way to put two branches on one gap.
+
+Chained runs
+------------
+``runner.py --chain <chaindir>`` steps several member jobs in lock-step, their
+ports joined by one circuit (:class:`wavesim_solver.chain.Chain`). A member is
+an ordinary job folder; a port that joins the chain has ``drive: "chain"`` and
+an ``interface`` name (default: the port's ``name``) in its ``lumped_ports`` or
+``waveguide_ports`` entry. Run on its own (``runner.py <workdir>``) such a
+port is an open circuit (lumped) or a matched absorber (waveguide).
+``<chaindir>/chain.json``::
+
+    {
+      "chain_version": 1,
+      "members": [{"name": "A", "workdir": "A"}, ...],  # relative to chaindir
+      "netlist": "circuit.cir",          # the interconnect, SPICE syntax
+      "ports": [{"member": "A", "interface": "P1",
+                 "plus": "n1", "minus": "0"}, ...],  # netlist nodes per port
+      "max_time": 2e-9,                  # optional, seconds; or "steps";
+                                         # else the longest member's own
+      "circuit_backend": "auto",         # optional; "linear" is built in
+      "save_nodes": ["n1", ...]          # optional node voltages to record
+    }
+
+Every interface named by a member must be wired here and vice versa. The
+netlist is a SPICE deck whose first line is its title; v1 reads wires (shared
+node names), R, L and C (:mod:`wavesim_solver.netlist`). All members run on the
+smallest of their CFL steps; each one's step count and snapshot cadence keep
+its own simulated time. Each member folder gets its usual ``results.npz`` /
+``summary.json`` (with ``summary["chain"]``); the chain folder gets
+``results.npz`` with ``iface_<k>v_*`` / ``iface_<k>i_*`` per wired port (its
+own V/I record) and ``node_<k>_*`` per saved node, and a ``summary.json``
+listing ``members``, ``interfaces`` and ``nodes``. A failure writes ``{"ok":
+false, "error": ...}`` to the chain folder's ``summary.json``.
 """
 
 import json
@@ -977,8 +1012,8 @@ def _interior_position(normal, position, grid):
     return float(coords[k_interior]) if k_interior != k else position
 
 
-def _solve_all_modes(ws, np, grid, job):
-    """Solve the TEM modes of every waveguide-port plane (either drive).
+def _solve_all_modes(ws, np, grid, job, chain_terminal=None):
+    """Solve the TEM modes of every waveguide-port plane (any drive).
 
     Returns ``(waveguide_ports, mode_arrays, mode_meta)``:
 
@@ -1011,7 +1046,8 @@ def _solve_all_modes(ws, np, grid, job):
     mode_only = bool(job.get("mode_only", False))
 
     # Every plane needing a mode solve, tagged with its drive.
-    planes = [("spice" if t.get("drive") == "spice" else "waveguide", t)
+    planes = [(t.get("drive") if t.get("drive") in ("spice", "chain")
+               else "waveguide", t)
               for t in job.get("waveguide_ports") or []]
 
     waveguide_ports = []
@@ -1033,9 +1069,9 @@ def _solve_all_modes(ws, np, grid, job):
         # a low-face WaveguidePort needs a cell at k-1).
         position = _interior_position(normal, float(t.get("position", 0.0)), grid)
 
-        # Characteristic frequency/amplitude for the results tree. A SPICE-driven
-        # port has no waveform (the circuit drives it), so it carries none.
-        if kind == "spice":
+        # Characteristic frequency/amplitude for the results tree. A circuit-
+        # driven port has no waveform (the circuit drives it), so it carries none.
+        if kind in ("spice", "chain"):
             fmax, amplitude = 0.0, 1.0
         else:
             exc_spec = t.get("excitation") or {}
@@ -1208,12 +1244,17 @@ def _solve_all_modes(ws, np, grid, job):
         # sheets may share one face: they superpose on the ghost H plane, which
         # is how a multi-conductor port launches a superposition of modes. A
         # SPICE drive sets the launch from its circuit; a missing netlist leaves
-        # the sheet a pure absorber, so the face is still terminated.
+        # the sheet a pure absorber, so the face is still terminated. A chain
+        # drive takes its circuit from the chain run; run standalone it is a
+        # matched absorber too.
         waveform = circuit = None
         if kind == "spice":
             netlist = _netlist_or_skip(entry["name"], t)
             if netlist is not None:
                 circuit = ws.SpiceCircuit(netlist=netlist, **_spice_kwargs(job, t))
+        elif kind == "chain":
+            if chain_terminal is not None:
+                circuit = chain_terminal(_interface_name(t, entry["name"]))
         else:
             waveform = _build_waveform(ws, t)
         waveguide_ports.append(
@@ -2088,17 +2129,24 @@ def _spice_kwargs(job, e):
             "uic": bool(e.get("uic", False))}
 
 
+def _interface_name(entry, name):
+    """The chain interface a ``drive: "chain"`` port entry belongs to."""
+    return str(entry.get("interface") or name)
+
+
 # --------------------------------------------------------------------------- #
 # Lumped R/L/C ports — one LineSource per lumped_ports entry
 # --------------------------------------------------------------------------- #
 
-def _build_lumped_ports(ws, job):
+def _build_lumped_ports(ws, job, chain_terminal=None):
     """Build the line element of each ``lumped_ports`` entry.
 
     A :class:`wavesim_solver.sources.LineSource` for an R/L/C network and/or an
     analytic drive, or for ``drive: "spice"`` one whose circuit is a
     :class:`wavesim_solver.circuit.SpiceCircuit` (a missing netlist skips the
-    port with a note).
+    port with a note). For ``drive: "chain"`` the circuit is the chain
+    terminal of the entry's ``interface``; without a chain (*chain_terminal*
+    None) the port is left out, which is an open circuit.
     Returns a list of ``(name, port, entry)`` -- the job entry travels with the
     port so the summary can report the network without reaching into the
     solver object's internals. An entry with neither a branch nor a drive is
@@ -2115,6 +2163,15 @@ def _build_lumped_ports(ws, job):
                 for key in ("resistance", "inductance", "capacitance")
                 if e.get(key) is not None}
         drive = str(e.get("drive", "none"))
+        if drive == "chain":
+            if chain_terminal is None:
+                _emit_status("Lumped port '{}' is a chain interface; run on its "
+                             "own it is left open.".format(name))
+                continue
+            ports.append((name, ws.LineSource(
+                p0=tuple(e["p0"]), p1=tuple(e["p1"]),
+                circuit=chain_terminal(_interface_name(e, name))), e))
+            continue
         if drive == "spice":
             netlist = _netlist_or_skip(name, e)
             if netlist is None:
@@ -2154,6 +2211,125 @@ def run_job(workdir):
     Writes ``results.npz`` and ``summary.json`` into *workdir* and returns the
     summary dict. Designed to be importable and called directly by a long-lived
     worker process (which amortises the numba JIT warmup across many jobs).
+    """
+    run = prepare_run(workdir)
+    if isinstance(run, dict):           # a static or mode-only job, done
+        return run
+
+    n_steps = run.n_steps
+    # Throttle progress output: an update per ~1% of the run plus the final step
+    # is plenty for a smooth bar without flooding the pipe on long runs.
+    progress_every = max(1, n_steps // 100)
+    _emit_progress(0, n_steps)
+
+    # FreeCAD can ask for the results so far while the run goes (see
+    # _PartialResults); the check is a clock read per step and a file stat at
+    # most a few times a second.
+    partial = _PartialResults(workdir)
+    t0 = time.perf_counter()
+
+    def callback(_sim, n):
+        done = n + 1
+        if done % progress_every == 0 or done == n_steps:
+            _emit_progress(done, n_steps)
+        if done < n_steps and partial.requested():
+            partial.write(done, lambda: run.collect(
+                False, time.perf_counter() - t0, done))
+
+    _emit_status("Running FDTD simulation on {} ({} time steps)...".format(
+        _backend_label(run.sim.backend), n_steps))
+    run.sim.run(n_steps, callback=callback)
+    wall_time = time.perf_counter() - t0
+    # Whatever a mid-run request left behind goes before the final results
+    # land, so a finished run folder holds what it always did.
+    partial.discard()
+    return finish_run(run, wall_time)
+
+
+def _backend_label(backend):
+    """How the progress window names a backend."""
+    return {
+        "cuda": "CUDA GPU (float32)",
+        "numba": "Numba (multicore CPU)",
+        "numpy": "NumPy (reference)",
+    }.get(backend, backend)
+
+
+class _Run(object):
+    """A full-wave job built and ready to step (see :func:`prepare_run`).
+
+    ``sim`` is the Simulation, ``n_steps`` the run length on the grid's current
+    ``dt`` and ``collect(final, wall_time, steps_done=None)`` returns
+    ``(result_arrays, summary)`` from what the monitors hold right now.
+    """
+
+    def __init__(self, workdir, job, sim, dt_job, snapshot_monitors,
+                 voxel_summary, closers):
+        self.workdir = workdir
+        self.job = job
+        self.sim = sim
+        self.dt_job = float(dt_job)
+        self._snapshots = [(mon, mon.every_N_steps) for mon in snapshot_monitors]
+        self.voxel_summary = voxel_summary
+        self._closers = closers
+        self.collect = None
+        self.chain_summary = None
+        self.n_steps = int(job["steps"])
+        self.sync_steps()
+
+    def sync_steps(self):
+        """Fit ``n_steps`` and the snapshot cadence to the grid's ``dt``.
+
+        The job sized itself in steps of the CFL dt; a shorter step (conformal
+        stability, a chain's shared step) keeps its simulated time and its
+        snapshot cadence in seconds, not in steps.
+        """
+        dt = float(self.sim.grid.dt)
+        ratio = self.dt_job / dt
+        self.n_steps = int(math.ceil(int(self.job["steps"]) * ratio - 1e-9))
+        for mon, every in self._snapshots:
+            mon.every_N_steps = max(1, int(round(every * ratio)))
+        if dt != self.dt_job:
+            self.voxel_summary["dt_requested"] = self.dt_job
+
+    def close(self):
+        """Release what the ports hold (ngspice instances)."""
+        for port in self._closers:
+            try:
+                port.close()
+            except Exception:
+                pass
+
+
+def finish_run(run, wall_time):
+    """Write ``results.npz`` + ``summary.json`` for a stepped run; return the
+    summary."""
+    import numpy as np
+
+    result_arrays, summary = run.collect(True, wall_time)
+    if run.chain_summary is not None:
+        summary["chain"] = run.chain_summary
+    # SPICE drives: tear down ngspice now the records are copied out.
+    run.close()
+    np.savez(os.path.join(run.workdir, "results.npz"), **result_arrays)
+    with open(os.path.join(run.workdir, "summary.json"), "w",
+              encoding="utf-8") as handle:
+        json.dump(summary, handle, indent=2)
+    return summary
+
+
+def prepare_run(workdir, chain_terminal=None):
+    """Build the simulation described by ``<workdir>/job.json``.
+
+    Returns a :class:`_Run` ready to step. A job with nothing to step (a
+    static solve, a mode-only request) is finished here instead, its results
+    written, and its summary dict returned.
+
+    *chain_terminal* is ``chain_terminal(name) -> ChainTerminal`` for a member
+    of a chain run (:func:`run_chain`): each port with ``drive: "chain"`` is
+    built on the terminal for its ``interface``. Without it such a port runs
+    standalone: a lumped one is left out (an open circuit), a waveguide one is
+    a matched absorber.
     """
     import numpy as np
 
@@ -2356,7 +2532,7 @@ def run_job(workdir):
     # setup, so the waveguide-port boundaries exist for the Simulation below and a
     # mode-only request can return without building the time loop.
     waveguide_ports, mode_arrays, mode_meta = _solve_all_modes(
-        ws, np, grid, job
+        ws, np, grid, job, chain_terminal
     )
     modal_boundaries = [port for _si, _name, port in waveguide_ports]
 
@@ -2424,7 +2600,7 @@ def run_job(workdir):
     # Lumped ports: an R/L/C network solved analytically, or a SPICE netlist on
     # the same line. Kept aside for the same reason -- each records the port
     # V(t)/I(t) saved after the run.
-    lumped_ports = _build_lumped_ports(ws, job)
+    lumped_ports = _build_lumped_ports(ws, job, chain_terminal)
     sources.extend(port for _name, port, _entry in lumped_ports)
 
     # Monitors. Probes and snapshots are point/plane recorders
@@ -2535,48 +2711,16 @@ def run_job(workdir):
                 "costs accuracy.".format(requested, used, requested,
                                          voxel_summary["clamped_faces"]))
 
-    n_steps = int(job["steps"])
+    closers = ([port for _si, _name, port in waveguide_ports]
+               + [port for _n, port, e in lumped_ports
+                  if e.get("drive") == "spice"])
+    run = _Run(workdir, job, sim, dt_requested, snapshot_solver_monitors,
+               voxel_summary, closers)
     if float(grid.dt) != dt_requested:
-        # The job sized itself in steps of the CFL dt; keep its simulated time
-        # and its snapshot cadence in seconds, not in steps.
-        ratio = dt_requested / float(grid.dt)
-        n_steps = int(math.ceil(n_steps * ratio - 1e-9))
-        for mon in snapshot_solver_monitors:
-            mon.every_N_steps = max(1, int(round(mon.every_N_steps * ratio)))
-        voxel_summary["dt_requested"] = dt_requested
         _emit_status(
             "Conformal PEC: time step shortened to {:.0%} of the CFL limit for "
             "stability; {:,} steps.".format(float(grid.dt) / dt_requested,
-                                             n_steps))
-
-    # Throttle progress output: an update per ~1% of the run plus the final step
-    # is plenty for a smooth bar without flooding the pipe on long runs.
-    progress_every = max(1, n_steps // 100)
-    _emit_progress(0, n_steps)
-
-    # FreeCAD can ask for the results so far while the run goes (see
-    # _PartialResults); the check is a clock read per step and a file stat at
-    # most a few times a second.
-    partial = _PartialResults(workdir)
-
-    def callback(_sim, n):
-        done = n + 1
-        if done % progress_every == 0 or done == n_steps:
-            _emit_progress(done, n_steps)
-        if done < n_steps and partial.requested():
-            partial.write(done, lambda: _collect(False, time.perf_counter() - t0,
-                                                 done))
-
-    # Replace the last setup STATUS (solver load / TEM mode build) so the dialog
-    # label reflects what is actually happening while the bar advances — naming
-    # the resolved backend so an 'auto' job makes clear whether the GPU is in use.
-    backend_label = {
-        "cuda": "CUDA GPU (float32)",
-        "numba": "Numba (multicore CPU)",
-        "numpy": "NumPy (reference)",
-    }.get(backend, backend)
-    _emit_status("Running FDTD simulation on {} ({} time steps)...".format(
-        backend_label, n_steps))
+                                             run.n_steps))
 
     # --- write results ---------------------------------------------------- #
     def _collect(final, wall_time, steps_done=None):
@@ -2716,6 +2860,7 @@ def run_job(workdir):
         # tuning knob; it comes from the solver so there is one owner of it.
         from wavesim_solver.mode_solver import _SHEET_DIVERGENCE_TOL as _DIV_TOL
         port_meta = []
+        wg_entries = job.get("waveguide_ports") or []
         for si, name, port in waveguide_ports:
             times = np.asarray(port.times)
             result_arrays["port_{}v_times".format(si)] = times
@@ -2723,13 +2868,18 @@ def run_job(workdir):
             result_arrays["port_{}i_times".format(si)] = times
             result_arrays["port_{}i_values".format(si)] = np.asarray(port.currents)
             divergence = getattr(port, "sheet_divergence", None)
-            port_meta.append({
+            drive = str(wg_entries[si].get("drive") or "waveform")
+            meta = {
                 "name": name, "source_index": si, "kind": "waveguide",
-                "drive": "spice" if port.circuit is not None else "waveform",
+                "drive": drive,
                 "reference_impedance": _f(getattr(port, "reference_impedance", None)),
                 "modal_conductance": _f(getattr(port, "modal_conductance", None)),
                 "sheet_divergence": _f(divergence),
-            })
+            }
+            if drive == "chain":
+                meta["interface"] = _interface_name(wg_entries[si], name)
+                meta["chained"] = port.circuit is not None
+            port_meta.append(meta)
             if final and divergence is not None and divergence > _DIV_TOL:
                 _emit_status(
                     "Port '{}': the injected modal sheet has a transverse "
@@ -2752,6 +2902,8 @@ def run_job(workdir):
             meta = {"name": name, "drive": str(cfg.get("drive", "none"))}
             if meta["drive"] == "spice":
                 meta["netlist"] = os.path.basename(str(cfg.get("netlist", "")))
+            elif meta["drive"] == "chain":
+                meta["interface"] = _interface_name(cfg, name)
             else:
                 meta["topology"] = str(cfg.get("topology", "series"))
             for key in ("resistance", "inductance", "capacitance"):
@@ -2774,7 +2926,7 @@ def run_job(workdir):
         summary = {
             "ok": True,
             "dt": float(grid.dt),
-            "steps": n_steps,
+            "steps": run.n_steps,
             "wall_time_s": wall_time,
             "Nx": int(grid.Nx), "Ny": int(grid.Ny), "Nz": int(grid.Nz),
             "backend": sim.backend,
@@ -2824,31 +2976,180 @@ def run_job(workdir):
         if not final:
             summary["partial"] = {
                 "steps_done": int(steps_done),
-                "steps_total": n_steps,
+                "steps_total": run.n_steps,
                 "sim_time_s": float(grid.time_step * grid.dt),
             }
         return result_arrays, summary
 
+    run.collect = _collect
+    return run
+
+
+# --------------------------------------------------------------------------- #
+# Chained runs — several member jobs stepped in lock-step through a circuit
+# --------------------------------------------------------------------------- #
+
+CHAIN_VERSION = 1
+
+
+def _load_chain(chaindir):
+    """Read ``chain.json`` from *chaindir* and check its version."""
+    with open(os.path.join(chaindir, "chain.json"), "r", encoding="utf-8") as handle:
+        spec = json.load(handle)
+    version = int(spec.get("chain_version", 0))
+    if version != CHAIN_VERSION:
+        raise ValueError(
+            "chain.json has chain_version {}; this runner reads {}.".format(
+                version, CHAIN_VERSION))
+    return spec
+
+
+def run_chain(chaindir):
+    """Run the chained simulation described by ``<chaindir>/chain.json``.
+
+    Every member is an ordinary full-wave job folder (``job.json`` +
+    ``materials.npz``), prepared exactly as :func:`run_job` would, except that
+    its ``drive: "chain"`` ports are built on the chain circuit's terminals.
+    All members then step in lock-step on one shared ``dt`` (the smallest of
+    theirs). Each member writes its own ``results.npz`` / ``summary.json`` into
+    its folder, as a standalone run does; the chain folder gets the circuit's
+    view: every interface's V(t)/I(t) and the recorded node voltages.
+
+    Returns the chain-level summary.
+    """
+    import numpy as np
+
+    spec = _load_chain(chaindir)
+    _ensure_solver_importable()
+    _emit_status("Loading solver (first run may compile, please wait)...")
+    import wavesim_solver as ws
+
+    netlist_path = os.path.join(chaindir, spec.get("netlist", "circuit.cir"))
+    netlist = ws.parse_netlist_file(netlist_path)
+    ports = spec.get("ports") or []
+    if not ports:
+        raise ValueError("chain.json wires no ports.")
+    circuit = ws.build_chain_circuit(
+        netlist, [(p["plus"], p["minus"]) for p in ports],
+        backend=str(spec.get("circuit_backend", "auto")),
+        record_nodes=spec.get("save_nodes") or ())
+    index = {}
+    for k, p in enumerate(ports):
+        key = (str(p["member"]), str(p["interface"]))
+        if key in index:
+            raise ValueError("chain.json wires {}.{} twice.".format(*key))
+        index[key] = k
+    used = set()
+
+    def terminals_of(member):
+        def terminal(interface):
+            key = (member, interface)
+            if key not in index:
+                raise ValueError(
+                    "Member '{}' has a chain port '{}' that chain.json does not "
+                    "wire.".format(member, interface))
+            used.add(key)
+            return circuit.terminal(index[key])
+        return terminal
+
+    members = spec.get("members") or []
+    runs = []
+    for n, m in enumerate(members, start=1):
+        name = str(m["name"])
+        _emit_status("Preparing member {}/{}: {}".format(n, len(members), name))
+        run = prepare_run(os.path.join(chaindir, m["workdir"]),
+                          chain_terminal=terminals_of(name))
+        if isinstance(run, dict):
+            raise ValueError("Member '{}' is not a full-wave run; only FDTD "
+                             "simulations can be chained.".format(name))
+        runs.append((name, run))
+    unused = sorted(set(index) - used)
+    if unused:
+        raise ValueError("chain.json wires {}, which no member has as a chain "
+                         "port.".format(", ".join("{}.{}".format(*k)
+                                                  for k in unused)))
+
+    chain = ws.Chain([run.sim for _name, run in runs], circuit)
+    for _name, run in runs:
+        run.sync_steps()
+    if spec.get("max_time") is not None:
+        n_steps = int(math.ceil(float(spec["max_time"]) / chain.dt - 1e-9))
+    elif spec.get("steps") is not None:
+        n_steps = int(spec["steps"])
+    else:
+        n_steps = max(run.n_steps for _name, run in runs)
+    for _name, run in runs:
+        run.n_steps = n_steps
+
+    progress_every = max(1, n_steps // 100)
+    _emit_progress(0, n_steps)
+    partials = [(_PartialResults(run.workdir), run) for _name, run in runs]
     t0 = time.perf_counter()
-    sim.run(n_steps, callback=callback)
+
+    def callback(_chain, n):
+        done = n + 1
+        if done % progress_every == 0 or done == n_steps:
+            _emit_progress(done, n_steps)
+        if done < n_steps:
+            for partial, run in partials:
+                if partial.requested():
+                    partial.write(done, lambda run=run: run.collect(
+                        False, time.perf_counter() - t0, done))
+
+    _emit_status("Running {} chained simulations on {} ({} time steps)...".format(
+        len(runs), _backend_label(runs[0][1].sim.backend), n_steps))
+    chain.run(n_steps, callback=callback)
     wall_time = time.perf_counter() - t0
-    # Whatever a mid-run request left behind goes before the final results
-    # land, so a finished run folder holds what it always did.
-    partial.discard()
+    for partial, _run in partials:
+        partial.discard()
 
-    result_arrays, summary = _collect(True, wall_time)
-    # SPICE drives: tear down ngspice now the records are copied out.
-    spice = ([port for _si, _name, port in waveguide_ports]
-             + [port for _n, port, e in lumped_ports if e.get("drive") == "spice"])
-    for port in spice:
-        try:
-            port.close()
-        except Exception:
-            pass
-    np.savez(os.path.join(workdir, "results.npz"), **result_arrays)
-    with open(os.path.join(workdir, "summary.json"), "w", encoding="utf-8") as handle:
+    # The circuit's view: each interface's own record, keyed by its index.
+    arrays = {}
+    interfaces = []
+    for k, (p, term, (_sim, port)) in enumerate(
+            zip(ports, circuit.terminals, chain.ports)):
+        times = np.asarray(port.times)
+        arrays["iface_{}v_times".format(k)] = times
+        arrays["iface_{}v_values".format(k)] = np.asarray(port.voltages)
+        arrays["iface_{}i_times".format(k)] = times
+        arrays["iface_{}i_values".format(k)] = np.asarray(port.currents)
+        interfaces.append({
+            "member": p["member"], "interface": p["interface"],
+            "plus": p["plus"], "minus": p["minus"],
+            "kind": "waveguide" if isinstance(port, ws.WaveguidePort)
+            else "lumped",
+            "resistance": _f(term.resistance),
+        })
+    nodes = []
+    for k, (name, values) in enumerate(sorted(chain.node_values.items())):
+        arrays["node_{}_times".format(k)] = np.asarray(chain.node_times)
+        arrays["node_{}_values".format(k)] = np.asarray(values)
+        nodes.append({"name": name})
+
+    member_meta = []
+    for (name, run), dt_requested in zip(runs, chain.dt_requested):
+        run.chain_summary = {"chain_dir": os.path.abspath(chaindir),
+                             "member": name, "dt_requested": dt_requested}
+        summary = finish_run(run, wall_time)
+        member_meta.append({
+            "name": name, "workdir": os.path.relpath(run.workdir, chaindir),
+            "dt_requested": dt_requested,
+            "Nx": summary["Nx"], "Ny": summary["Ny"], "Nz": summary["Nz"],
+        })
+    chain.close()
+
+    summary = {
+        "ok": True, "chain": True, "chain_version": CHAIN_VERSION,
+        "dt": float(chain.dt), "steps": n_steps,
+        "sim_time_s": float(chain.time_step * chain.dt),
+        "wall_time_s": wall_time,
+        "circuit_backend": circuit.backend,
+        "members": member_meta, "interfaces": interfaces, "nodes": nodes,
+    }
+    np.savez(os.path.join(chaindir, "results.npz"), **arrays)
+    with open(os.path.join(chaindir, "summary.json"), "w",
+              encoding="utf-8") as handle:
         json.dump(summary, handle, indent=2)
-
     return summary
 
 
@@ -2857,13 +3158,15 @@ def run_job(workdir):
 # --------------------------------------------------------------------------- #
 
 def main(argv):
-    if len(argv) < 2:
-        sys.stderr.write("usage: runner.py <workdir>\n")
+    chain = len(argv) >= 3 and argv[1] == "--chain"
+    if len(argv) < 2 or (argv[1] == "--chain" and not chain):
+        sys.stderr.write("usage: runner.py <workdir>\n"
+                         "       runner.py --chain <chaindir>\n")
         return 2
 
-    workdir = argv[1]
+    workdir = argv[2] if chain else argv[1]
     try:
-        summary = run_job(workdir)
+        summary = run_chain(workdir) if chain else run_job(workdir)
     except Exception as exc:  # report the failure into the workdir, then exit non-zero
         import traceback
         message = "{}: {}".format(type(exc).__name__, exc)

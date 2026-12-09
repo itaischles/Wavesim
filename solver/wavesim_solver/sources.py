@@ -839,6 +839,8 @@ class LineSource(Source):
         self.voltages: list = []
         self.currents: list = []
         self._port: dict | None = None      # quadrature + coefficients, built once
+        self._port_dt: float | None = None  # the dt the compile used
+        self._connected = False             # circuit.connect done (see prepare)
         self._v_prev = 0.0                  # port V at end of previous step (Vⁿ)
 
     # ------------------------------------------------------------------ #
@@ -904,18 +906,21 @@ class LineSource(Source):
         term of the semi-implicit solve, not a series parasitic — the element
         presents ``Z_eq`` to the field, with ``C_cell`` in parallel as background
         (see the class docstring)."""
+        return self._compiled(grid)['kappa']
+
+    def _compiled(self, grid: FDTDGrid) -> dict:
+        """The line's compile, built on first use (no circuit connection)."""
         if self._port is None:
             self._port = self._build_port(grid)
-        return self._port['kappa']
+            self._port_dt = float(grid.dt)
+        return self._port
 
     def spatial_profiles(self, grid: FDTDGrid) -> Dict[str, np.ndarray]:
         """Geometric footprint for inspection: full-grid arrays holding each
         occupied edge's path length dl_a (metres). ``inject`` does not use
         this — the injection is field-dependent."""
-        if self._port is None:
-            self._port = self._build_port(grid)
         out: Dict[str, np.ndarray] = {}
-        for comp, (ii, jj, kk, w, _coef) in self._port['edges'].items():
+        for comp, (ii, jj, kk, w, _coef) in self._compiled(grid)['edges'].items():
             full = np.zeros((grid.Nx, grid.Ny, grid.Nz), dtype=np.float64)
             full[ii, jj, kk] = w
             out[comp] = full
@@ -924,11 +929,50 @@ class LineSource(Source):
     # ------------------------------------------------------------------ #
     # Per-step injection
     # ------------------------------------------------------------------ #
-    def inject(self, grid: FDTDGrid, t: float) -> None:
+    def prepare(self, grid: FDTDGrid) -> None:
+        """Compile the line on *grid* and connect the circuit, if any.
+
+        Runs on its own at every :meth:`inject`. The compile bakes in
+        ``grid.dt`` (κ is ``Σ dt·dl²/(ε·dV)``), so it is redone, and the circuit
+        reconnected, if the step changed before the port's first injection.
+        Call it before the run when the circuit has to know the port's series
+        resistance ``κ/2`` up front (a :class:`~wavesim_solver.chain.Chain`
+        does).
+        """
+        if self._port is not None and grid.dt != self._port_dt:
+            if self.times:
+                raise RuntimeError(
+                    "LineSource: the time step changed after the port started "
+                    "stepping.")
+            self._port = None
+            if self._connected:
+                self.circuit.close()
+                self._connected = False
         if self._port is None:
-            self._port = self._build_port(grid)
-            if self.circuit is not None:
-                self.circuit.connect(0.5 * self._port['kappa'], grid.dt)
+            self._compiled(grid)
+        if self.circuit is not None and not self._connected:
+            self.circuit.connect(0.5 * self._port['kappa'], grid.dt)
+            self._connected = True
+
+    def _line_voltage(self, grid: FDTDGrid) -> float:
+        """Port voltage ``Σ E·dl`` (p0 → p1) on the grid as it stands."""
+        v = 0.0
+        for comp, (ii, jj, kk, w, _coef) in self._port['edges'].items():
+            v += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
+        return v
+
+    def thevenin_voltage(self, grid: FDTDGrid) -> float:
+        """The source voltage the circuit sees this step, ``(Vⁿ + V*)/2``.
+
+        Seen from its circuit, the port is this voltage behind ``κ/2``. Valid
+        after the step's E update and before :meth:`inject`, which hands the
+        same value to ``circuit.advance``.
+        """
+        self.prepare(grid)
+        return 0.5 * (self._v_prev + self._line_voltage(grid))
+
+    def inject(self, grid: FDTDGrid, t: float) -> None:
+        self.prepare(grid)
         edges = self._port['edges']
         kappa = self._port['kappa']
         elem = self._element
@@ -942,9 +986,7 @@ class LineSource(Source):
             Z, v_hist = elem.companion(grid.dt)
 
         # Port voltage before injection: V = Σ E·dl (p0 → p1).
-        v_before = 0.0
-        for comp, (ii, jj, kk, w, _coef) in edges.items():
-            v_before += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
+        v_before = self._line_voltage(grid)
 
         if self.voltage is not None and elem is None:
             # Ideal voltage source: hard-set the line edges so ∫E·dl = Vs(t).
@@ -1406,6 +1448,16 @@ class WaveguidePort:
         widths = _normal_width(grid, normal)
         d_g, d_i = 0.5 * float(widths[self._h_k]), 0.5 * float(widths[self._i_k])
         self._w_ghost, self._w_inner = d_i / (d_g + d_i), d_g / (d_g + d_i)
+        self._setup_timing(grid)
+        self._ready = True
+
+    def _setup_timing(self, grid: FDTDGrid) -> None:
+        """The part of the compile that depends on ``grid.dt``.
+
+        Rerun by :meth:`prepare` when the step changes before the first
+        :meth:`apply` (a conformal stability fix, a chain's shared step).
+        """
+        from wavesim_solver.mode_solver import _launch_time_shift, _normal_width
 
         # Read-back time-shift. The ghost H written here is consumed by the E
         # update as H^{n+½}, so the matched modal voltage must be sampled at
@@ -1417,18 +1469,19 @@ class WaveguidePort:
         # and the DC-exact termination is preserved. ``frequency=None`` keeps the
         # broadband continuum velocity.
         v_ph = self.mode.v_phase if self.mode.v_phase else C0
-        dn = float(_normal_width(grid, normal)[self._h_k])
+        dn = float(_normal_width(grid, self.mode.normal)[self._h_k])
         self._read_tau = _launch_time_shift(grid.dt, dn, v_ph, None) / grid.dt
         self._hist_len = int(np.ceil(max(-self._read_tau, 0.0))) + 2
         self._v_hist = []
         if self.circuit is not None:
+            if getattr(self, "_dt", None) is not None:
+                self.circuit.close()        # connected for the old step
             self.circuit.connect(self.reference_impedance, grid.dt)
-        self._ready = True
+        self._dt = float(grid.dt)
 
     # -- per-step boundary hook (runs between update_H and update_E) ---------- #
     def apply(self, grid: FDTDGrid, t: float) -> None:
-        if not self._ready:
-            self._setup(grid)
+        self.prepare(grid)
         V = 0.0
         for comp, (ii, jj, kk, w) in self._edges.items():
             V += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
@@ -1457,6 +1510,38 @@ class WaveguidePort:
         self.times.append(t)
         self.voltages.append(V)
 
+    def prepare(self, grid: FDTDGrid) -> None:
+        """Compile the port on *grid* and connect the circuit, if any.
+
+        Runs on its own at every :meth:`apply`. If ``grid.dt`` changed since the
+        compile and the port has not stepped yet, the step-dependent part is
+        redone (and the circuit reconnected). Call it before the run when the
+        circuit has to know ``Z_ref`` up front (a
+        :class:`~wavesim_solver.chain.Chain` does).
+        """
+        if not self._ready:
+            self._setup(grid)
+        elif grid.dt != self._dt:
+            if self.times:
+                raise RuntimeError(
+                    "WaveguidePort: the time step changed after the port started "
+                    "stepping.")
+            self._setup_timing(grid)
+
+    def thevenin_voltage(self, grid: FDTDGrid | None = None) -> float:
+        """The source voltage the circuit sees at the next :meth:`apply`, ``2b``.
+
+        Seen from its circuit, the domain is ``2b`` behind ``Z_ref``, with
+        ``b = (V − Z_ref·I)/2`` the wave arriving at the port. Both come from the
+        last complete record (``V`` from :meth:`apply`, ``I`` from
+        :meth:`apply_post_E`), so the value is known as soon as a step's E
+        update is done; zero before the first step. *grid* is unused and
+        accepted for symmetry with :meth:`LineSource.thevenin_voltage`.
+        """
+        if not self.currents:
+            return 0.0
+        return self.voltages[-1] - self.reference_impedance * self.currents[-1]
+
     def _circuit_wave(self, dt: float) -> float:
         """The forward wave the circuit launches this step (see "Circuit drive").
 
@@ -1464,10 +1549,8 @@ class WaveguidePort:
         are one step behind here: ``V`` is appended after this call and ``I`` in
         :meth:`apply_post_E`); zero before the first step.
         """
-        z_ref = self.reference_impedance
-        b = (0.5 * (self.voltages[-1] - z_ref * self.currents[-1])
-             if self.currents else 0.0)
-        return b + z_ref * self.circuit.advance(2.0 * b, dt)
+        v_th = self.thevenin_voltage()
+        return 0.5 * v_th + self.reference_impedance * self.circuit.advance(v_th, dt)
 
     def close(self) -> None:
         """Release the circuit, if any (an ngspice instance)."""

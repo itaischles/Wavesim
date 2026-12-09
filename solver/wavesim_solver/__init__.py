@@ -63,7 +63,13 @@ from wavesim_solver.stability import (
     safe_area_threshold, ensure_stable_threshold, ensure_stable_timestep,
 )
 from wavesim_solver.lumped import LumpedNetwork
-from wavesim_solver.circuit import SpiceCircuit
+from wavesim_solver.circuit import (
+    SpiceCircuit, ChainCircuit, ChainTerminal, LinearNetwork,
+    CHAIN_BACKENDS, build_chain_circuit,
+)
+from wavesim_solver.netlist import (
+    Netlist, parse_netlist, parse_netlist_file, parse_value,
+)
 from wavesim_solver.sources import (
     Waveform, GaussianPulse, Sinusoid,
     Source, PointSource, ArraySource, PlaneSource, GaussianBeam,
@@ -80,6 +86,7 @@ from wavesim_solver.spectrum import (
 )
 from wavesim_solver.update import update_H, update_E
 from wavesim_solver.simulation import Simulation
+from wavesim_solver.chain import Chain
 from wavesim_solver.mode_solver import TEMMode, solve_tem_modes
 
 __version__ = "0.3.0"
@@ -151,6 +158,10 @@ __all__ = [
     "LineSource", "WaveguidePort", "VolumeSource",
     # lumped R/L/C loads, external circuits
     "LumpedNetwork", "SpiceCircuit",
+    # chained simulations: multi-port circuits and their netlists
+    "ChainCircuit", "ChainTerminal", "LinearNetwork", "CHAIN_BACKENDS",
+    "build_chain_circuit", "Netlist", "parse_netlist", "parse_netlist_file",
+    "parse_value", "Chain",
     # monitors
     "FieldProbe", "SnapshotMonitor", "PoyntingMonitor", "EnergyMonitor",
     "DissipationMonitor", "VoltageMonitor", "CurrentMonitor", "circular_path",
