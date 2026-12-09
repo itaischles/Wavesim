@@ -1584,6 +1584,10 @@ def _store_lumped_meta(obj, meta):
     drive = str(meta.get("drive", "none"))
     if drive == "spice":
         text = "SPICE netlist {}".format(meta.get("netlist") or "?")
+    elif drive == "chain":
+        text = "chain interface '{}'{}".format(
+            meta.get("interface") or "?",
+            "" if meta.get("chained") else " (run on its own: open)")
     elif drive != "none":
         text += ", {} drive".format(drive)
 

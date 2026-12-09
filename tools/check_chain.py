@@ -19,8 +19,8 @@ whose waveguide chain port is terminated by a resistor in the same netlist:
   ``V_A - V_B = -R*I_A`` on the mid-step terminal voltages, which are also the
   recorded node voltages;
 * the coax sees the resistor's reflection ``(R - Z_ref)/(R + Z_ref)``;
-* run on its own, a member's chain ports are open (lumped) / matched
-  (waveguide).
+* run on its own, a member's chain ports are open (lumped, still recording
+  its voltage) / matched (waveguide).
 
 **Coax T-junction** (skipped with ``--quick``). Coax arms, each its own
 member, joined at a junction:
@@ -207,8 +207,13 @@ def contract(root):
     solo = os.path.join(root, "solo")
     shutil.copytree(top, solo)
     box = runner.run_job(os.path.join(solo, "boxA"))
-    _check("standalone lumped chain port is left out",
-           not box.get("lumped_ports"))
+    lumped = box.get("lumped_ports") or [{}]
+    _sb, d_box = _load(os.path.join(solo, "boxA"))
+    _check("standalone lumped chain port is an open circuit",
+           lumped[0].get("drive") == "chain"
+           and lumped[0].get("chained") is False
+           and not np.any(d_box["lumped_0i_values"])
+           and np.any(d_box["lumped_0v_values"]))
     coax = runner.run_job(os.path.join(solo, "coax"))
     near = [p for p in coax.get("ports", []) if p["name"] == "W"]
     _check("standalone waveguide chain port is a matched absorber",

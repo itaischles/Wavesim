@@ -479,7 +479,8 @@ ports joined by one circuit (:class:`wavesim_solver.chain.Chain`). A member is
 an ordinary job folder; a port that joins the chain has ``drive: "chain"`` and
 an ``interface`` name (default: the port's ``name``) in its ``lumped_ports`` or
 ``waveguide_ports`` entry. Run on its own (``runner.py <workdir>``) such a
-port is an open circuit (lumped) or a matched absorber (waveguide).
+port is an open circuit (lumped; it still records its voltage) or a matched
+absorber (waveguide).
 ``<chaindir>/chain.json``::
 
     {
@@ -2134,6 +2135,19 @@ def _interface_name(entry, name):
     return str(entry.get("interface") or name)
 
 
+class _OpenCircuit(object):
+    """The circuit of a chain port run on its own: nothing connected."""
+
+    def connect(self, resistance, dt):
+        pass
+
+    def advance(self, v_thevenin, dt):
+        return 0.0
+
+    def close(self):
+        pass
+
+
 # --------------------------------------------------------------------------- #
 # Lumped R/L/C ports — one LineSource per lumped_ports entry
 # --------------------------------------------------------------------------- #
@@ -2145,8 +2159,9 @@ def _build_lumped_ports(ws, job, chain_terminal=None):
     analytic drive, or for ``drive: "spice"`` one whose circuit is a
     :class:`wavesim_solver.circuit.SpiceCircuit` (a missing netlist skips the
     port with a note). For ``drive: "chain"`` the circuit is the chain
-    terminal of the entry's ``interface``; without a chain (*chain_terminal*
-    None) the port is left out, which is an open circuit.
+    terminal for the entry's ``interface``; without a chain (*chain_terminal*
+    None) the port is an open circuit -- still built, so it records its
+    voltage and the ports after it keep their indices.
     Returns a list of ``(name, port, entry)`` -- the job entry travels with the
     port so the summary can report the network without reaching into the
     solver object's internals. An entry with neither a branch nor a drive is
@@ -2164,13 +2179,12 @@ def _build_lumped_ports(ws, job, chain_terminal=None):
                 if e.get(key) is not None}
         drive = str(e.get("drive", "none"))
         if drive == "chain":
-            if chain_terminal is None:
-                _emit_status("Lumped port '{}' is a chain interface; run on its "
-                             "own it is left open.".format(name))
-                continue
+            # Standalone, the port is an open circuit: still built, so it
+            # records its voltage and every later port keeps its index.
+            circuit = (chain_terminal(_interface_name(e, name))
+                       if chain_terminal is not None else _OpenCircuit())
             ports.append((name, ws.LineSource(
-                p0=tuple(e["p0"]), p1=tuple(e["p1"]),
-                circuit=chain_terminal(_interface_name(e, name))), e))
+                p0=tuple(e["p0"]), p1=tuple(e["p1"]), circuit=circuit), e))
             continue
         if drive == "spice":
             netlist = _netlist_or_skip(name, e)
@@ -2328,8 +2342,8 @@ def prepare_run(workdir, chain_terminal=None):
     *chain_terminal* is ``chain_terminal(name) -> ChainTerminal`` for a member
     of a chain run (:func:`run_chain`): each port with ``drive: "chain"`` is
     built on the terminal for its ``interface``. Without it such a port runs
-    standalone: a lumped one is left out (an open circuit), a waveguide one is
-    a matched absorber.
+    standalone: a lumped one is an open circuit (it records its voltage, with
+    zero current), a waveguide one is a matched absorber.
     """
     import numpy as np
 
@@ -2904,6 +2918,7 @@ def prepare_run(workdir, chain_terminal=None):
                 meta["netlist"] = os.path.basename(str(cfg.get("netlist", "")))
             elif meta["drive"] == "chain":
                 meta["interface"] = _interface_name(cfg, name)
+                meta["chained"] = not isinstance(port.circuit, _OpenCircuit)
             else:
                 meta["topology"] = str(cfg.get("topology", "series"))
             for key in ("resistance", "inductance", "capacitance"):

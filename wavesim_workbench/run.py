@@ -192,13 +192,15 @@ def voxelization_progress(parent=None, title="Wavesim",
 
 
 def run_job(workdir, n_steps, parent=None, message="Running FDTD simulation...",
-            busy=False, percent=False):
+            busy=False, percent=False, chain=False):
     """Run the job in *workdir* out-of-process with a progress dialog.
 
     Returns the summary dict on success, or ``None`` if the run was cancelled or
     failed (a console message / dialog explains failures). ``n_steps`` sizes the
     progress bar and must match the job's ``steps``; *message* is the initial
     progress dialog label (e.g. the TEM mode-solve uses its own wording).
+    ``chain=True`` runs a chain folder (``runner.py --chain``); its step count
+    is settled solver-side, and the PROGRESS lines carry it.
 
     The runner streams two kinds of feedback on stdout: ``PROGRESS n/N`` lines
     drive the bar, and ``STATUS <text>`` lines replace the dialog label for the
@@ -318,7 +320,8 @@ def run_job(workdir, n_steps, parent=None, message="Running FDTD simulation...",
     progress.canceled.connect(on_cancel)
     process.finished.connect(on_finished)
 
-    process.start(python_exe, [RUNNER_PATH, workdir])
+    process.start(python_exe, [RUNNER_PATH] + (["--chain"] if chain else [])
+                  + [workdir])
     if not process.waitForStarted(10000):
         progress.close()
         QtWidgets.QMessageBox.critical(
@@ -554,7 +557,7 @@ def _console_outcome(workdir, process):
 
 
 def start_console_run(workdir, on_done, parent=None, title="Wavesim",
-                      percent=False, on_partial=None):
+                      percent=False, on_partial=None, chain=False):
     """Start the job in *workdir* in its own console window and return at once.
 
     The non-blocking sibling of :func:`run_job`: ``console_runner.py`` runs
@@ -566,6 +569,7 @@ def start_console_run(workdir, on_done, parent=None, title="Wavesim",
     task panel or modal dialog is open -- see :func:`_gui_busy`.
 
     *percent* is :func:`run_job`'s: the PROGRESS units are only a bar scale.
+    *chain* runs a chain folder (``runner.py --chain``).
 
     *on_partial(summary, folder)*, if given, makes the run answer
     :func:`request_partial_results`: it is called with each answer (a summary
@@ -608,6 +612,8 @@ def start_console_run(workdir, on_done, parent=None, title="Wavesim",
            "--workdir", workdir, "--title", title]
     if percent:
         cmd.append("--percent")
+    if chain:
+        cmd.append("--chain")
 
     # Breakaway first: if FreeCAD itself sits in a kill-on-close job (started
     # from an IDE or a terminal), the run should not die with it. Not every job

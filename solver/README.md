@@ -231,10 +231,13 @@ circuit pushes into it:
   line's circuit law: the Thevenin pair is the time-centred port voltage `v_mid` behind the discrete
   self-coupling `κ/2`. A resistor netlist injects exactly what
   `LineSource(resistance=R)` does (`tests/test_circuit_drive.py`).
-- **On a face**, `WaveguidePort(mode, circuit=SpiceCircuit(...))`: the domain is
-  `2b` behind `Z_ref` (`b` the arriving wave) and the sheet launches
-  `a = b + Z_ref·I`, so the face stays an exact, PML-free port. A matched
-  generator in the netlist launches half its EMF; a resistor reflects its own Γ.
+- **On a face**, `WaveguidePort(mode, circuit=SpiceCircuit(...))`: the sheet
+  launches `a = b + Z_ref·I` (`b` the arriving wave), so the face stays an
+  exact, PML-free port. The circuit is solved in the same step as the sheet,
+  which keeps a near-short stable on any mesh; its Thevenin resistance is the
+  port's `circuit_resistance`, a term of that solve rather than `Z_ref`. A
+  generator matched to `Z_ref` in the netlist launches half its EMF; a resistor
+  reflects its own Γ.
 
 Nonlinear terminations (diodes, transistors) run through the same path.
 

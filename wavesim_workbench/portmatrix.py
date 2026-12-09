@@ -145,11 +145,15 @@ def spec_ports(spec):
 
     Authoritative: the indices here are the ones the runner will use. Waveguide
     ports come first (matching the runner's own ``planes`` ordering), then
-    lumped ports.
+    lumped ports. A chain interface is not offered: its drive belongs to a
+    Chain, so a sweep can only leave it at its standalone termination (open
+    lumped, matched waveguide), which it does in every run alike.
     """
     ports = []
     for family in (FAMILY_WAVEGUIDE, FAMILY_LUMPED):
         for index, entry in enumerate(spec.get(_SPEC_KEY[family]) or []):
+            if entry.get("drive") == "chain":
+                continue
             ports.append(MatrixPort(
                 family, index,
                 entry.get("name") or "{} port {}".format(
