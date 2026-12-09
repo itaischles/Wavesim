@@ -30,7 +30,9 @@ member, joined at a junction:
   transmission-line theory says for three equal lines in parallel. The third
   arm's far end is then made open, shorted and ``3*Z_ref`` through the
   netlist; its echo comes back through the junction as ``(2/3)*G*(2/3)``
-  with ``G = +1, -1, 1/2``, one round trip later.
+  with ``G = +1, -1, 1/2``, exactly one round trip later (an interface adds
+  no delay). The short is the case that needs the waveguide port's
+  same-step circuit solve: this mesh has ``c*dt/dx ≈ 0.57``.
 * *3D hub* -- a T-shaped coax junction member with three waveguide chain
   ports, an arm on each, against the same T built as one monolithic grid.
   The two matched far ends must read the same pulse, up to the interfaces'
@@ -332,7 +334,7 @@ def check_circuit_tee(root):
             got, delay = echo(a_c)
         want = (2.0 / 3.0) * g_end * (2.0 / 3.0)
         _check("far end {}: echo {:+.3f}".format(label, want),
-               abs(got - want) < 0.05 and abs(delay - trip) <= 4,
+               abs(got - want) < 0.05 and abs(delay - trip) <= 2,
                "{:+.4f} after {} steps (round trip {})".format(got, delay,
                                                                 trip))
 
@@ -401,8 +403,10 @@ def check_hub(root):
             diff = np.abs(v_chain[lag:lag + n] - v_mono[:n])[window]
             return float(np.max(diff)) / peak
 
-        # Each waveguide interface delays the wave by about a step; align on
-        # the main pulse, then judge the pulse and the whole record.
+        # The cut planes shift the arrival by about a step; align on the main
+        # pulse, then judge the pulse and the whole record. The tail's few per
+        # cent are the staircased T's own slow ringing, which the monolithic
+        # grid has too, sampled slightly differently.
         lag = min(range(0, 8), key=lambda l: error(l, pulse))
         err_pulse, err_all = error(lag, pulse), error(lag, slice(None))
         _check("{} arm far end matches the monolithic T".format(arm),

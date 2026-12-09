@@ -258,6 +258,19 @@ def test_every_terminal_needs_a_port():
         ws.Chain([sim], circ)
 
 
+def test_one_member_cannot_hold_both_kinds_in_one_group():
+    """A waveguide port needs its current before its member's E update, a
+    lumped port has its voltage only after it: in one group, in one member,
+    there is no order that works."""
+    circ = ws.LinearNetwork(_net(""), [("a", "0"), ("a", "0")])
+    sim = _coax_sim(_coax(), _launch,
+                    lambda m: ws.WaveguidePort(m, circuit=circ.terminal(0)))
+    sim.add_source(ws.LineSource(circuit=circ.terminal(1),
+                                 p0=(5e-3, 9e-3, 0.06), p1=(5e-3, 9e-3, 0.062)))
+    with pytest.raises(ValueError, match="same circuit group"):
+        ws.Chain([sim], circ)
+
+
 # --------------------------------------------------------------------------- #
 # Waveguide ports
 # --------------------------------------------------------------------------- #

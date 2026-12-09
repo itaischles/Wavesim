@@ -300,15 +300,32 @@ class Simulation:
         """First half of a step: the H and E updates, boundaries and PEC.
 
         Leaves the grid where sources inject: every E update and constraint of
-        this step is done, and the step counter has not moved.
+        this step is done, and the step counter has not moved. Equivalent to
+        :meth:`advance_H` then :meth:`advance_E`.
+        """
+        self.advance_H()
+        return self.advance_E()
+
+    def advance_H(self) -> FDTDGrid:
+        """The H update (and its CPML correction) of this step.
+
+        A :class:`~wavesim_solver.chain.Chain` solves the circuit of its
+        waveguide ports here, before :meth:`advance_E` runs their sheets.
         """
         grid = self.grid
-        t = grid.time_step * grid.dt
 
         # 1-2. H update (+ CPML correction)
         grid = self._update_H(grid)
         if self.cpml is not None:
             grid, self.cpml = self._update_H_pml(grid, self.cpml)
+        self.grid = grid
+        return grid
+
+    def advance_E(self) -> FDTDGrid:
+        """The rest of the field update: boundaries, E (+ CPML), PEC, and the
+        boundaries' post-E hook. Call only after :meth:`advance_H`."""
+        grid = self.grid
+        t = grid.time_step * grid.dt
 
         # 2b. Boundaries — modal impedance-sheet ports set the ghost tangential H
         # here, *between* the H and E updates, so the E update below consumes it.

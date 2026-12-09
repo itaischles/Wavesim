@@ -145,6 +145,12 @@ class ChainCircuit:
     ports : sequence of (str, str)
         For each port, its ``(plus, minus)`` node names in the circuit. Port k
         is reached through ``terminal(k)``.
+
+    A circuit is solved in **groups**: sets of ports no element connects to
+    any other set. A :class:`~wavesim_solver.chain.Chain` solves each group
+    at the point of the step where all its ports' Thevenin voltages exist
+    (:meth:`advance_group`). A backend that cannot split its circuit leaves
+    the default, one group of every port.
     """
 
     #: Name in :data:`CHAIN_BACKENDS`.
@@ -156,6 +162,7 @@ class ChainCircuit:
         if not self.ports:
             raise ValueError("a chain circuit needs at least one port.")
         self.terminals = [ChainTerminal(self, k) for k in range(len(self.ports))]
+        self.groups: List[List[int]] = [list(range(len(self.ports)))]
 
     @property
     def n_ports(self) -> int:
@@ -174,17 +181,43 @@ class ChainCircuit:
         """Build the circuit for the ports' series resistances and the step."""
         raise NotImplementedError
 
-    def advance(self, u: Sequence[float], dt: float) -> np.ndarray:
-        """Advance one step from the ports' Thevenin voltages; return the
-        current into each port."""
+    def advance_group(self, g: int, u: Sequence[float], dt: float) -> np.ndarray:
+        """Advance group *g* one step from its ports' Thevenin voltages (in
+        the order of ``groups[g]``); return the current into each of them."""
         raise NotImplementedError
 
+    def advance(self, u: Sequence[float], dt: float) -> np.ndarray:
+        """Advance every group one step; *u* and the result are per port."""
+        u = np.asarray(u, dtype=np.float64)
+        if u.shape != (self.n_ports,):
+            raise ValueError(
+                f"need {self.n_ports} Thevenin voltages, got shape {u.shape}")
+        out = np.zeros(self.n_ports)
+        for g, ports in enumerate(self.groups):
+            out[ports] = self.advance_group(g, u[ports], dt)
+        return out
+
     def node_voltages(self) -> Dict[str, float]:
-        """The recorded nodes' voltages after the last :meth:`advance`."""
+        """The recorded nodes' voltages after the last solve of their group."""
         return {}
 
     def close(self) -> None:
         """Release whatever the backend holds."""
+
+
+class _Block:
+    """One connected piece of a :class:`LinearNetwork`: its own MNA system."""
+
+    def __init__(self, ports, nodes, elements):
+        self.ports = ports          # port indices, in group order
+        self.nodes = nodes          # node names, sorted
+        self.elements = elements
+        self.ref = "0" if "0" in nodes else nodes[0]
+        self.index = {n: i for i, n in enumerate(x for x in nodes
+                                                 if x != self.ref)}
+        self.lu = None
+        self.reactive = []
+        self.phi: Dict[str, float] = {}
 
 
 class LinearNetwork(ChainCircuit):
@@ -201,9 +234,11 @@ class LinearNetwork(ChainCircuit):
     back-substitution.
 
     Ports in separate simulations share no ground, so the circuit is usually
-    several unconnected pieces. Each piece gets one reference node: ``0`` if
-    the piece has it, else its first node by name. Node voltages are relative
-    to that reference.
+    several unconnected pieces. Each piece that holds a port is one group (see
+    :class:`ChainCircuit`), solved on its own, with one reference node: ``0``
+    if the piece has it, else its first node by name. Node voltages are
+    relative to that reference. Elements in a piece with no port are never
+    driven and are left out.
 
     Parameters
     ----------
@@ -219,6 +254,8 @@ class LinearNetwork(ChainCircuit):
 
     def __init__(self, netlist, ports: Sequence[Tuple[str, str]],
                  record_nodes: Sequence[str] = ()) -> None:
+        from wavesim_solver.netlist import components
+
         super().__init__(ports)
         problems = list(netlist.problems) + list(self.unsupported(netlist))
         if problems:
@@ -228,38 +265,42 @@ class LinearNetwork(ChainCircuit):
         self.netlist = netlist
         self.record_nodes = [str(n).lower() for n in record_nodes]
         self._dt: float | None = None
-        self._lu = None
-        self._phi: Dict[str, float] = {}
+        self._blocks: List[_Block] = []
+        for nodes in components(netlist, self.ports):
+            members = set(nodes)
+            ports_here = [k for k, (p, _m) in enumerate(self.ports)
+                          if p in members]
+            if not ports_here:
+                continue
+            elements = [el for el in netlist.elements if el.nodes[0] in members]
+            self._blocks.append(_Block(ports_here, nodes, elements))
+        self.groups = [b.ports for b in self._blocks]
+        known = set(n for b in self._blocks for n in b.nodes)
+        unknown = [n for n in self.record_nodes if n not in known]
+        if unknown:
+            raise ValueError(
+                f"record_nodes are not connected to any port: {unknown}")
 
     @classmethod
     def unsupported(cls, netlist) -> list:
         return list(netlist.unsupported)
 
     def connect(self, resistances: Sequence[float], dt: float) -> None:
-        from scipy.linalg import lu_factor
-        from wavesim_solver.netlist import components
-
         rs = [float(r) for r in resistances]
         if len(rs) != self.n_ports or not all(r > 0.0 for r in rs):
             raise ValueError(
                 f"need one positive resistance per port ({self.n_ports}), "
                 f"got {resistances!r}")
         self._dt = float(dt)
-        index: Dict[str, int] = {}
-        self._reference: Dict[str, str] = {}
-        for group in components(self.netlist, self.ports):
-            ref = "0" if "0" in group else group[0]
-            for node in group:
-                self._reference[node] = ref
-                if node != ref:
-                    index[node] = len(index)
-        unknown = [n for n in self.record_nodes if n not in self._reference]
-        if unknown:
-            raise ValueError(f"record_nodes not in the circuit: {unknown}")
-        self._index = index
+        for block in self._blocks:
+            self._build(block, rs)
+
+    def _build(self, block: _Block, rs: List[float]) -> None:
+        from scipy.linalg import lu_factor
+
+        index = block.index
         n_v = len(index)
-        size = n_v + self.n_ports
-        a = np.zeros((size, size))
+        a = np.zeros((n_v + len(block.ports),) * 2)
 
         def stamp(n1, n2, g):
             i, j = index.get(n1), index.get(n2)
@@ -271,10 +312,10 @@ class LinearNetwork(ChainCircuit):
                 a[i, j] -= g
                 a[j, i] -= g
 
-        # Reactive elements: (node indices, conductance, kind) for the
-        # per-step history currents; state is each element's last (i, v).
-        self._reactive = []
-        for el in self.netlist.elements:
+        # Reactive elements: node indices, conductance and kind, then the
+        # element's last (current, voltage) for the per-step history source.
+        block.reactive = []
+        for el in block.elements:
             if el.kind == "R":
                 g = 1.0 / el.value
             elif el.kind == "L":
@@ -283,11 +324,12 @@ class LinearNetwork(ChainCircuit):
                 g = 2.0 * el.value / self._dt
             stamp(el.nodes[0], el.nodes[1], g)
             if el.kind != "R":
-                self._reactive.append(
+                block.reactive.append(
                     [index.get(el.nodes[0]), index.get(el.nodes[1]), g, el.kind,
                      0.0, 0.0])
-        for k, ((plus, minus), r) in enumerate(zip(self.ports, rs)):
-            row = n_v + k
+        for row_k, k in enumerate(block.ports):
+            plus, minus = self.ports[k]
+            row = n_v + row_k
             ip, im = index.get(plus), index.get(minus)
             if ip is not None:
                 a[row, ip] += 1.0
@@ -295,54 +337,46 @@ class LinearNetwork(ChainCircuit):
             if im is not None:
                 a[row, im] -= 1.0
                 a[im, row] -= 1.0       # ... and returns at minus
-            a[row, row] = -r
-        self._n_v = n_v
-        self._lu = lu_factor(a)
+            a[row, row] = -rs[k]
+        block.lu = lu_factor(a)
 
-    def _history(self) -> List[float]:
-        """Each reactive element's companion current source for this step,
-        with the element current taken from its first node to its second."""
-        out = []
-        for _i, _j, g, kind, i_prev, v_prev in self._reactive:
-            if kind == "L":
-                out.append(i_prev + g * v_prev)
-            else:
-                out.append(-g * v_prev - i_prev)
-        return out
-
-    def advance(self, u: Sequence[float], dt: float) -> np.ndarray:
+    def advance_group(self, g: int, u: Sequence[float], dt: float) -> np.ndarray:
         from scipy.linalg import lu_solve
 
-        if self._lu is None:
+        block = self._blocks[g]
+        if block.lu is None:
             raise RuntimeError("LinearNetwork.advance before connect.")
         if dt != self._dt:
             raise ValueError(
                 f"the circuit was built for dt={self._dt!r}, stepped with "
                 f"dt={dt!r}")
-        u = np.asarray(u, dtype=np.float64)
-        if u.shape != (self.n_ports,):
-            raise ValueError(
-                f"need {self.n_ports} Thevenin voltages, got shape {u.shape}")
-        z = np.zeros(self._n_v + self.n_ports)
-        z[self._n_v:] = u
-        hist = self._history()
-        for (i, j, _g, _kind, _ip, _vp), h in zip(self._reactive, hist):
+        n_v = len(block.index)
+        z = np.zeros(n_v + len(block.ports))
+        z[n_v:] = u
+        # Each reactive element's companion current source for this step, the
+        # element current taken from its first node to its second.
+        hist = [(ip + g_ * vp) if kind == "L" else (-g_ * vp - ip)
+                for _i, _j, g_, kind, ip, vp in block.reactive]
+        for (i, j, _g, _kind, _ip, _vp), h in zip(block.reactive, hist):
             if i is not None:
                 z[i] -= h
             if j is not None:
                 z[j] += h
-        x = lu_solve(self._lu, z)
-        for el, h in zip(self._reactive, hist):
-            i, j, g = el[0], el[1], el[2]
+        x = lu_solve(block.lu, z)
+        for el, h in zip(block.reactive, hist):
+            i, j, g_ = el[0], el[1], el[2]
             v = (x[i] if i is not None else 0.0) - (x[j] if j is not None else 0.0)
-            el[4] = g * v + h
+            el[4] = g_ * v + h
             el[5] = v
-        self._phi = {n: float(x[self._index[n]]) if n in self._index else 0.0
-                     for n in self.record_nodes}
-        return x[self._n_v:].copy()
+        block.phi = {n: (float(x[block.index[n]]) if n in block.index else 0.0)
+                     for n in self.record_nodes if n in block.nodes}
+        return x[n_v:].copy()
 
     def node_voltages(self) -> Dict[str, float]:
-        return dict(self._phi)
+        out: Dict[str, float] = {}
+        for block in self._blocks:
+            out.update(block.phi)
+        return out
 
 
 def _describe(line) -> str:

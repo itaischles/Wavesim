@@ -1259,19 +1259,31 @@ class WaveguidePort:
         :class:`~wavesim_solver.circuit.SpiceCircuit`. Mutually exclusive with
         ``amplitude``. See "Circuit drive" below.
 
-    **Circuit drive.** Seen from a circuit wired across the plane, the domain is
-    a Thevenin source ``2b`` behind ``Z_ref``, where ``b = (V - Z_ref*I)/2`` is
-    the wave arriving at the port. Each step the circuit gets that pair
-    (:meth:`connect` once with ``Z_ref``, then ``advance(2b, dt)``) and returns
-    the current ``I`` it pushes into the domain; the sheet then launches the
-    forward wave ``a = b + Z_ref*I``, which is what makes the plane carry the
-    circuit's own ``V`` and ``I``. A matched source (EMF ``Vs`` behind
-    ``Z_ref``) therefore launches ``Vs/2`` and reflects nothing, as a real
-    matched generator does, and a resistor ``R`` reflects
-    ``(R - Z_ref)/(R + Z_ref)``. The face stays the port: no PML behind it,
-    exact at DC. ``b`` is taken from the previous step's ``(V, I)`` record, so
-    the circuit sees the field one step late -- a pure delay on a passive
-    reflection, which cannot destabilise the loop.
+    **Circuit drive.** A circuit wired across the plane sets the forward wave
+    ``a`` the sheet launches, chosen so the plane carries the circuit's own
+    ``V`` and ``I``: ``a = b + Z_ref*I`` with ``b = (V - Z_ref*I)/2`` the wave
+    arriving at the port. A matched source (EMF ``Vs`` behind ``Z_ref``)
+    therefore launches ``Vs/2`` and reflects nothing, as a real matched
+    generator does, and a resistor ``R`` reflects ``(R - Z_ref)/(R + Z_ref)``.
+    The face stays the port: no PML behind it, exact at DC.
+
+    The circuit and the sheet are solved **in the same step**, which is what
+    keeps a low-impedance circuit stable. When :meth:`apply` runs, the plane's
+    ``Vⁿ`` and the interior H plane at ``n+½`` are known, and the port current
+    ``Iⁿ`` depends linearly on the ``a`` about to be written to the ghost
+    plane, so ``b = b0 + b1*a`` with ``b1 = −Z_ref·s·w_ghost·g/2`` fixed for
+    the run (``g`` the ghost-plane read-back of the port's own sheet).
+    Eliminating ``a`` turns the port, seen from the circuit, into a Thevenin
+    source ``u = 2*b0/(1 − b1)`` behind ``r = Z_ref*(1 + b1)/(1 − b1)``: the
+    circuit gets ``connect(r, dt)`` once and ``advance(u, dt)`` each step, and
+    returns ``I``; the sheet then launches ``a = (Z_ref*I + b0)/(1 − b1)``.
+    Like ``κ/2`` for a :class:`LineSource`, ``r`` is a term of the solve, not
+    an impedance the domain presents. (Taking ``b`` from the previous step's
+    record instead lets the circuit's reply reach the sheet a step late; for a
+    circuit near a short that doubles the sheet's own voltage feedback, and
+    above ``c·dt/dn ≈ 0.3`` the ghost plane, which runs open loop, then
+    oscillates at the grid scale.) Co-planar peers' sheets are not part of the
+    solve; their small cross-projection lands in the recorded ``I`` only.
     """
 
     def __init__(self, mode, *, amplitude: float = 0.0,
@@ -1298,6 +1310,7 @@ class WaveguidePort:
         self.currents: list = []
         self.modal_conductance: float | None = None   # G, set at setup
         self.reference_impedance: float | None = None  # 1/(s·G), set at setup
+        self.circuit_resistance: float | None = None   # r of the circuit drive
 
     # -- one-time compile ---------------------------------------------------- #
     def _setup(self, grid: FDTDGrid) -> None:
@@ -1448,8 +1461,30 @@ class WaveguidePort:
         widths = _normal_width(grid, normal)
         d_g, d_i = 0.5 * float(widths[self._h_k]), 0.5 * float(widths[self._i_k])
         self._w_ghost, self._w_inner = d_i / (d_g + d_i), d_g / (d_g + d_i)
+        # Circuit drive (see "Circuit drive"): how the port's own sheet moves
+        # the recorded current, and the Thevenin resistance that follows.
+        self._g_self = self._ghost_readback()
+        self._b1 = -0.5 * self.reference_impedance * self._scale \
+            * self._w_ghost * self._g_self
+        self.circuit_resistance = (self.reference_impedance
+                                   * (1.0 + self._b1) / (1.0 - self._b1))
         self._setup_timing(grid)
         self._ready = True
+
+    def _ghost_readback(self) -> float:
+        """The ghost-plane current quadrature of this port's sheet at unit
+        amplitude: ``Σ ĥ · (±ê·dA)`` over the cells both patterns share."""
+        g = 0.0
+        for comp, (ii, jj, kk, w) in self._g_edges.items():
+            if comp not in self._h:
+                continue
+            hi, hj, hk, vals = self._h[comp]
+            sheet = dict(zip(zip(hi.tolist(), hj.tolist(), hk.tolist()),
+                             vals.tolist()))
+            for key, weight in zip(zip(ii.tolist(), jj.tolist(), kk.tolist()),
+                                   np.asarray(w).tolist()):
+                g += sheet.get(key, 0.0) * weight
+        return g
 
     def _setup_timing(self, grid: FDTDGrid) -> None:
         """The part of the compile that depends on ``grid.dt``.
@@ -1476,32 +1511,59 @@ class WaveguidePort:
         if self.circuit is not None:
             if getattr(self, "_dt", None) is not None:
                 self.circuit.close()        # connected for the old step
-            self.circuit.connect(self.reference_impedance, grid.dt)
+            self.circuit.connect(self.circuit_resistance, grid.dt)
         self._dt = float(grid.dt)
 
     # -- per-step boundary hook (runs between update_H and update_E) ---------- #
-    def apply(self, grid: FDTDGrid, t: float) -> None:
-        self.prepare(grid)
+    def _plane_voltage(self, grid: FDTDGrid) -> float:
+        """The modal voltage ``Vⁿ`` of the plane as the grid stands."""
         V = 0.0
         for comp, (ii, jj, kk, w) in self._edges.items():
             V += float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
-        # Modal voltage sampled at n + read_tau (read_tau ≤ 0), by linear
-        # interpolation over the recent history (newest sample = V^n). Reading a
-        # past instant needs only stored samples — no extrapolation. Startup
-        # (history shorter than the offset) clamps to the oldest sample, where
-        # the fields are ~0 and the choice is immaterial.
-        self._v_hist.append(V)
-        if len(self._v_hist) > self._hist_len:
-            del self._v_hist[0]
+        return V
+
+    def _shifted_voltage(self, hist: list) -> float:
+        """The modal voltage sampled at ``n + read_tau`` from *hist*.
+
+        ``read_tau ≤ 0``: linear interpolation over the recent history (newest
+        sample = ``Vⁿ``). Reading a past instant needs only stored samples — no
+        extrapolation. Startup (history shorter than the offset) clamps to the
+        oldest sample, where the fields are ~0 and the choice is immaterial.
+        """
         s = -self._read_tau
         i0 = int(np.floor(s))
         frac = s - i0
-        h = self._v_hist
-        n = len(h)
-        v_shift = ((1.0 - frac) * h[-1 - min(i0, n - 1)]
-                   + frac * h[-1 - min(i0 + 1, n - 1)])
+        n = len(hist)
+        return ((1.0 - frac) * hist[-1 - min(i0, n - 1)]
+                + frac * hist[-1 - min(i0 + 1, n - 1)])
+
+    def _circuit_b0(self, grid: FDTDGrid, V: float, v_shift: float) -> float:
+        """The arriving wave ``b`` if the sheet launched nothing this step.
+
+        Valid between this step's H update and :meth:`apply`: the interior H
+        plane is then at ``n+½`` and the ghost plane's part follows from the
+        sheet this port is about to write (with ``a = 0``).
+        """
+        p_inner = sum(float(np.dot(getattr(grid, comp)[ii, jj, kk], w))
+                      for comp, (ii, jj, kk, w) in self._i_edges.items())
+        amp0 = self._sign * self._scale * v_shift
+        i_half = -self._sign * (self._w_ghost * amp0 * self._g_self
+                                + self._w_inner * p_inner)
+        current = 0.5 * (i_half + self._i_prev)
+        return 0.5 * (V - self.reference_impedance * current)
+
+    def apply(self, grid: FDTDGrid, t: float) -> None:
+        self.prepare(grid)
+        V = self._plane_voltage(grid)
+        self._v_hist.append(V)
+        if len(self._v_hist) > self._hist_len:
+            del self._v_hist[0]
+        v_shift = self._shifted_voltage(self._v_hist)
         if self.circuit is not None:
-            a = self._circuit_wave(grid.dt)
+            b0 = self._circuit_b0(grid, V, v_shift)
+            u = 2.0 * b0 / (1.0 - self._b1)
+            current = self.circuit.advance(u, grid.dt)
+            a = (self.reference_impedance * current + b0) / (1.0 - self._b1)
         else:
             a = self.amplitude * (self.waveform(t) if self.waveform is not None
                                   else 0.0)
@@ -1516,7 +1578,7 @@ class WaveguidePort:
         Runs on its own at every :meth:`apply`. If ``grid.dt`` changed since the
         compile and the port has not stepped yet, the step-dependent part is
         redone (and the circuit reconnected). Call it before the run when the
-        circuit has to know ``Z_ref`` up front (a
+        circuit has to know ``circuit_resistance`` up front (a
         :class:`~wavesim_solver.chain.Chain` does).
         """
         if not self._ready:
@@ -1528,29 +1590,19 @@ class WaveguidePort:
                     "stepping.")
             self._setup_timing(grid)
 
-    def thevenin_voltage(self, grid: FDTDGrid | None = None) -> float:
-        """The source voltage the circuit sees at the next :meth:`apply`, ``2b``.
+    def thevenin_voltage(self, grid: FDTDGrid) -> float:
+        """The source voltage the circuit sees at this step's :meth:`apply`.
 
-        Seen from its circuit, the domain is ``2b`` behind ``Z_ref``, with
-        ``b = (V − Z_ref·I)/2`` the wave arriving at the port. Both come from the
-        last complete record (``V`` from :meth:`apply`, ``I`` from
-        :meth:`apply_post_E`), so the value is known as soon as a step's E
-        update is done; zero before the first step. *grid* is unused and
-        accepted for symmetry with :meth:`LineSource.thevenin_voltage`.
+        Seen from its circuit the port is ``u = 2*b0/(1 − b1)`` behind
+        ``circuit_resistance`` (see "Circuit drive"). Valid after the step's H
+        update and before :meth:`apply`, which hands the same value to
+        ``circuit.advance``.
         """
-        if not self.currents:
-            return 0.0
-        return self.voltages[-1] - self.reference_impedance * self.currents[-1]
-
-    def _circuit_wave(self, dt: float) -> float:
-        """The forward wave the circuit launches this step (see "Circuit drive").
-
-        Reads the arriving wave ``b`` off the previous step's record (both lists
-        are one step behind here: ``V`` is appended after this call and ``I`` in
-        :meth:`apply_post_E`); zero before the first step.
-        """
-        v_th = self.thevenin_voltage()
-        return 0.5 * v_th + self.reference_impedance * self.circuit.advance(v_th, dt)
+        self.prepare(grid)
+        V = self._plane_voltage(grid)
+        hist = (self._v_hist + [V])[-self._hist_len:]
+        b0 = self._circuit_b0(grid, V, self._shifted_voltage(hist))
+        return 2.0 * b0 / (1.0 - self._b1)
 
     def close(self) -> None:
         """Release the circuit, if any (an ngspice instance)."""
