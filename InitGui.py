@@ -28,6 +28,8 @@ class WavesimWorkbench(Gui.Workbench):
 
     # Filled in by Initialize; the cross-section toolbar's commands (see there).
     view_command_list = []
+    # Filled in by Initialize; the chain toolbar's commands.
+    chain_command_list = []
 
     def Initialize(self):
         """Set up commands, toolbars and menus.
@@ -111,6 +113,23 @@ class WavesimWorkbench(Gui.Workbench):
             # goes, and shows that run's results so far.
             add_group("Wavesim_Run", "Wavesim_PortMatrix",
                       "Wavesim_RefreshResults")
+            # Chains: several simulation documents run together, joined at
+            # their chain-interface ports. They work on a chain document rather
+            # than on a simulation, so they get a toolbar of their own (see
+            # chain_command_list); importing the module registers them.
+            try:
+                from wavesim_workbench import chain  # noqa: F401
+                self.chain_command_list = [
+                    "Wavesim_NewChain",
+                    "Wavesim_AddChainMember",
+                    "Wavesim_EditChain",
+                    "Wavesim_RunChain",
+                    "Wavesim_LoadChainResults",
+                ]
+            except Exception as exc:
+                FreeCAD.Console.PrintError(
+                    "Wavesim: failed to load the chain commands ({}: {})\n"
+                    .format(type(exc).__name__, exc))
             # Viewing: cutting the model open on a grid plane. NOT part of
             # command_list -- it gets a toolbar of its own, below (see
             # view_command_list). It changes nothing in the model and runs
@@ -166,6 +185,9 @@ class WavesimWorkbench(Gui.Workbench):
         if self.view_command_list:
             self.appendToolbar("Wavesim Cross Section", self.view_command_list)
             self.appendMenu("Wavesim", self.view_command_list)
+        if self.chain_command_list:
+            self.appendToolbar("Wavesim Chain", self.chain_command_list)
+            self.appendMenu(["Wavesim", "Chain"], self.chain_command_list)
 
     def Activated(self):
         """Called when the user switches to this workbench.

@@ -145,6 +145,68 @@ def start_run(ctx: AgentContext, run_name: str, steps: int | None = None,
             "params_drift": prep["drift"],
             "next": "Poll get_progress('{}') every ~10-30 s.".format(run_id)}
 
+# --------------------------------------------------------------------------- #
+# Chain runs
+# --------------------------------------------------------------------------- #
+
+def start_chain_run(ctx: AgentContext, run_name: str, chain: str | None = None) -> dict:
+    """Validate a chain, export it into a new run folder and launch
+    ``runner.py --chain`` there; returns as soon as the folder exists."""
+    project = ctx.require_project()
+    ctx.guard_modify()
+    report = ctx.call("validate_chain", chain=chain)
+    if not report.get("ok"):
+        raise ToolError("validate_chain found errors; fix them before running:\n- " +
+                        "\n- ".join(report.get("errors", [])))
+    archived = ctx.auto_archive()
+    run_dir = project.new_run_dir(run_name)
+    run_id = project.run_id(run_dir)
+    runs.create_state(run_dir, run_id, kind="chain", mode="chain",
+                      steps=report.get("steps"),
+                      solver=ctx.config().get("backend") or "auto")
+    runs.update_state(run_dir, chain=chain)
+    ctx.set_busy("run", run_id, "exporting")
+    ctx.job_started(run_id)
+
+    def worker():
+        try:
+            try:
+                info = ctx.call("export_chain_job", _timeout=EXPORT_TIMEOUT_S,
+                                chain=chain, workdir=str(run_dir))
+                runs.update_state(run_dir, export_warnings=info.get("warnings", []),
+                                  members=info.get("members"))
+            except Exception as exc:  # noqa: BLE001
+                cancelled = runs.read_state(run_dir).get("cancel_requested")
+                runs.update_state(run_dir, state="cancelled" if cancelled else "failed",
+                                  finished_at=_now(),
+                                  error=None if cancelled else
+                                  "chain export failed: {}".format(exc))
+                return
+            finally:
+                ctx.set_busy(None)
+            if runs.read_state(run_dir).get("cancel_requested"):
+                runs.update_state(run_dir, state="cancelled", finished_at=_now())
+                return
+            try:
+                runs.launch(run_dir, ctx.require("solver_python"), ctx.runner_path(),
+                            "Wavesim chain {}".format(run_id), env=_env(ctx), chain=True)
+            except Exception as exc:  # noqa: BLE001
+                runs.update_state(run_dir, state="failed", finished_at=_now(),
+                                  error="launch failed: {}".format(exc))
+        finally:
+            ctx.job_finished(run_id)
+            try:
+                archive.regenerate_index(project)
+            except Exception:  # noqa: BLE001
+                pass
+
+    threading.Thread(target=worker, name="wavesim-chain-" + run_dir.name,
+                     daemon=True).start()
+    return {"run_id": run_id, "state": "exporting", "run_dir": str(run_dir),
+            "validation": report, "archived_runs": archived.get("archived", []),
+            "next": "Poll get_progress('{}') every ~10-30 s.".format(run_id)}
+
+
 
 def run_progress(ctx: AgentContext, run_id: str) -> dict:
     project = ctx.require_project()

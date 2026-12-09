@@ -48,7 +48,7 @@ import FreeCAD
 
 #: Bumped whenever a registered function's signature or result changes
 #: incompatibly; the MCP server refuses a bridge with a different value.
-API_VERSION = 3
+API_VERSION = 4
 
 
 class ApiError(Exception):

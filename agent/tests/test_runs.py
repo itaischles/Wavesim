@@ -62,6 +62,16 @@ def test_launch_requires_job_json(run_dir):
         runs.launch(run_dir, sys.executable, "runner.py", "t")
 
 
+def test_chain_launch_needs_chain_json_and_passes_the_flag(run_dir):
+    (run_dir / "job.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="chain.json"):
+        runs.launch(run_dir, sys.executable, "runner.py", "t", chain=True)
+    cmd = runs.wrapper_command(run_dir, sys.executable, "runner.py", "t", chain=True)
+    assert "--chain" in cmd
+    assert "--chain" not in runs.wrapper_command(run_dir, sys.executable,
+                                                 "runner.py", "t")
+
+
 # --------------------------------------------------------------------------- liveness
 
 def test_is_alive_self():

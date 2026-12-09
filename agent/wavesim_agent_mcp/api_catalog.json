@@ -1,5 +1,5 @@
 {
- "api_version": 3,
+ "api_version": 4,
  "workbench_version": "0.3.0",
  "functions": [
   {
@@ -7,6 +7,40 @@
    "category": "document",
    "params": [],
    "doc": "The active document (or ``None``)."
+  },
+  {
+   "name": "add_chain_element",
+   "category": "chain",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    },
+    {
+     "name": "line",
+     "default": "__required__"
+    }
+   ],
+   "doc": "Add an R, L or C between two nodes, as a SPICE line.\n\n:param line: e.g. ``\"R1 n1 0 50\"``, ``\"L2 n1 n3 2n\"``, ``\"C1 n3 0 1p\"``.\n    Nodes are the wiring's node names (see ``list_chain``) or new ones."
+  },
+  {
+   "name": "add_chain_member",
+   "category": "chain",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    },
+    {
+     "name": "file",
+     "default": "__required__"
+    },
+    {
+     "name": "label",
+     "default": null
+    }
+   ],
+   "doc": "Add a simulation document to the chain and read its interfaces.\n\n:param file: path to the member's ``.FCStd`` (it is opened hidden while\n    being read, unless already open).\n:param label: member name (default: the file name).\n:returns: ``{\"member\": label, \"interfaces\": [[name, kind], ...],\n    \"status\": text}``."
   },
   {
    "name": "add_current_loop",
@@ -288,9 +322,13 @@
     {
      "name": "invert_port_current",
      "default": false
+    },
+    {
+     "name": "interface",
+     "default": null
     }
    ],
-   "doc": "Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit.\n\nUse for a two-terminal circuit element on a straight line between two\nconductors: a 50 ohm termination, a Thevenin/Norton feed, an L or C load.\nFor a nonlinear, active or larger circuit use ``drive=\"spice\"`` with an\nngspice ``netlist``: the netlist then replaces the R/L/C network.\n\nThe line is given by **terminals** (what the panel takes from the 3D\nselection) or by two explicit points:\n\n* ``plus`` / ``minus`` -- each ``{\"object\": ref, \"vertex\"|\"edge\"|\"face\":\n  selector}``. Two planar faces facing each other across the gap give a\n  line normal to them from the '+' face's centre (pick the faces that face\n  the gap, e.g. a trace's underside ``{\"normal\": \"-z\"}`` and the ground's\n  top ``{\"normal\": \"+z\"}``). Two vertices are joined directly. A single\n  edge (``plus`` only, with ``\"edge\": selector``) or a whole curve object\n  (``plus=\"Sketch\"``) carries both ends, '+' at its start.\n* ``points`` -- ``[[x, y, z], [x, y, z]]`` in mm ('+' end first): a hidden\n  ``Part::Line`` helper is added to the document and used as the terminal.\n\nSelectors: ``{\"normal\": \"+z\"}``, ``{\"at_z\": 1.6}``, ``{\"parallel_to\": \"x\"}``,\n``{\"near_point\": [x, y, z]}`` (combinable; must match exactly one).\n\n:param label: unique label (default auto, e.g.\n    ``\"Lumped Port (R 50 ohm)\"``).\n:param reverse: swap '+' and '-'. Positive port current leaves '+'.\n:param resistance: ohm (> 0), or None for no R branch. Default 50.\n:param inductance: H (> 0, e.g. ``\"2 nH\"``), or None (default) for no L.\n:param capacitance: F (> 0, e.g. ``\"0.5 pF\"``), or None (default) for no C.\n:param topology: ``\"series\"`` or ``\"parallel\"`` wiring of several branches.\n:param drive: ``\"none\"`` (passive load), ``\"voltage\"`` (Thevenin: load in\n    series with the EMF), ``\"current\"`` (Norton: load in parallel) or\n    ``\"spice\"`` (co-simulated ngspice netlist; R/L/C are ignored).\n:param excitation: waveform dict for a voltage/current drive (refused with\n    ``drive=\"none\"`` and ``\"spice\"``); amplitude is volts or amperes.\n:param netlist: SPICE drive: path to the ngspice netlist (required). The\n    two nodes must exist in it with a DC path to ground ``0``; place no\n    port component.\n:param node_plus: SPICE drive: node on the '+' terminal (default ``port1p``).\n:param node_minus: SPICE drive: node on the '-' terminal (default ``0``).\n:param use_initial_conditions: SPICE drive: skip the DC operating point\n    (``.tran ... uic``).\n:param invert_port_current: SPICE drive: flip the coupling sign.\n:returns: the LumpedPort object.\n\nA document with a SPICE-driven port cannot be swept by the port matrix.\n\nExample::\n\n    add_lumped_port(plus={\"object\": \"Trace\", \"face\": {\"normal\": \"-z\"}},\n                    minus={\"object\": \"Ground\", \"face\": {\"normal\": \"+z\"}},\n                    resistance=50, drive=\"voltage\",\n                    excitation={\"type\": \"gaussian\", \"fmax\": \"10 GHz\"})"
+   "doc": "Add a lumped port across a gap: an R/L/C load, a source, a SPICE\ncircuit, or a chain interface.\n\nUse for a two-terminal circuit element on a straight line between two\nconductors: a 50 ohm termination, a Thevenin/Norton feed, an L or C load.\nFor a nonlinear, active or larger circuit use ``drive=\"spice\"`` with an\nngspice ``netlist``: the netlist then replaces the R/L/C network. To join\nthis simulation to others in a chain, use ``drive=\"chain\"``: the chain's\ncircuit then drives the port (see ``new_chain``).\n\nThe line is given by **terminals** (what the panel takes from the 3D\nselection) or by two explicit points:\n\n* ``plus`` / ``minus`` -- each ``{\"object\": ref, \"vertex\"|\"edge\"|\"face\":\n  selector}``. Two planar faces facing each other across the gap give a\n  line normal to them from the '+' face's centre (pick the faces that face\n  the gap, e.g. a trace's underside ``{\"normal\": \"-z\"}`` and the ground's\n  top ``{\"normal\": \"+z\"}``). Two vertices are joined directly. A single\n  edge (``plus`` only, with ``\"edge\": selector``) or a whole curve object\n  (``plus=\"Sketch\"``) carries both ends, '+' at its start.\n* ``points`` -- ``[[x, y, z], [x, y, z]]`` in mm ('+' end first): a hidden\n  ``Part::Line`` helper is added to the document and used as the terminal.\n\nSelectors: ``{\"normal\": \"+z\"}``, ``{\"at_z\": 1.6}``, ``{\"parallel_to\": \"x\"}``,\n``{\"near_point\": [x, y, z]}`` (combinable; must match exactly one).\n\n:param label: unique label (default auto, e.g.\n    ``\"Lumped Port (R 50 ohm)\"``).\n:param reverse: swap '+' and '-'. Positive port current leaves '+'.\n:param resistance: ohm (> 0), or None for no R branch. Default 50.\n:param inductance: H (> 0, e.g. ``\"2 nH\"``), or None (default) for no L.\n:param capacitance: F (> 0, e.g. ``\"0.5 pF\"``), or None (default) for no C.\n:param topology: ``\"series\"`` or ``\"parallel\"`` wiring of several branches.\n:param drive: ``\"none\"`` (passive load), ``\"voltage\"`` (Thevenin: load in\n    series with the EMF), ``\"current\"`` (Norton: load in parallel),\n    ``\"spice\"`` (co-simulated ngspice netlist; R/L/C are ignored) or\n    ``\"chain\"`` (a chain interface; R/L/C are ignored, and run on its own\n    the port is open).\n:param excitation: waveform dict for a voltage/current drive (refused with\n    ``drive=\"none\"``, ``\"spice\"`` and ``\"chain\"``); amplitude is volts or\n    amperes.\n:param netlist: SPICE drive: path to the ngspice netlist (required). The\n    two nodes must exist in it with a DC path to ground ``0``; place no\n    port component.\n:param node_plus: SPICE drive: node on the '+' terminal (default ``port1p``).\n:param node_minus: SPICE drive: node on the '-' terminal (default ``0``).\n:param use_initial_conditions: SPICE drive: skip the DC operating point\n    (``.tran ... uic``).\n:param invert_port_current: SPICE drive: flip the coupling sign.\n:param interface: chain drive: the name a chain uses for this port\n    (default: the port's label); unique within the document.\n:returns: the LumpedPort object.\n\nA document with a SPICE-driven port cannot be swept by the port matrix;\na chain interface is left out of a sweep (open in every run).\n\nExample::\n\n    add_lumped_port(plus={\"object\": \"Trace\", \"face\": {\"normal\": \"-z\"}},\n                    minus={\"object\": \"Ground\", \"face\": {\"normal\": \"+z\"}},\n                    resistance=50, drive=\"voltage\",\n                    excitation={\"type\": \"gaussian\", \"fmax\": \"10 GHz\"})"
   },
   {
    "name": "add_probe",
@@ -447,9 +485,13 @@
     {
      "name": "invert_port_current",
      "default": false
+    },
+    {
+     "name": "interface",
+     "default": null
     }
    ],
-   "doc": "Add a waveguide (TEM) port on a domain face and return it.\n\nUse to feed and terminate a transmission line (coax, stripline,\nmicrostrip...) whose PEC cross-section cuts a domain face, driven by a\nwaveform or, with ``drive_mode=\"spice\"``, by an ngspice netlist. Same\nobject as *Wavesim -> Add Waveguide Port* + OK in its panel.\n\nThe face becomes the port itself (no PML, no PEC, no background gap) and\nevery listed conductor gets an impedance sheet: driven rows launch their\nmode, undriven rows only absorb it. With the **SPICE** drive the netlist\ndrives the one driven row's conductor (exactly one row must be driven when\nthere is a table) and the other rows keep terminating their modes.\n\n:param label: unique label (default auto, e.g. ``\"Waveguide Port (z0, Pin,\n    Gaussian Pulse @ 30 GHz)\"``).\n:param face: ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``.\n:param drive_mode: ``\"waveform\"`` (default) or ``\"spice\"``.\n:param conductors: the conductor table, one row per PEC conductor the port\n    terminates. ``None`` (default) = what the panel proposes: every signal\n    conductor the plane cuts (the grounded shield touching the solve\n    region's edge excluded), largest first, only the first driven. ``[]``\n    = no table (whole face, the solver's dominant mode).\n    Items: a body reference (label/name), or ``{\"body\": ref, \"face\":\n    selector, \"drive\": bool, \"excitation\": {...}}`` where ``face`` picks\n    one face of the body that the plane crosses (needed only when one body\n    holds several conductors) and ``drive`` (default True) energizes it.\n:param excitation: waveform dict applied to every row (rows' own\n    ``excitation`` override it); amplitude = launched forward-wave volts.\n    Refused with the SPICE drive.\n:param bounds: optional ``{\"object\": ref, \"edge\"|\"face\": selector}`` whose\n    in-plane bounding box confines the mode solve to a sub-rectangle.\n:param netlist: SPICE drive: path to the ngspice netlist (required).\n:param node_plus: SPICE drive: netlist node on '+' (default ``port1p``).\n:param node_minus: SPICE drive: netlist node on '-' (default ``0``).\n:param use_initial_conditions: SPICE drive: ``.tran ... uic``.\n:param invert_port_current: SPICE drive: flip the port current sign.\n:returns: the WaveguidePort object.\n\nExample::\n\n    add_waveguide_port(face=\"z0\", conductors=[\"Pin\"],\n                   excitation={\"type\": \"gaussian\", \"fmax\": \"8 GHz\"})"
+   "doc": "Add a waveguide (TEM) port on a domain face and return it.\n\nUse to feed and terminate a transmission line (coax, stripline,\nmicrostrip...) whose PEC cross-section cuts a domain face, driven by a\nwaveform, by an ngspice netlist (``drive_mode=\"spice\"``), or by the\ncircuit of a chain (``drive_mode=\"chain\"``). Same\nobject as *Wavesim -> Add Waveguide Port* + OK in its panel.\n\nThe face becomes the port itself (no PML, no PEC, no background gap) and\nevery listed conductor gets an impedance sheet: driven rows launch their\nmode, undriven rows only absorb it. With a circuit drive (SPICE or chain)\nthe circuit drives the one driven row's conductor (exactly one row must\nbe driven when there is a table) and the other rows keep terminating their\nmodes. Run on its own, a chain interface is a matched absorber.\n\n:param label: unique label (default auto, e.g. ``\"Waveguide Port (z0, Pin,\n    Gaussian Pulse @ 30 GHz)\"``).\n:param face: ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``.\n:param drive_mode: ``\"waveform\"`` (default), ``\"spice\"`` or ``\"chain\"``.\n:param conductors: the conductor table, one row per PEC conductor the port\n    terminates. ``None`` (default) = what the panel proposes: every signal\n    conductor the plane cuts (the grounded shield touching the solve\n    region's edge excluded), largest first, only the first driven. ``[]``\n    = no table (whole face, the solver's dominant mode).\n    Items: a body reference (label/name), or ``{\"body\": ref, \"face\":\n    selector, \"drive\": bool, \"excitation\": {...}}`` where ``face`` picks\n    one face of the body that the plane crosses (needed only when one body\n    holds several conductors) and ``drive`` (default True) energizes it.\n:param excitation: waveform dict applied to every row (rows' own\n    ``excitation`` override it); amplitude = launched forward-wave volts.\n    Refused with the SPICE drive.\n:param bounds: optional ``{\"object\": ref, \"edge\"|\"face\": selector}`` whose\n    in-plane bounding box confines the mode solve to a sub-rectangle.\n:param netlist: SPICE drive: path to the ngspice netlist (required).\n:param node_plus: SPICE drive: netlist node on '+' (default ``port1p``).\n:param node_minus: SPICE drive: netlist node on '-' (default ``0``).\n:param use_initial_conditions: SPICE drive: ``.tran ... uic``.\n:param invert_port_current: SPICE drive: flip the port current sign.\n:param interface: chain drive: the name a chain uses for this port\n    (default: the port's label); unique within the document.\n:returns: the WaveguidePort object.\n\nExample::\n\n    add_waveguide_port(face=\"z0\", conductors=[\"Pin\"],\n                   excitation={\"type\": \"gaussian\", \"fmax\": \"8 GHz\"})"
   },
   {
    "name": "assign_material",
@@ -552,6 +594,17 @@
    "doc": "Save a PNG of an object's task panel, or of a result's window.\n\nThe screenshot counterpart for what :func:`screenshot` cannot reach: a\nsetup object's panel (what a double-click opens) is captured from the\nTasks view and then closed **without applying anything**; a result leaf's\nwindow (``Results`` entries) is opened, set up, captured and closed. Only\nthe panel or window itself is captured -- no title bar, so no file path.\n\n:param obj: a setup object (port, monitor, material...) or a result leaf.\n:param path: output ``.png`` (folder must exist).\n:param options: settings applied first, as a user would click them:\n    ``{\"combo\": [\"Bz\"], \"check\": {\"Vectors\": False},\n    \"xlim\": [x0, x1], \"ylim\": [y0, y1]}`` -- ``combo`` picks, in each\n    drop-down that offers it, the item with that text; ``check`` sets a\n    checkbox by its label; ``xlim``/``ylim`` (plot units) zoom a result\n    plot.\n:param width, height: resize a result window first (pixels).\n:returns: ``{\"path\", \"kind\", \"width\", \"height\"}``."
   },
   {
+   "name": "chain_netlist",
+   "category": "chain",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    }
+   ],
+   "doc": "The chain's circuit as the run will see it (SPICE text)."
+  },
+  {
    "name": "chamfer",
    "category": "geometry",
    "params": [
@@ -626,6 +679,29 @@
     }
    ],
    "doc": "Validate a port-matrix (Z/Y) selection and return the sweep plan.\n\nUse before :func:`export_port_matrix_jobs` to see which ports a matrix can\nspan and what the sweep will do. Nothing is stored on the document (the\nPort Matrix dialog keeps no state either).\n\n:param ports: list of port names to span (as listed in the plan's\n    ``available``: a lumped port's label, a waveguide port's label or\n    ``\"<label> — <conductor>\"`` for one row of a multi-conductor port; a\n    waveguide port's label selects all its rows). None = every port (the\n    dialog's default). At least two.\n:returns: ``{\"ports\": [{name, kind, family, index}], \"available\": [...],\n    \"runs\": N, \"matrix\": \"NxN\", \"excitation\": {...}, \"sweep_dir\", \"notes\"}``.\n    ``index`` is provisional (rebound to the real job at export).\n\nRefused in electrostatic mode, with fewer than two ports, with SPICE-driven ports\nin the document, or when no selected port carries a waveform."
+  },
+  {
+   "name": "connect_interfaces",
+   "category": "chain",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    },
+    {
+     "name": "a",
+     "default": "__required__"
+    },
+    {
+     "name": "b",
+     "default": "__required__"
+    },
+    {
+     "name": "swap",
+     "default": false
+    }
+   ],
+   "doc": "Wire interface *a* to interface *b*: ``+`` to ``+`` and ``-`` to\n``-`` (crossed with *swap*).\n\n:param a: ``\"<member>.<interface>\"``.\n:param b: the same for the other side.\n:returns: ``{\"plus_node\", \"minus_node\"}`` -- the nodes now holding the\n    joined terminals (connecting a third interface to either joins it too)."
   },
   {
    "name": "create_box",
@@ -1001,6 +1077,25 @@
    "doc": "Delete a source, port, monitor, material or result object.\n\nMaterials: their bodies are detached first (the bodies themselves stay);\nthe domain's background material cannot be deleted. The Simulation,\nDomain and the Materials/Sources/Monitors groups cannot be deleted."
   },
   {
+   "name": "export_chain_job",
+   "category": "run",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    },
+    {
+     "name": "workdir",
+     "default": null
+    },
+    {
+     "name": "progress",
+     "default": null
+    }
+   ],
+   "doc": "Voxelise every member and write the chain job.\n\nRun it with ``<solver-python> solver/runner.py --chain <workdir>``.\n\n:param workdir: output folder (default: the chain document's results\n    folder, ``<results>/<document>/chain``).\n:returns: ``{\"workdir\", \"chain_json\", \"members\": [folder, ...],\n    \"ports\": [...], \"warnings\"}``."
+  },
+  {
    "name": "export_job",
    "category": "run",
    "params": [
@@ -1169,6 +1264,17 @@
    "doc": "Every property driven by a ``Params`` expression.\n\n:returns: ``[{\"object\", \"label\", \"property\", \"expression\", \"params\":\n    [NAME, ...]}]`` (``property`` may be ``\"Position.x\"``)."
   },
   {
+   "name": "list_chain",
+   "category": "chain",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    }
+   ],
+   "doc": "Everything about the chain: members, interfaces, wiring, circuit, run.\n\n:returns: ``{\"label\", \"members\": [{\"label\", \"file\", \"interfaces\",\n    \"status\"}], \"nodes\": {node: [terminal, ...]}, \"elements\",\n    \"circuit_source\", \"netlist_file\", \"port_nodes\": {interface: [plus,\n    minus]}, \"max_time_s\", \"save_nodes\"}``."
+  },
+  {
    "name": "list_documents",
    "category": "document",
    "params": [],
@@ -1210,6 +1316,21 @@
     }
    ],
    "doc": "Structured description of the whole simulation setup.\n\n:returns: ``{\"simulation\": {...settings}, \"mesh\": mesh_info,\n    \"domain\": {...}, \"materials\": [...], \"sources\": [...],\n    \"monitors\": [...], \"refined_bodies\": [...], \"results\": [...]}``\n    where sources/monitors are ``{name, label, type, properties,\n    expressions}`` (lengths in mm, frequencies in Hz, times in s)."
+  },
+  {
+   "name": "load_chain_results",
+   "category": "run",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    },
+    {
+     "name": "workdir",
+     "default": null
+    }
+   ],
+   "doc": "Load a finished chain run: the interfaces' V/I (and saved nodes) into\nthe chain's Results group, and each member's results into its own\ndocument when that document is open.\n\n:returns: ``{\"results_group\", \"members\": [label, ...]}``."
   },
   {
    "name": "load_port_matrix_results",
@@ -1308,6 +1429,21 @@
     }
    ],
    "doc": "Stable hashes of the simulated model, computed without voxelizing.\n\n``model_hash`` covers every material-assigned body (geometry digest plus\nits Wavesim body properties: potentials, refinement); ``setup_hash``\ncovers every object in the Simulation tree (materials, domain, sources,\nports, monitors; results excluded) and the Simulation's own settings.\nSame model -> same hashes, across save/reopen.\n\n:returns: ``{\"model_hash\", \"setup_hash\", \"workbench_version\",\n    \"api_version\", \"bodies\": n, \"setup_objects\": n}``."
+  },
+  {
+   "name": "new_chain",
+   "category": "chain",
+   "params": [
+    {
+     "name": "doc",
+     "default": null
+    },
+    {
+     "name": "label",
+     "default": "Chain"
+    }
+   ],
+   "doc": "Create a chain and return it.\n\n:param doc: the document to hold it; ``None`` (default) makes a new\n    document for it. A chain document holds no Simulation of its own.\n:returns: the Chain object."
   },
   {
    "name": "new_document",
@@ -1446,6 +1582,21 @@
    "doc": "Ask for at least N grid cells across a body's bounding box per axis.\n\nNeeds the non-uniform grid (see :func:`set_mesh`) and a body assigned to\na material. ``cells=[0, 0, 0]`` clears the request.\n\n:param body: the body (name or label).\n:param cells: ``[nx, ny, nz]`` integers >= 0 (0 = no refinement on that\n    axis), or one integer for all three.\n:returns: ``{\"body\", \"cells\", \"measured_cells\", \"warnings\"}``."
   },
   {
+   "name": "remove_chain_member",
+   "category": "chain",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    },
+    {
+     "name": "member",
+     "default": "__required__"
+    }
+   ],
+   "doc": "Remove a member (and every wire to its interfaces)."
+  },
+  {
    "name": "rename_object",
    "category": "geometry",
    "params": [
@@ -1530,6 +1681,41 @@
     }
    ],
    "doc": "Make an open document the active one."
+  },
+  {
+   "name": "set_chain_circuit",
+   "category": "chain",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    },
+    {
+     "name": "source",
+     "default": null
+    },
+    {
+     "name": "file",
+     "default": null
+    },
+    {
+     "name": "port_nodes",
+     "default": null
+    },
+    {
+     "name": "max_time",
+     "default": null
+    },
+    {
+     "name": "save_nodes",
+     "default": null
+    },
+    {
+     "name": "elements",
+     "default": null
+    }
+   ],
+   "doc": "Configure the circuit and the run. ``None`` leaves a value as is.\n\n:param source: ``\"wiring\"`` (the netlist generated from the wiring and\n    elements), ``\"include\"`` (that, plus ``.include`` of *file*) or\n    ``\"file\"`` (*file* is the whole circuit; give *port_nodes*).\n:param file: the include file or user netlist.\n:param port_nodes: user netlist: ``{\"<member>.<interface>\": [plus, minus]}``.\n:param max_time: simulated time, seconds or a string with units; 0 = the\n    longest member's own Max Time.\n:param save_nodes: node names whose voltage the run records.\n:param elements: replace every element line."
   },
   {
    "name": "set_domain",
@@ -1912,6 +2098,17 @@
     }
    ],
    "doc": "Remove the expression on ``obj.prop`` (its current value stays)."
+  },
+  {
+   "name": "validate_chain",
+   "category": "chain",
+   "params": [
+    {
+     "name": "chain",
+     "default": null
+    }
+   ],
+   "doc": "Check the chain before running (members are re-read; nothing is\nvoxelised).\n\n:returns: ``{\"ok\", \"errors\", \"warnings\", \"members\": [{\"member\", \"file\",\n    \"interfaces\", \"cells\", \"dt_s\", \"max_time_s\"}], \"total_cells\", \"dt_s\",\n    \"steps\", \"max_time_s\", \"memory_MB\", \"runtime_s\"}`` -- the run uses the\n    smallest member ``dt``; the runtime is a rough estimate."
   },
   {
    "name": "validate_setup",

@@ -240,7 +240,7 @@ def contract(root):
     _check("steps cover max_time",
            chain["steps"] * chain["dt"] >= 0.6e-9 > (chain["steps"] - 1)
            * chain["dt"])
-    same = all(np.array_equal(d["iface_{}{}_values".format(k, q)],
+    same = all(np.array_equal(d["lumped_{}{}_values".format(k, q)],
                               src[key + q + "_values"])
                for k, (src, key) in enumerate(
                    [(d_a, "lumped_0"), (d_b, "lumped_0"), (d_c, "port_0")])
@@ -258,8 +258,8 @@ def contract(root):
            "peak I = {:.3g} A".format(scale_i))
     _check("series R: V_A - V_B = -R*I_A",
            np.max(np.abs(mid_a - mid_b + R_SERIES * ia)) <= 1e-9 * scale_v)
-    names = [n["name"] for n in s["nodes"]]
-    node_a = d["node_{}_values".format(names.index("a"))]
+    names = [n["node"] for n in s["voltages"]]
+    node_a = d["voltage_{}_values".format(names.index("a"))]
     _check("recorded node voltage is the terminal voltage",
            np.max(np.abs(node_a - mid_a)) <= 1e-9 * scale_v)
 

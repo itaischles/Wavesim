@@ -500,11 +500,14 @@ netlist is a SPICE deck whose first line is its title; v1 reads wires (shared
 node names), R, L and C (:mod:`wavesim_solver.netlist`). All members run on the
 smallest of their CFL steps; each one's step count and snapshot cadence keep
 its own simulated time. Each member folder gets its usual ``results.npz`` /
-``summary.json`` (with ``summary["chain"]``); the chain folder gets
-``results.npz`` with ``iface_<k>v_*`` / ``iface_<k>i_*`` per wired port (its
-own V/I record) and ``node_<k>_*`` per saved node, and a ``summary.json``
-listing ``members``, ``interfaces`` and ``nodes``. A failure writes ``{"ok":
-false, "error": ...}`` to the chain folder's ``summary.json``.
+``summary.json`` (with ``summary["chain"]``). The chain folder's
+``results.npz`` uses a run folder's keys, so one reader serves both: each
+wired port's own V/I record as ``lumped_<k>v_*`` / ``lumped_<k>i_*`` (named
+``<member>.<interface>`` under ``summary["lumped_ports"]``, ``drive: "chain"``)
+and each saved node as ``voltage_<k>_*`` (``summary["voltages"]``). Its
+``summary.json`` also lists ``members`` and ``interfaces`` (nodes, kind,
+circuit resistance). A failure writes ``{"ok": false, "error": ...}`` to the
+chain folder's ``summary.json``.
 """
 
 import json
@@ -3118,28 +3121,35 @@ def run_chain(chaindir):
     for partial, _run in partials:
         partial.discard()
 
-    # The circuit's view: each interface's own record, keyed by its index.
+    # The circuit's view: each interface's own record, keyed like a lumped
+    # port's (and the saved nodes like voltage monitors), so the workbench's
+    # results tree reads the chain folder as it reads a run folder.
     arrays = {}
     interfaces = []
+    lumped_meta = []
     for k, (p, term, (_sim, port)) in enumerate(
             zip(ports, circuit.terminals, chain.ports)):
         times = np.asarray(port.times)
-        arrays["iface_{}v_times".format(k)] = times
-        arrays["iface_{}v_values".format(k)] = np.asarray(port.voltages)
-        arrays["iface_{}i_times".format(k)] = times
-        arrays["iface_{}i_values".format(k)] = np.asarray(port.currents)
+        arrays["lumped_{}v_times".format(k)] = times
+        arrays["lumped_{}v_values".format(k)] = np.asarray(port.voltages)
+        arrays["lumped_{}i_times".format(k)] = times
+        arrays["lumped_{}i_values".format(k)] = np.asarray(port.currents)
+        kind = "waveguide" if isinstance(port, ws.WaveguidePort) else "lumped"
         interfaces.append({
             "member": p["member"], "interface": p["interface"],
-            "plus": p["plus"], "minus": p["minus"],
-            "kind": "waveguide" if isinstance(port, ws.WaveguidePort)
-            else "lumped",
+            "plus": p["plus"], "minus": p["minus"], "kind": kind,
             "resistance": _f(term.resistance),
+        })
+        lumped_meta.append({
+            "name": "{}.{}".format(p["member"], p["interface"]),
+            "drive": "chain", "interface": p["interface"], "chained": True,
+            "member": p["member"], "kind": kind,
         })
     nodes = []
     for k, (name, values) in enumerate(sorted(chain.node_values.items())):
-        arrays["node_{}_times".format(k)] = np.asarray(chain.node_times)
-        arrays["node_{}_values".format(k)] = np.asarray(values)
-        nodes.append({"name": name})
+        arrays["voltage_{}_times".format(k)] = np.asarray(chain.node_times)
+        arrays["voltage_{}_values".format(k)] = np.asarray(values)
+        nodes.append({"name": "V({})".format(name), "node": name})
 
     member_meta = []
     for (name, run), dt_requested in zip(runs, chain.dt_requested):
@@ -3159,7 +3169,8 @@ def run_chain(chaindir):
         "sim_time_s": float(chain.time_step * chain.dt),
         "wall_time_s": wall_time,
         "circuit_backend": circuit.backend,
-        "members": member_meta, "interfaces": interfaces, "nodes": nodes,
+        "members": member_meta, "interfaces": interfaces,
+        "lumped_ports": lumped_meta, "voltages": nodes,
     }
     np.savez(os.path.join(chaindir, "results.npz"), **arrays)
     with open(os.path.join(chaindir, "summary.json"), "w",

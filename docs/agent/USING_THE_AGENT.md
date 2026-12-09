@@ -39,10 +39,12 @@ The agent always starts by checking the configuration and environment. Then:
 | Run | The solver opens in a **separate console window** — closing it stops the run. Ask "status?" any time for percent/ETA. | Cancel or wait |
 | Results | Export to `outputs/<run>/`, key plots in chat, numbers against your Required Outputs, results loaded into FreeCAD's tree. | Next step |
 | Sweep | One parameter, explicit values, total runtime estimate first; PARAMS.md is restored afterwards. | **Approve the sweep** |
+| Chain | Several saved models run together, joined at "chain interface" ports through wires and R/L/C; the netlist and the cost are shown first. | **Approve the wiring** |
 | Resume | In any new chat: "resume <project>" — the agent reads SPECS/PARAMS/runs and tells you where things stand. | Where to continue |
 
 Slash commands: every skill can also be started directly, e.g. `/new-project`,
-`/resume-project`, `/parametric-sweep`, `/wavesim-physics-guide`.
+`/resume-project`, `/parametric-sweep`, `/chain-simulations`,
+`/wavesim-physics-guide`.
 
 ## Rules the agent follows
 

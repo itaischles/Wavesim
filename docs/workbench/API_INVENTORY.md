@@ -24,7 +24,8 @@ Contents
    [3.9 Geometry](#39-geometry) ·
    [3.10 Preview](#310-preview-screenshots-visibility-cross-section-voxels) ·
    [3.11 Run and results](#311-run-and-results) ·
-   [3.12 Documents and settings](#312-documents-and-settings)
+   [3.12 Chains](#312-chains) ·
+   [3.13 Documents and settings](#313-documents-and-settings)
 4. [Agent bridge](#4-agent-bridge)
 5. [Alphabetical list of every registered API function](#5-alphabetical-list-of-every-registered-api-function)
 
@@ -57,8 +58,9 @@ from an installation, the facade skips it. Any other import error is raised.
 | [`api_params.py`](../../wavesim_workbench/api_params.py) | `params` (7) | `Params` spreadsheet, expression bindings, model fingerprint |
 | [`api_preview.py`](../../wavesim_workbench/api_preview.py) | `preview` (4) | Screenshots, visibility, cross-section, voxel slice image |
 | [`api_run.py`](../../wavesim_workbench/api_run.py) | `run` (3) | Export a solver job, locate the runner, load results |
+| [`api_chain.py`](../../wavesim_workbench/api_chain.py) | `chain` (9), `run` (2) | Chains: members, interface wiring, R/L/C elements, circuit source, validation, chain job export and results |
 
-There are **79** registered functions in total.
+There are **91** registered functions in total.
 
 **Bridge whitelist.** `@api_function(category, name=None)`
 ([`api_common.py`](../../wavesim_workbench/api_common.py)) records a function in the
@@ -67,7 +69,7 @@ raises a `RuntimeError`. `registered_functions()` returns
 `{name: (function, category)}`. Registration is the *only* way a function
 becomes callable over the Agent bridge. Helpers that are not decorated can be
 used from Python but cannot be reached through the bridge. One example is
-`api_excitation.port_matrix_plan`. `API_VERSION = 1` is incremented whenever a
+`api_excitation.port_matrix_plan`. `API_VERSION` (now 4) is incremented whenever a
 registered signature or result changes incompatibly. The MCP server refuses
 to talk to a bridge that reports a different version.
 
@@ -216,6 +218,11 @@ open on a double-click and the GUI-only buttons. "VP" means view provider.
 | `Wavesim_AddFieldLineMonitor` (Add Field Along Curve) + curve drop | "FieldLineMonitor" / `FieldLineObject` / `FieldLineViewProvider` | `add_field_line_monitor`, `set_monitor_path` | [`monitors.py`](../../wavesim_workbench/monitors.py) |
 | `Wavesim_Run` (Run Simulation) | voxelize → `job.json` + `materials.npz` → out-of-process `runner.py` → Results group | `export_job` + external `runner.py` (`runner_path`) + `load_results` | [`commands.py`](../../wavesim_workbench/commands.py), [`run.py`](../../wavesim_workbench/run.py), [`job.py`](../../wavesim_workbench/job.py), [`api_run.py`](../../wavesim_workbench/api_run.py) |
 | `Wavesim_PortMatrix` (Port Matrix (Z / Y)) | modal picker → N runs → Port Matrix results group | `configure_port_matrix`, `export_port_matrix_jobs`, `load_port_matrix_results` | [`portmatrix.py`](../../wavesim_workbench/portmatrix.py) |
+| `Wavesim_NewChain` (New Chain) | new document + `Chain` group (`Members` group inside) | `new_chain` | [`chain.py`](../../wavesim_workbench/chain.py), [`chain_panel.py`](../../wavesim_workbench/chain_panel.py) |
+| `Wavesim_AddChainMember` (Add Chain Member) | `ChainMember` per chosen `.FCStd` | `add_chain_member`, `remove_chain_member` | [`chain.py`](../../wavesim_workbench/chain.py) |
+| `Wavesim_EditChain` (Edit Chain) | the chain's `Wiring` / `Elements` / circuit / run properties | `connect_interfaces`, `add_chain_element`, `set_chain_circuit`, `list_chain`, `chain_netlist`, `validate_chain` | [`chain_panel.py`](../../wavesim_workbench/chain_panel.py) |
+| `Wavesim_RunChain` (Run Chain) | voxelize every member → chain folder → out-of-process `runner.py --chain` → chain Results group (+ open members') | `export_chain_job` + external `runner.py --chain` + `load_chain_results` | [`chain_panel.py`](../../wavesim_workbench/chain_panel.py), [`chain.py`](../../wavesim_workbench/chain.py) |
+| `Wavesim_LoadChainResults` (Load Chain Results) | chain Results group (+ open members') from the last chain run | `load_chain_results` | [`chain.py`](../../wavesim_workbench/chain.py) |
 | `Wavesim_CrossSectionToggle` (Cross Section On/Off) | state on the Domain (`WavesimXSec*`, `GridPlaneX/Y/Z`) | `cross_section(on=…, plane=…, offset=…, flip=…, style=…)` | [`crosssection.py`](../../wavesim_workbench/crosssection.py) |
 | `Wavesim_CrossSectionGrid` (Mesh Grid On/Off) | same state (`WavesimXSecGrid`) | `cross_section(grid=True/False)` | [`crosssection.py`](../../wavesim_workbench/crosssection.py) |
 | `Wavesim_Settings` (Settings...) | `wavesim_settings.json` (no document object) | **not exposed**; `export_job(backend=)` overrides the backend per job | [`wavesim_workbench/settings.py`](../../wavesim_workbench/settings.py) |
@@ -1398,7 +1405,50 @@ Plotting results (double-clicking result nodes) stays GUI-only. For the port
 matrix sweep (`Wavesim_PortMatrix`), see
 [3.7](#37-excitation-sources-ports-potentials-port-matrix).
 
-### 3.12 Documents and settings
+### 3.12 Chains
+
+A chain runs several simulation documents together, in lock-step on one time
+step, joined at their **chain interfaces** through a circuit. An interface is
+a Lumped Port with `Drive = "Chain interface"` or a Waveguide Port with
+`ExcitationMode = "Chain"` ([`chain_drive.py`](../../wavesim_workbench/chain_drive.py)):
+the `Interface` property names it (empty = the port's label), and the job
+entry carries `"drive": "chain", "interface": <name>`. Run on its own, a
+lumped interface is open (it still records its voltage) and a waveguide one
+is a matched absorber. API: `add_lumped_port(..., drive="chain",
+interface=...)`, `add_waveguide_port(..., drive_mode="chain", interface=...)`.
+
+The chain document ([`chain.py`](../../wavesim_workbench/chain.py)) holds one `Chain`
+group (`WavesimType = "Chain"`) with a `Members` group of `ChainMember`
+objects (`File`, `RelativeFile`, and the `Interfaces`/`Status` the last read
+found). The circuit is the `Wiring` (JSON nodes of `[member Name, interface,
+"+"|"-"]` terminals), the `Elements` (R/L/C SPICE lines), `CircuitSource`
+(`Generated from wiring`, `Generated + include file`, `User netlist file`),
+`NetlistFile` and `PortNodes` (a user netlist's node pair per interface). The
+run settings are `MaxTime` (s; 0 = the longest member's) and `SaveNodes`. The
+netlist subset is checked FreeCAD-side by
+[`netlist.py`](../../wavesim_workbench/netlist.py), a copy of the solver's
+parser kept identical by `tools/check_netlist.py`.
+
+| Function | Does |
+|---|---|
+| `new_chain(doc=None, label="Chain")` | Creates the chain (in a new document by default). |
+| `add_chain_member(chain=None, *, file, label=None)` / `remove_chain_member(chain=None, *, member)` | Adds a `.FCStd` and reads its interfaces / removes it and its wiring. |
+| `connect_interfaces(chain=None, *, a, b, swap=False)` | Joins `"<member>.<interface>"` *a* and *b*, `+`/`+` and `-`/`-` (crossed with `swap`). Returns the node names. |
+| `add_chain_element(chain=None, *, line)` | Adds an R, L or C SPICE line between nodes. |
+| `set_chain_circuit(chain=None, *, source, file, port_nodes, max_time, save_nodes, elements)` | Circuit source and file, user-netlist node pairs, run settings. |
+| `chain_netlist(chain=None)` / `list_chain(chain=None)` | The netlist the run sees / everything about the chain. |
+| `validate_chain(chain=None)` | Re-reads the members and checks wiring, netlist and members; total cells, shared `dt`, steps, memory, rough runtime. |
+| `export_chain_job(chain=None, *, workdir=None)` | Voxelizes every member into `<workdir>/<member>/` and writes `chain.json` + `circuit.cir`. Run with `runner.py --chain <workdir>`. |
+| `load_chain_results(chain=None, *, workdir=None)` | Chain Results group (each interface's V/I, saved node voltages) and each open member document's own Results. |
+
+**`Wavesim_RunChain`** validates (errors shown, run refused), asks before
+replacing the chain folder (`<results>/<chain document>/chain`), exports with a
+per-member voxelization progress dialog, and runs `runner.py --chain` in the
+console window or the progress dialog (Settings), then loads the results as
+`load_chain_results` does. The **Chain panel** (double-click the chain) has
+the tabs Members, Wiring, Circuit and Run; every edit is one undo step.
+
+### 3.13 Documents and settings
 
 Documents use FreeCAD's File menu; there is no Wavesim command for them. Their
 functions live in [`api_document.py`](../../wavesim_workbench/api_document.py)
@@ -1531,12 +1581,15 @@ and `WAVESIM_BRIDGE_TOKEN` override absent stored values.
 The list below was generated from `wavesim_agent_mcp/api_catalog.json` in the
 [`agent/`](../../agent/README.md) component (API version 1, taken at workbench 0.2.0), which is
 a dump of the bridge's `list_functions`, plus the two magnetostatic functions
-added since (`add_current_loop`, `add_current_port`) and `capture_window`: 82 functions. The first
+added since (`add_current_loop`, `add_current_port`), `capture_window` and the chain
+functions (API version 4): 91 functions. The first
 argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-module-docstring).
 
 | Function | Category | Parameters (defaults) | Purpose |
 |---|---|---|---|
 | `active_document` | document | — | The active document (or ``None``). |
+| `add_chain_element` | chain | `chain=null, line` | Add an R, L or C between two nodes, as a SPICE line. |
+| `add_chain_member` | chain | `chain=null, file, label=null` | Add a simulation document to the chain and read its interfaces. |
 | `add_current_loop` | magnetostatics | `sim=null, curve=null, path=null, circle=null, current=1.0, reverse=false, label=null` | Drive a DC current around a closed curve (magnetostatic mode). |
 | `add_current_monitor` | monitor | `sim=null, label=null, path=null, circle=null` | Add a current monitor I(t) = loop integral of H.dl and return it. |
 | `add_current_port` | magnetostatics | `sim=null, terminal_a=null, terminal_b=null, current=null, voltage=null, label=null` | Drive a DC current across a gap in a conductor (magnetostatic mode). |
@@ -1544,19 +1597,22 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `add_energy_monitor` | monitor | `sim=null, label=null, interior=true, full=false` | Add the total-energy monitor and return it (*Add Energy Monitor*). |
 | `add_field_line_monitor` | monitor | `sim=null, label=null, path=null, circle=null, field="E", start_vertex=0, end_vertex=-1, reversed=false` | Add a field-along-curve monitor and return it (*Add Field Along Curve*). |
 | `add_gaussian_beam` | excitation | `sim=null, label=null, face="z0", angle=0.0, waist=0.0, directional=true, excitation=null` | Add a Gaussian-beam boundary source on a domain face and return it. |
-| `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit. |
-| `add_waveguide_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a waveguide (TEM) port on a domain face and return it. |
+| `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false, interface=null` | Add a lumped port across a gap: an R/L/C load, a source, a SPICE circuit, or a chain interface. |
 | `add_probe` | monitor | `sim=null, label=null, position=null, component="Ez"` | Add a point field probe and return it (*Wavesim -> Add Probe*). |
 | `add_snapshot` | monitor | `sim=null, label=null, field=null, normal="z", offset=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
 | `add_source` | excitation | `sim=null, label=null, component="Ez", position=null, excitation=null` | Add a soft point source and return it. |
 | `add_voltage_monitor` | monitor | `sim=null, label=null, path=null` | Add a voltage monitor V(t) = integral of E.dl and return it. |
+| `add_waveguide_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false, interface=null` | Add a waveguide (TEM) port on a domain face and return it. |
 | `assign_material` | material | `sim=null, bodies=null, material=null` | Assign one or more solid bodies to *material*. |
 | `bind_param` | params | `doc=null, obj=null, prop=null, expression=null` | Drive ``obj.prop`` by an expression over PARAMS names. |
 | `boolean` | geometry | `doc=null, label="__required__", op="fuse", base="__required__", tools="__required__"` | Combine solids with a parametric boolean and return the result. |
+| `capture_window` | preview | `doc=null, obj=null, path=null, options=null, width=null, height=null` | Save a PNG of an object's task panel, or of a result's window. |
+| `chain_netlist` | chain | `chain=null` | The chain's circuit as the run will see it (SPICE text). |
 | `chamfer` | geometry | `doc=null, label="__required__", obj="__required__", edges="__required__", size="__required__"` | Bevel edges of a solid with a ``Part::Chamfer`` feature. |
 | `check_geometry` | geometry | `doc=null, objects=null, tolerance_mm3=1e-06` | Check solids for validity and find overlapping pairs. |
 | `close_document` | document | `doc=null, discard_changes=false` | Close a document. Refuses unsaved changes unless *discard_changes*. |
 | `configure_port_matrix` | port_matrix | `sim=null, ports=null` | Validate a port-matrix (Z/Y) selection and return the sweep plan. |
+| `connect_interfaces` | chain | `chain=null, a, b, swap=false` | Wire interface *a* to interface *b*. |
 | `create_box` | geometry | `doc=null, label="__required__", length="__required__", width="__required__", height="__required__", position=null, rotation=null` | Create a parametric box (``Part::Box``) and return it. |
 | `create_cone` | geometry | `doc=null, label="__required__", radius1="__required__", radius2="__required__", height="__required__", position=null, axis="z", angle=360` | Create a parametric cone / frustum (``Part::Cone``) and return it. |
 | `create_cylinder` | geometry | `doc=null, label="__required__", radius=null, diameter=null, height="__required__", position=null, axis="z", angle=360` | Create a parametric cylinder (``Part::Cylinder``) and return it. |
@@ -1568,6 +1624,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `cross_section` | preview | `doc=null, on=true, grid=null, plane=null, offset=null, flip=null, style=null` | Cut the model open on a grid plane (view only; runs are unaffected). |
 | `delete_object` | geometry | `doc=null, obj="__required__", force=false` | Delete a geometry object. |
 | `delete_setup_object` | setup | `sim=null, obj=null` | Delete a source, port, monitor, material or result object. |
+| `export_chain_job` | run | `chain=null, workdir=null, progress=null` | Voxelise every member and write the chain job. |
 | `export_job` | run | `doc=null, workdir=null, steps=null, backend=null, progress=null` | Voxelize the document and write ``job.json`` + ``materials.npz``. |
 | `export_port_matrix_jobs` | port_matrix | `sim=null, ports=null, root_dir=null, steps=null, progress=null` | Voxelise once and write one solver job per port-matrix drive. |
 | `fillet` | geometry | `doc=null, label="__required__", obj="__required__", edges="__required__", radius="__required__"` | Round edges of a solid with a ``Part::Fillet`` feature. |
@@ -1576,16 +1633,19 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `import_step` | geometry | `doc=null, path="__required__", label_prefix=null` | Import a STEP file into the document and return the created objects. |
 | `linear_array` | geometry | `doc=null, label="__required__", obj="__required__", direction="x", count="__required__", spacing="__required__"` | Create a parametric linear array (Draft ortho array) of *obj*. |
 | `list_bindings` | params | `doc=null` | Every property driven by a ``Params`` expression. |
+| `list_chain` | chain | `chain=null` | Everything about the chain: members, interfaces, wiring, circuit, run. |
 | `list_documents` | document | — | Every open document. |
 | `list_materials` | material | `sim=null` | Every material: label, eps, mu, sigma (S/m), pec, assigned bodies. |
 | `list_objects` | geometry | `doc=null, include_wavesim=false` | List the geometry objects of a document. |
 | `list_setup` | setup | `sim=null` | Structured description of the whole simulation setup. |
+| `load_chain_results` | run | `chain=null, workdir=null` | Load a finished chain run into the chain and the open member documents. |
 | `load_port_matrix_results` | port_matrix | `sim=null, root_dir=null, ports=null` | Assemble a finished port-matrix sweep and add it to the Results tree. |
 | `load_results` | run | `doc=null, workdir=null` | Load a finished run's results into the document tree. |
 | `measure` | geometry | `doc=null, obj="__required__"` | Measure an object's shape. |
 | `mesh_info` | simulation | `sim=null` | Current grid: cell counts, sizes, dt and step count (no voxelizing). |
 | `mirror` | geometry | `doc=null, label="__required__", obj="__required__", plane="xy", base_point=null` | Create a parametric mirrored copy (``Part::Mirroring``) of *obj*. |
 | `model_fingerprint` | params | `doc=null` | Stable hashes of the simulated model, computed without voxelizing. |
+| `new_chain` | chain | `doc=null, label="Chain"` | Create a chain and return it. |
 | `new_document` | document | `name="Unnamed"` | Create a new empty document and make it active. |
 | `new_simulation` | simulation | `doc=null, label="Simulation", mode="fdtd"` | Create the Simulation container (one per document) and return it. |
 | `open_document` | document | `path=null` | Open an ``.FCStd`` file (or activate it if it is already open). |
@@ -1594,12 +1654,13 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `read_params_sheet` | params | `doc=null` | Current values in the ``Params`` sheet: ``{NAME: value}`` (storage units), or ``{}`` when there is no sheet. |
 | `recompute` | document | `doc=null` | Recompute the document; report objects that failed. |
 | `refine_body` | simulation | `sim=null, body=null, cells=null` | Ask for at least N grid cells across a body's bounding box per axis. |
+| `remove_chain_member` | chain | `chain=null, member` | Remove a member (and every wire to its interfaces). |
 | `rename_object` | geometry | `doc=null, obj="__required__", new_label="__required__"` | Give a geometry object a new unique label and return it. |
 | `runner_path` | run | — | Absolute path of the workbench's ``runner.py`` (and ``exporter.py`` directory), so an external launcher uses the matching solver bridge. |
 | `save_document` | document | `doc=null, path=null` | Save the document (to *path* when given, as ``.FCStd``). |
-| `capture_window` | preview | `doc=null, obj=null, path=null, options=null, width=null, height=null` | Save a PNG of an object's task panel, or of a result's window. |
 | `screenshot` | preview | `doc=null, view="iso", path=null, width=1280, height=960, fit=true, background="White"` | Save a PNG of the 3D view from a standard direction. |
 | `set_active_document` | document | `doc=null` | Make an open document the active one. |
+| `set_chain_circuit` | chain | `chain=null, source=null, file=null, port_nodes=null, max_time=null, save_nodes=null, elements=null` | Configure the circuit and the run. |
 | `set_domain` | simulation | `sim=null, spacing=null, boundaries=null, pml_cells=null, background=null, es_boundaries=null, ms_boundaries=null` | Set the Domain box padding, boundary conditions and background medium. |
 | `set_excitation` | excitation | `sim=null, obj=null, excitation=null, index=0` | Change the temporal waveform of a source, beam or port. |
 | `set_material` | material | `sim=null, material=null, label=null, eps=null, mu=null, sigma=null, pec=null, color=null, carries_current=null` | Edit an existing material (the New/Edit Material panel's fields). |
@@ -1614,5 +1675,6 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `transform` | geometry | `doc=null, obj="__required__", translate=null, rotate_axis="z", angle=0, center=null` | Move and/or rotate an object relative to its current placement. |
 | `unassign_material` | material | `sim=null, bodies=null` | Remove bodies from whatever material holds them. |
 | `unbind_param` | params | `doc=null, obj=null, prop=null` | Remove the expression on ``obj.prop`` (its current value stays). |
+| `validate_chain` | chain | `chain=null` | Check the chain before running. |
 | `validate_setup` | setup | `sim=null, max_cells=null, throughput=null` | Check the setup before running; nothing is voxelized or written. |
 | `voxel_preview` | preview | `doc=null, plane="z", offset=null, path=null, quantity="material", show_grid=true` | Render what the solver will see: the voxelized materials on a plane. |

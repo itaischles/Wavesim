@@ -512,7 +512,7 @@ def add_gaussian_beam(sim=None, *, label=None, face="z0", angle=0.0, waist=0.0,
 
 _DRIVE_ALIASES = {"none": 0, "passive": 0, "load": 0, "voltage": 1,
                   "thevenin": 1, "current": 2, "norton": 2, "spice": 3,
-                  "circuit": 3, "netlist": 3}
+                  "circuit": 3, "netlist": 3, "chain": 4, "interface": 4}
 
 
 def _drive_label(value):
@@ -539,13 +539,16 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
                     capacitance=None, topology="series", drive="none",
                     excitation=None, netlist=None, node_plus="port1p",
                     node_minus="0", use_initial_conditions=False,
-                    invert_port_current=False):
-    """Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit.
+                    invert_port_current=False, interface=None):
+    """Add a lumped port across a gap: an R/L/C load, a source, a SPICE
+    circuit, or a chain interface.
 
     Use for a two-terminal circuit element on a straight line between two
     conductors: a 50 ohm termination, a Thevenin/Norton feed, an L or C load.
     For a nonlinear, active or larger circuit use ``drive="spice"`` with an
-    ngspice ``netlist``: the netlist then replaces the R/L/C network.
+    ngspice ``netlist``: the netlist then replaces the R/L/C network. To join
+    this simulation to others in a chain, use ``drive="chain"``: the chain's
+    circuit then drives the port (see ``new_chain``).
 
     The line is given by **terminals** (what the panel takes from the 3D
     selection) or by two explicit points:
@@ -571,10 +574,13 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
     :param capacitance: F (> 0, e.g. ``"0.5 pF"``), or None (default) for no C.
     :param topology: ``"series"`` or ``"parallel"`` wiring of several branches.
     :param drive: ``"none"`` (passive load), ``"voltage"`` (Thevenin: load in
-        series with the EMF), ``"current"`` (Norton: load in parallel) or
-        ``"spice"`` (co-simulated ngspice netlist; R/L/C are ignored).
+        series with the EMF), ``"current"`` (Norton: load in parallel),
+        ``"spice"`` (co-simulated ngspice netlist; R/L/C are ignored) or
+        ``"chain"`` (a chain interface; R/L/C are ignored, and run on its own
+        the port is open).
     :param excitation: waveform dict for a voltage/current drive (refused with
-        ``drive="none"`` and ``"spice"``); amplitude is volts or amperes.
+        ``drive="none"``, ``"spice"`` and ``"chain"``); amplitude is volts or
+        amperes.
     :param netlist: SPICE drive: path to the ngspice netlist (required). The
         two nodes must exist in it with a DC path to ground ``0``; place no
         port component.
@@ -583,9 +589,12 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
     :param use_initial_conditions: SPICE drive: skip the DC operating point
         (``.tran ... uic``).
     :param invert_port_current: SPICE drive: flip the coupling sign.
+    :param interface: chain drive: the name a chain uses for this port
+        (default: the port's label); unique within the document.
     :returns: the LumpedPort object.
 
-    A document with a SPICE-driven port cannot be swept by the port matrix.
+    A document with a SPICE-driven port cannot be swept by the port matrix;
+    a chain interface is left out of a sweep (open in every run).
 
     Example::
 
@@ -637,6 +646,13 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
                                 use_initial_conditions, invert_port_current)
     elif netlist is not None:
         raise ApiError("netlist only applies with drive='spice'.")
+    if drive == lumped_mod.DRIVE_CHAIN:
+        if excitation is not None:
+            raise ApiError("A chain interface takes its drive from the chain's "
+                           "circuit; drop excitation.")
+        interface = _interface_name(doc, interface, label)
+    elif interface is not None:
+        raise ApiError("interface only applies with drive='chain'.")
     if drive == lumped_mod.DRIVE_NONE:
         if excitation is not None:
             raise ApiError("An excitation only applies with drive='voltage' or "
@@ -662,6 +678,8 @@ def add_lumped_port(sim=None, *, label=None, plus=None, minus=None, points=None,
         _write_excitation(port, parsed)
         for prop, value in (spice or {}).items():
             setattr(port, prop, value)
+        if drive == lumped_mod.DRIVE_CHAIN:
+            port.Interface = interface or ""
         lumped_mod.sync_drive_visibility(port)
         _finish_label(port, old_auto, lambda: lumped_mod.auto_label(port), label)
         doc.recompute()
@@ -688,9 +706,34 @@ def _drive_mode(value):
         return waveguide_mod.MODE_WAVEFORM
     if key in ("spice", "circuit", "netlist"):
         return waveguide_mod.MODE_SPICE
+    if key in ("chain", "interface"):
+        return waveguide_mod.MODE_CHAIN
     label = c.enum_choice(value, list(waveguide_mod._MODE_FROM_LABEL),
                           "drive_mode")
     return waveguide_mod._MODE_FROM_LABEL[label]
+
+
+def _interface_name(doc, interface, label):
+    """A chain interface name not yet used in *doc* (``None`` = the label)."""
+    from wavesim_workbench import chain_drive
+    from wavesim_workbench import commands
+    from wavesim_workbench import lumped_port as lumped_mod
+    from wavesim_workbench import waveguide_port as waveguide_mod
+
+    name = str(interface).strip() if interface is not None else ""
+    if interface is not None and not name:
+        raise ApiError("interface must be a non-empty name (or omitted).")
+    wanted = name or (label or "")
+    sim = commands.active_simulation(doc)
+    taken = {chain_drive.interface_name(p)
+             for p in (lumped_mod.find_lumped_ports(sim)
+                       + waveguide_mod.find_waveguide_ports(sim))
+             if lumped_mod.drive_mode(p) == "chain"
+             or getattr(p, "ExcitationMode", "") == waveguide_mod.MODE_CHAIN}
+    if wanted and wanted in taken:
+        raise ApiError("Chain interface {!r} is already used in this "
+                       "document.".format(wanted))
+    return name or None
 
 
 def _bounds_link(doc, bounds):
@@ -780,24 +823,27 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
                    conductors=None, excitation=None, bounds=None,
                    netlist=None,
                    node_plus="port1p", node_minus="0",
-                   use_initial_conditions=False, invert_port_current=False):
+                   use_initial_conditions=False, invert_port_current=False,
+                   interface=None):
     """Add a waveguide (TEM) port on a domain face and return it.
 
     Use to feed and terminate a transmission line (coax, stripline,
     microstrip...) whose PEC cross-section cuts a domain face, driven by a
-    waveform or, with ``drive_mode="spice"``, by an ngspice netlist. Same
+    waveform, by an ngspice netlist (``drive_mode="spice"``), or by the
+    circuit of a chain (``drive_mode="chain"``). Same
     object as *Wavesim -> Add Waveguide Port* + OK in its panel.
 
     The face becomes the port itself (no PML, no PEC, no background gap) and
     every listed conductor gets an impedance sheet: driven rows launch their
-    mode, undriven rows only absorb it. With the **SPICE** drive the netlist
-    drives the one driven row's conductor (exactly one row must be driven when
-    there is a table) and the other rows keep terminating their modes.
+    mode, undriven rows only absorb it. With a circuit drive (SPICE or chain)
+    the circuit drives the one driven row's conductor (exactly one row must
+    be driven when there is a table) and the other rows keep terminating their
+    modes. Run on its own, a chain interface is a matched absorber.
 
     :param label: unique label (default auto, e.g. ``"Waveguide Port (z0, Pin,
         Gaussian Pulse @ 30 GHz)"``).
     :param face: ``x0``, ``x1``, ``y0``, ``y1``, ``z0`` or ``z1``.
-    :param drive_mode: ``"waveform"`` (default) or ``"spice"``.
+    :param drive_mode: ``"waveform"`` (default), ``"spice"`` or ``"chain"``.
     :param conductors: the conductor table, one row per PEC conductor the port
         terminates. ``None`` (default) = what the panel proposes: every signal
         conductor the plane cuts (the grounded shield touching the solve
@@ -817,6 +863,8 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
     :param node_minus: SPICE drive: netlist node on '-' (default ``0``).
     :param use_initial_conditions: SPICE drive: ``.tran ... uic``.
     :param invert_port_current: SPICE drive: flip the port current sign.
+    :param interface: chain drive: the name a chain uses for this port
+        (default: the port's label); unique within the document.
     :returns: the WaveguidePort object.
 
     Example::
@@ -842,6 +890,15 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
                                 use_initial_conditions, invert_port_current)
     elif netlist is not None:
         raise ApiError("netlist only applies with drive_mode='spice'.")
+    chained = mode == waveguide_mod.MODE_CHAIN
+    if chained:
+        if excitation is not None:
+            raise ApiError("A chain interface takes its drive from the chain's "
+                           "circuit; drop excitation.")
+        interface = _interface_name(doc, interface, label)
+    elif interface is not None:
+        raise ApiError("interface only applies with drive_mode='chain'.")
+    circuit = spice is not None or chained
     parsed = _parse_excitation(excitation)
     if conductors is not None and not isinstance(conductors, (list, tuple)):
         raise ApiError("conductors must be a list of body references or "
@@ -859,17 +916,17 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
         rows = _resolve_conductor_rows(sim, face, bounds_sel, conductors)
         row_parsed = []
         for body, sub, _energized, row_exc in rows:
-            if row_exc is not None and spice is not None:
-                raise ApiError("A SPICE-driven port takes its drive from the "
-                               "netlist; drop the conductors' excitation.")
+            if row_exc is not None and circuit:
+                raise ApiError("A circuit-driven port takes its drive from the "
+                               "circuit; drop the conductors' excitation.")
             row_parsed.append(_parse_excitation(
                 row_exc, None if parsed is None else parsed[0],
                 "excitation of conductor {!r}".format(
                     waveguide_mod.conductor_label(body, sub))))
-        if spice is not None and rows and sum(1 for r in rows if r[2]) != 1:
-            raise ApiError("A SPICE-driven port drives exactly one conductor: "
-                           "set drive=True on one row of conductors and False "
-                           "on the others.")
+        if circuit and rows and sum(1 for r in rows if r[2]) != 1:
+            raise ApiError("A circuit-driven port drives exactly one "
+                           "conductor: set drive=True on one row of "
+                           "conductors and False on the others.")
         if rows:
             waveguide_mod.set_drive_rows(port, [(r[0], r[1]) for r in rows],
                                      [r[2] for r in rows])
@@ -882,6 +939,8 @@ def add_waveguide_port(sim=None, *, label=None, face="z0", drive_mode="waveform"
         port.ExcitationMode = mode
         for prop, value in (spice or {}).items():
             setattr(port, prop, value)
+        if chained:
+            port.Interface = interface or ""
         waveguide_mod._sync_mode_visibility(port)
         _finish_label(port, old_auto, lambda: waveguide_mod.auto_label(port), label)
         _settle(doc)
@@ -904,9 +963,10 @@ def _driven_kind(obj):
     if gb.is_gaussian_beam(obj):
         return gb.auto_label, None, 1
     if lumped_mod.is_lumped_port(obj):
-        if lumped_mod.drive_mode(obj) == "spice":
-            raise ApiError("{!r} is driven by its SPICE netlist, not by a "
-                           "waveform.".format(obj.Label))
+        if lumped_mod.drive_mode(obj) in ("spice", "chain"):
+            raise ApiError("{!r} is driven by its {}, not by a waveform.".format(
+                obj.Label, "SPICE netlist" if lumped_mod.drive_mode(obj)
+                == "spice" else "chain's circuit"))
         return lumped_mod.auto_label, lumped_mod.sync_drive_visibility, 1
     if waveguide_mod.is_waveguide_port(obj):
         return (waveguide_mod.auto_label, waveguide_mod._sync_mode_visibility,
