@@ -346,7 +346,18 @@ a component: `Field:` is `E`, `H` or `S`, the Poynting vector
 $\boldsymbol{E}\times\boldsymbol{H}$. All three components are recorded, and
 the component to display is chosen in the results window, so one monitor per
 field is enough. `Slice plane:` is `XY`, `YZ` or `XZ`, with an offset along its
-normal. `Record every:` is a simulated time, not a step count. The panel
+normal, or `Custom` for a tilted plane. A Custom plane is set by `Centre`, a
+point on it, and `Normal`, its direction. `Up` (optional) chooses the in-plane
+direction drawn upwards in the results; leave it at (0, 0, 0) for z, or y
+when the plane is closer to horizontal. The 3-D view draws the polygon where
+the plane cuts the domain. An axis-aligned slice is read straight off the grid
+cells. A Custom plane does not line up with them, so it is sampled by
+interpolation on a square lattice of about the smallest cell size, which
+smooths a sharp interface such as a metal surface over about one cell. On a
+strongly graded mesh the lattice is coarser, so the slice stays about as large
+as an axis-aligned one rather than carrying the finest cell across the whole
+plane.
+`Record every:` is a simulated time, not a step count. The panel
 converts it and shows the equivalent step and frame counts beneath, which is
 the amount of data the run will write.
 

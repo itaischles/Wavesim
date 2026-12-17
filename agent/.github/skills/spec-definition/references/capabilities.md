@@ -74,7 +74,8 @@ Current loop's own self-inductance is not a result (it depends on the mesh).
 
 ## Monitors
 Point probe (`Ex…Hz`, `|E|`, `|H|`), field snapshot plane (E, H, Poynting S;
-GIF animation), total energy (interior/full), ohmic dissipation, voltage
+axis-aligned or tilted at any angle; GIF animation), total energy
+(interior/full), ohmic dissipation, voltage
 ∫E·dl along a path, current ∮H·dl around a loop, field along a curve
 (electrostatic only).
 **No tool:** far-field / radiation pattern / directivity / gain, RCS,

@@ -155,6 +155,8 @@ job.json schema
         "method": "auto",                     # 'auto'|'direct'|'cg'
         "slices": [{"name":.., "field":"phi"|"E"|"D",
                     "normal":"z", "position":..}, ...],
+                      # or a tilted plane, as for snapshots below:
+                      # "normal": [nx,ny,nz], "center": [x,y,z], "up": [..]
         "lines": [{"name":.., "field":"phi"|"E"|"D",
                    "points": [[x,y,z], ...],     # solver-frame metres
                    "tangents": [[tx,ty,tz], ...],  # unit, direction of travel
@@ -180,7 +182,7 @@ job.json schema
                                "cells": n},   # the gap's cells, a sub-block
                    "gap_m": ..}, ...],
         "slices": [{"name":.., "field":"A"|"B"|"H"|"J",
-                    "normal":"z", "position":..}, ...],
+                    "normal":"z", "position":..}, ...],   # or tilted, as above
       },
       "mode_only": false,                     # solve TEM modes only; no FDTD run
       "monitors": {
@@ -201,7 +203,11 @@ job.json schema
         "snapshots": [{"name":.., "field":"E", "normal":"z",
                        "position":.., "every_N_steps":20}, ...],
                       # "field" ('E'/'H') records all three components; 'S'
-                      # records the Poynting vector S = E x H (Sx/Sy/Sz)
+                      # records the Poynting vector S = E x H (Sx/Sy/Sz).
+                      # A tilted plane gives "normal" as a vector and replaces
+                      # "position" with "center" (solver-frame metres); "up"
+                      # (optional) sets the plot's vertical in-plane axis:
+                      # {"normal": [nx,ny,nz], "center": [x,y,z], "up": [..]}
         "voltages":  [{"name":.., "path": [[x,y,z], ...]}, ...],
         "currents":  [{"name":.., "path": [[x,y,z], ...]}, ...]
       }
@@ -259,7 +265,22 @@ inside the domain box, so cropping it would hide the part of a body that was
 deliberately carried out through the absorber. The summary instead carries
 ``interior0``/``interior1`` per snapshot -- the absorber-free span of each
 in-plane axis in the edges' own frame, or null where that axis absorbs on
-neither face -- and the results plot shades the rest. Each TEM mode stores its two
+neither face -- and the results plot shades the rest.
+
+A snapshot or static slice on a **tilted plane** (vector ``normal``) is sampled
+by trilinear interpolation on a uniform square lattice laid on the plane (see
+``wavesim_solver.plane``), covering the bounding rectangle of the plane's
+intersection with the domain box. The lattice spacing is the smallest cell,
+coarsened if needed to hold at most about twice the samples of the grid's
+largest axis-aligned slice. It uses the same keys, but ``edges0`` /
+``edges1`` are the lattice-cell edges along the plane's ``u`` / ``v`` axes,
+in metres from ``center``. Samples outside the domain box are NaN. The
+components stay **Cartesian** (Ex/Ey/Ez). The summary entry adds
+``"oblique": true`` and the plane's ``center``, ``u``, ``v`` and ``n``
+(solver frame), so the consumer can project onto the plane. ``inplane`` is
+empty, and ``interior0``/``interior1`` are null. A time-domain one adds
+``snapshot_<idx>_absorber``, a bool array of the frame's shape that is True
+where the sample lies in the PML. Each TEM mode stores its two
 transverse sample-coordinate arrays (``mode_<si>_<mi>_ca`` / ``_cb``), so the
 workbench draws them on the real grid (uniform or non-uniform) instead of
 assuming a constant cell size. Those are **node** coordinates, one per saved
@@ -818,6 +839,41 @@ class _PoyntingComponentView:
     def snap_times(self):
         return self._poynting.snap_times
 
+    @property
+    def lattice(self):
+        """The sample lattice of an oblique Poynting monitor, else ``None``."""
+        return getattr(self._poynting, "lattice", None)
+
+
+def _oblique_plane(spec):
+    """``(center, normal, up)`` of a slice spec on a tilted plane, or ``None``.
+
+    A slice whose ``normal`` is an axis name ('x'/'y'/'z') is axis-aligned and
+    placed by ``position``. A slice whose ``normal`` is a 3-vector is oblique
+    and needs ``center`` (solver frame, metres); ``up`` is optional.
+    """
+    normal = spec.get("normal", "z")
+    if isinstance(normal, str):
+        return None
+    center = spec.get("center")
+    if center is None:
+        raise ValueError("slice {!r} has a vector normal but no 'center'"
+                         .format(spec.get("name", "")))
+    up = spec.get("up")
+    return ([float(c) for c in center], [float(c) for c in normal],
+            None if up is None else [float(c) for c in up])
+
+
+def _oblique_meta(lattice):
+    """Summary entries describing an oblique slice's plane (solver frame)."""
+    return {
+        "oblique": True,
+        "center": [float(c) for c in lattice.center],
+        "u": [float(c) for c in lattice.u],
+        "v": [float(c) for c in lattice.v],
+        "n": [float(c) for c in lattice.n],
+    }
+
 
 def _axis_nodes(grid, axis):
     """The node (edge) coordinate array of *grid* along *axis* ('x'/'y'/'z')."""
@@ -1284,6 +1340,12 @@ def _save_static_slices(np, grid, specs, shape, quantities, default_field,
     """
     snapshot_meta = []
     for idx, spec in enumerate(specs):
+        oblique = _oblique_plane(spec)
+        if oblique is not None:
+            snapshot_meta.append(_save_static_oblique(
+                np, grid, idx, spec, oblique, shape, quantities, default_field,
+                result_arrays))
+            continue
         normal = str(spec.get("normal", "z"))
         n_axis = _NORMAL_AXIS.get(normal, 2)
         comps, fields = quantities(spec.get("field", default_field))
@@ -1319,6 +1381,45 @@ def _save_static_slices(np, grid, specs, shape, quantities, default_field,
             "frames": 1,
         })
     return snapshot_meta
+
+
+def _save_static_oblique(np, grid, idx, spec, oblique, shape, quantities,
+                         default_field, result_arrays):
+    """Save one static slice on a tilted plane; return its summary entry.
+
+    The node-collocated arrays are trilinearly interpolated on the plane's
+    lattice (:func:`wavesim_solver.plane.plane_lattice`), with NaN where the
+    lattice overhangs the domain box. Components stay Cartesian and the plane's
+    frame goes into the summary, as for a time-domain oblique snapshot.
+    """
+    from wavesim_solver.plane import plane_lattice
+
+    center, normal, up = oblique
+    lattice = plane_lattice((grid.x, grid.y, grid.z), center, normal, up=up)
+    nodes = [np.asarray(_axis_nodes(grid, a), dtype=np.float64)[:shape[k]]
+             for k, a in enumerate(("x", "y", "z"))]
+    sample = _rect_interpolator(np, nodes, lattice.points.reshape(-1, 3))
+    comps, fields = quantities(spec.get("field", default_field))
+    saved = []
+    for comp, arr in zip(comps, fields):
+        plane = sample(arr).reshape(lattice.shape)
+        plane[~lattice.inside] = np.nan
+        result_arrays["snapshot_{}_{}_data".format(idx, comp)] = (
+            plane[np.newaxis, ...])
+        saved.append(comp)
+    result_arrays["snapshot_{}_times".format(idx)] = np.zeros(1)
+    result_arrays["snapshot_{}_edges0".format(idx)] = lattice.u_edges
+    result_arrays["snapshot_{}_edges1".format(idx)] = lattice.v_edges
+    field = saved[0] if len(saved) == 1 else saved[0][0]
+    meta = {
+        "name": spec.get("name", "slice"),
+        "field": field,
+        "components": saved,
+        "inplane": [],
+        "frames": 1,
+    }
+    meta.update(_oblique_meta(lattice))
+    return meta
 
 
 def _rect_interpolator(np, coords, points):
@@ -2465,11 +2566,34 @@ def run_job(workdir):
     snapshots = []  # (name, field, [(component, monitor-or-view), ...])
     snapshot_solver_monitors = []  # the actual solver monitors to register
     for s in mon_cfg.get("snapshots", []):
-        position = float(s["position"])
         every = max(1, int(s.get("every_N_steps", 20)))
         normal = s.get("normal", "z")
         field = str(s["field"])
         name = s.get("name", "snapshot")
+        oblique = _oblique_plane(s)
+        if oblique is not None:
+            # A tilted plane: sampled on its own lattice by interpolation.
+            # prepare_oblique validates the plane now (it raises if the plane
+            # misses the domain) rather than on the first recorded step.
+            center, nvec, up = oblique
+            if field.upper().startswith("S"):
+                poy = ws.ObliquePoyntingMonitor(center, nvec, every, up=up)
+                ws.prepare_oblique(poy, grid)
+                snapshot_solver_monitors.append(poy)
+                mons = [(c, _PoyntingComponentView(poy, i, None))
+                        for i, c in enumerate(_field_components("S"))]
+                snapshots.append((name, "S", mons))
+                continue
+            mons = [(c, ws.ObliqueSnapshotMonitor(c, center, nvec, every, up=up))
+                    for c in _field_components(field)]
+            lattice = ws.prepare_oblique(mons[0][1], grid)
+            for _c, m in mons[1:]:
+                # One plane: share the lattice rather than building it thrice.
+                m.lattice, m._interp = lattice, {}
+            snapshot_solver_monitors.extend(m for _c, m in mons)
+            snapshots.append((name, field, mons))
+            continue
+        position = float(s["position"])
         if field.upper().startswith("S"):
             poy = ws.PoyntingMonitor(position, every, normal=normal)
             snapshot_solver_monitors.append(poy)
@@ -2637,23 +2761,41 @@ def run_job(workdir):
                 return None
             return [float(edges[lo]), float(edges[len(edges) - 1 - hi])]
 
+        def _absorber_mask(points):
+            """True where a point of an oblique slice lies in the absorber."""
+            mask = np.zeros(points.shape[:-1], dtype=bool)
+            for a, axis in enumerate(("x", "y", "z")):
+                nodes = np.asarray(_axis_nodes(grid, axis), dtype=np.float64)
+                lo, hi = _interior_pad(axis)
+                if lo:
+                    mask |= points[..., a] < nodes[lo]
+                if hi:
+                    mask |= points[..., a] > nodes[len(nodes) - 1 - hi]
+            return mask
+
         snapshot_meta = []
         for idx, (name, field, mons) in enumerate(snapshots):
             saved = []
             interior = (None, None)
+            lattice = getattr(mons[0][1], "lattice", None) if mons else None
             for comp, mon in mons:
                 if not mon.snapshots:
                     continue
                 data = np.asarray(mon.snapshots)
-                ax0, ax1 = _INPLANE_AXES.get(getattr(mon, "normal", "z"), ("x", "y"))
-                edges0 = np.asarray(_axis_nodes(grid, ax0), dtype=np.float64)
-                edges1 = np.asarray(_axis_nodes(grid, ax1), dtype=np.float64)
-                # The frames are collocated to cell centres by the solver's
-                # SnapshotMonitor and are therefore one cell short per in-plane axis
-                # (cells 0..N-2); the node array is the pcolormesh edge array for
-                # them, trimmed to match.
-                edges0 = edges0[:data.shape[1] + 1]
-                edges1 = edges1[:data.shape[2] + 1]
+                if lattice is not None:
+                    # Lattice-cell edges along u/v, metres from the centre.
+                    edges0, edges1 = lattice.u_edges, lattice.v_edges
+                else:
+                    ax0, ax1 = _INPLANE_AXES.get(getattr(mon, "normal", "z"),
+                                                 ("x", "y"))
+                    edges0 = np.asarray(_axis_nodes(grid, ax0), dtype=np.float64)
+                    edges1 = np.asarray(_axis_nodes(grid, ax1), dtype=np.float64)
+                    # The frames are collocated to cell centres by the solver's
+                    # SnapshotMonitor and are therefore one cell short per
+                    # in-plane axis (cells 0..N-2); the node array is the
+                    # pcolormesh edge array for them, trimmed to match.
+                    edges0 = edges0[:data.shape[1] + 1]
+                    edges1 = edges1[:data.shape[2] + 1]
                 result_arrays["snapshot_{}_{}_data".format(idx, comp)] = data
                 if not saved:
                     # Same plane and cadence for every component: save once.
@@ -2661,9 +2803,27 @@ def run_job(workdir):
                         np.asarray(mon.snap_times)
                     result_arrays["snapshot_{}_edges0".format(idx)] = edges0
                     result_arrays["snapshot_{}_edges1".format(idx)] = edges1
-                    interior = (_interior_span(edges0, ax0),
-                                _interior_span(edges1, ax1))
+                    if lattice is not None:
+                        # A tilted plane crosses the absorber in no rectangle,
+                        # so it is marked per sample instead of by span.
+                        result_arrays["snapshot_{}_absorber".format(idx)] = (
+                            _absorber_mask(lattice.points) & lattice.inside)
+                    else:
+                        interior = (_interior_span(edges0, ax0),
+                                    _interior_span(edges1, ax1))
                 saved.append(comp)
+            if lattice is not None:
+                # Components are Cartesian; the plane's frame rides along so the
+                # consumer projects onto it (in-plane quiver, through-plane part).
+                meta = {
+                    "name": name, "field": field, "components": saved,
+                    "inplane": [],
+                    "frames": len(mons[0][1].snapshots),
+                    "interior0": None, "interior1": None,
+                }
+                meta.update(_oblique_meta(lattice))
+                snapshot_meta.append(meta)
+                continue
             # The two components lying *in* the slice plane, in array-index order —
             # the in-plane vector the results plot draws as a quiver overlay. Named
             # here because only this side knows the slice normal.

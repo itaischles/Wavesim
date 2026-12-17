@@ -39,8 +39,10 @@ from wavesim_solver.sources import Source
 from wavesim_solver.monitors import (
     FieldProbe, SnapshotMonitor, PoyntingMonitor, EnergyMonitor,
     DissipationMonitor, VoltageMonitor, CurrentMonitor,
+    ObliqueSnapshotMonitor, ObliquePoyntingMonitor,
     record_field, record_snapshot, record_poynting, record_energy,
     record_dissipation, record_voltage, record_current,
+    record_oblique_snapshot, record_oblique_poynting,
 )
 
 
@@ -50,6 +52,8 @@ _RECORDERS = {
     FieldProbe:     record_field,
     SnapshotMonitor:  record_snapshot,
     PoyntingMonitor:  record_poynting,
+    ObliqueSnapshotMonitor: record_oblique_snapshot,
+    ObliquePoyntingMonitor: record_oblique_poynting,
     EnergyMonitor:    record_energy,
     DissipationMonitor: record_dissipation,
     VoltageMonitor:   record_voltage,

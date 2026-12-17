@@ -17,6 +17,18 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ### Added
 
+- Tilted snapshot planes. A snapshot's Plane can now be **Custom**: a plane
+  through a centre point with any normal, plus an optional "up" direction for
+  the plot. It is sampled by interpolation on a square lattice of about the
+  smallest cell, coarser on a strongly graded mesh so it stays about the size
+  of an axis-aligned slice, wherever it crosses the domain. This works in
+  full-wave,
+  electrostatic and magnetostatic runs. The results window adds the in-plane
+  (Fu, Fv) and through-plane (Fn) components, draws the in-plane arrows,
+  outlines the geometry sectioned by the tilted plane and masks the absorber.
+  The exporter labels the axes u/v and adds each sample's world x/y/z to the
+  slice CSV. Scripting: `add_snapshot(normal=[nx, ny, nz], center=..., up=...)`.
+  XY/YZ/XZ snapshots are unchanged.
 - The AI agent supports magnetostatic simulations: `create_project` accepts
   the magnetostatic mode, the agent has tools for Set Current loops, Current
   Ports and task-panel or result-window images, and its skills cover the

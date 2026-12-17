@@ -25,6 +25,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from wavesim_solver.grid import FDTDGrid
 from wavesim_solver.constants import EPS0, MU0
+from wavesim_solver.plane import (
+    PlaneLattice, Trilinear, plane_lattice, yee_coords,
+)
 
 
 # ======================================================================= #
@@ -369,6 +372,190 @@ def record_poynting(monitor: PoyntingMonitor, grid: FDTDGrid) -> PoyntingMonitor
         E_frame = _collocated_vector(grid, 'E', normal, idx, shape)
         # E has just been advanced to the end of this step; time_step still holds
         # the step's start index, so the field is at (n+1)*dt.
+        t = (grid.time_step + 1) * _get_dt(grid)
+        monitor._pending = (t, E_frame, H_frame)
+    return monitor
+
+
+# ======================================================================= #
+# Oblique snapshots — a field slice on an arbitrarily oriented plane
+# ======================================================================= #
+
+@dataclass
+class ObliqueSnapshotMonitor:
+    """
+    Capture a field component on an arbitrarily oriented plane at regular
+    intervals: the tilted counterpart of :class:`SnapshotMonitor`.
+
+    The plane passes through ``center`` (metres, solver frame) with normal
+    ``normal``. Its in-plane frame ``(u, v)`` is set by ``up`` (default: see
+    :func:`wavesim_solver.plane.plane_frame`). It is sampled on a uniform
+    lattice covering the plane's intersection with the domain box, with square
+    cells of side ``spacing`` (default: the smallest grid cell), coarsened if
+    needed to hold at most ``max_samples`` points (default: about twice the
+    grid's largest axis-aligned slice, see
+    :func:`wavesim_solver.plane.default_max_samples`, so a graded grid's fine
+    cells do not set the resolution of the whole plane).
+
+    ``component`` is one of 'Ex'..'Hz' or '|E|'/'|H|', exactly as for
+    :class:`SnapshotMonitor`. Components stay **Cartesian**: projecting onto the
+    plane is left to the consumer, which has the frame.
+
+    Output contract
+    ---------------
+    Each frame is an ``(Nu, Nv)`` array. Element ``[a, b]`` is the field at
+    ``points[a, b]``, the centre of lattice cell ``(a, b)``, trilinearly
+    interpolated from the component's **own staggered Yee samples**. A field
+    that varies linearly in space is therefore reproduced exactly. Samples
+    outside the domain box are NaN. Within half a cell of the box's high faces,
+    interpolation clamps to the last sample, the same boundary degradation the
+    axis-aligned slices have. Interpolation smooths a discontinuity (a PEC or
+    dielectric interface) over up to one cell.
+
+    The time base matches :class:`SnapshotMonitor`. H frames are averaged
+    across the half step onto the E timebase, so E and H frames that share a
+    ``snap_times`` entry are simultaneous. :func:`record_oblique_snapshot` must
+    run on every timestep.
+
+    After the first record the monitor exposes ``lattice`` (a
+    :class:`wavesim_solver.plane.PlaneLattice` with the frame, edges, points
+    and inside mask); :func:`prepare_oblique` builds it earlier if needed.
+    """
+    component: str
+    center: tuple
+    normal: tuple
+    every_N_steps: int
+    up: tuple = None
+    spacing: float = None
+    max_samples: int = None
+    snapshots:   list = field(default_factory=list)
+    snap_times:  list = field(default_factory=list)
+    lattice: PlaneLattice = field(default=None, repr=False)
+    _interp: dict = field(default=None, repr=False)
+    _pending: tuple = field(default=None, repr=False)
+
+
+@dataclass
+class ObliquePoyntingMonitor:
+    """
+    Capture S = E × H on an arbitrarily oriented plane: the tilted counterpart
+    of :class:`PoyntingMonitor`, laid out like :class:`ObliqueSnapshotMonitor`.
+
+    Each frame is ``(Nu, Nv, 3)`` with the **Cartesian** (Sx, Sy, Sz) at each
+    lattice point (NaN outside the domain). All six field components are
+    interpolated from their own Yee samples to the same points, and H is
+    averaged onto the E timebase before the cross product, exactly as
+    :class:`PoyntingMonitor` does on its cell centres.
+    """
+    center: tuple
+    normal: tuple
+    every_N_steps: int
+    up: tuple = None
+    spacing: float = None
+    max_samples: int = None
+    snapshots:   list = field(default_factory=list)
+    snap_times:  list = field(default_factory=list)
+    lattice: PlaneLattice = field(default=None, repr=False)
+    _interp: dict = field(default=None, repr=False)
+    _pending: tuple = field(default=None, repr=False)
+
+
+def prepare_oblique(monitor, grid: FDTDGrid):
+    """Build and cache *monitor*'s lattice and interpolation weights.
+
+    Idempotent. Called by the record functions on first use; call it directly to
+    validate the plane (it raises ``ValueError`` when the plane misses the
+    domain) or to read ``monitor.lattice`` before the run.
+    """
+    if monitor.lattice is None:
+        monitor.lattice = plane_lattice(
+            (grid.x, grid.y, grid.z), monitor.center, monitor.normal,
+            up=monitor.up, spacing=monitor.spacing,
+            max_samples=monitor.max_samples)
+        monitor._interp = {}
+    return monitor.lattice
+
+
+def _oblique_component(monitor, grid: FDTDGrid, comp: str) -> np.ndarray:
+    """Component *comp* interpolated at the monitor's lattice points."""
+    interp = monitor._interp.get(comp)
+    if interp is None:
+        interp = Trilinear(yee_coords(grid, _CENTRE_OFFSETS[comp]),
+                           monitor.lattice.points)
+        monitor._interp[comp] = interp
+    return interp(getattr(grid, comp))
+
+
+def _oblique_frame(monitor: ObliqueSnapshotMonitor, grid: FDTDGrid) -> np.ndarray:
+    prepare_oblique(monitor, grid)
+    comp = monitor.component
+    if comp in ('|E|', '|H|'):
+        f = comp[1]
+        frame = np.sqrt(sum(_oblique_component(monitor, grid, f + a)**2
+                            for a in _AXES))
+    else:
+        frame = _oblique_component(monitor, grid, comp)
+    frame[~monitor.lattice.inside] = np.nan
+    return frame
+
+
+def _oblique_vector(monitor, grid: FDTDGrid, f: str) -> np.ndarray:
+    frame = np.stack([_oblique_component(monitor, grid, f + a) for a in _AXES],
+                     axis=-1)
+    frame[~monitor.lattice.inside] = np.nan
+    return frame
+
+
+def record_oblique_snapshot(monitor: ObliqueSnapshotMonitor,
+                            grid: FDTDGrid) -> ObliqueSnapshotMonitor:
+    """
+    Append an interpolated frame on the monitor's plane if this is a recording
+    timestep. Must be called on every timestep (H is averaged across the half
+    step). See :class:`ObliqueSnapshotMonitor` for the output contract.
+    """
+    recording = grid.time_step % monitor.every_N_steps == 0
+    if not recording and monitor._pending is None:
+        return monitor
+
+    frame = _oblique_frame(monitor, grid)
+
+    if monitor._pending is not None:
+        t_stash, previous = monitor._pending
+        monitor._pending = None
+        monitor.snapshots.append(0.5 * (previous + frame))
+        monitor.snap_times.append(t_stash)
+
+    if recording:
+        t = (grid.time_step + 1) * _get_dt(grid)
+        if monitor.component[0] == 'H' or monitor.component == '|H|':
+            monitor._pending = (t, frame)
+        else:
+            monitor.snapshots.append(frame)
+            monitor.snap_times.append(t)
+    return monitor
+
+
+def record_oblique_poynting(monitor: ObliquePoyntingMonitor,
+                            grid: FDTDGrid) -> ObliquePoyntingMonitor:
+    """
+    Append S = E × H on the monitor's plane if this is a recording timestep.
+    Must be called on every timestep. See :class:`ObliquePoyntingMonitor`.
+    """
+    recording = grid.time_step % monitor.every_N_steps == 0
+    if not recording and monitor._pending is None:
+        return monitor
+
+    prepare_oblique(monitor, grid)
+    H_frame = _oblique_vector(monitor, grid, 'H')
+
+    if monitor._pending is not None:
+        t_stash, E_stash, H_stash = monitor._pending
+        monitor._pending = None
+        monitor.snapshots.append(np.cross(E_stash, 0.5 * (H_stash + H_frame)))
+        monitor.snap_times.append(t_stash)
+
+    if recording:
+        E_frame = _oblique_vector(monitor, grid, 'E')
         t = (grid.time_step + 1) * _get_dt(grid)
         monitor._pending = (t, E_frame, H_frame)
     return monitor

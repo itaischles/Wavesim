@@ -143,7 +143,7 @@ potential, and **Field lines** only for a potential.
 
 | Control | What it does — and when to change it |
 |---|---|
-| Component | `Ex`, `Ey`, `Ez` or the magnitude `\|E\|`, the default, and likewise for the other vector fields. Signed components use a blue–red map symmetric about zero, magnitudes a sequential one. Each is scaled on its own peak, so a weak component is not washed out. |
+| Component | `Ex`, `Ey`, `Ez` or the magnitude `\|E\|`, the default, and likewise for the other vector fields. Signed components use a blue–red map symmetric about zero, magnitudes a sequential one. Each is scaled on its own peak, so a weak component is not washed out. A tilted (Custom) slice also offers `Eu` and `Ev`, the parts along the plane's two plot axes, and `En`, the part through it. Its axes are `u` and `v` in millimetres from the plane's centre, each labelled with its world direction, and the area outside the domain is left blank. |
 | Play, slider | Animate or step through the frames. Hidden for a static slice, which has only one. |
 | Clip | The percentile of the field mapped to the top of the colour scale: **99.5%**, 99.9, 99, 98, 95 or `peak`. Below `peak`, the few hottest cells (a source point, a conductor edge) saturate, so the rest of the slice uses the full colour range. A lower value helps a slice that shows almost one colour; `peak` shows the true maximum. |
 | Log scale | A logarithmic colour scale, for fields spanning decades — decay into an absorber, leakage through a gap. Clip greys out: a log scale needs no clipping. |

@@ -2668,8 +2668,7 @@ def _magnetostatic_spec(sim, dom, vox, monitors):
                 "does not produce; it shows B instead. Pick B, H, A or J on "
                 "the monitor.\n".format(s["name"], field))
             field = "B"
-        slices.append({"name": s["name"], "field": field,
-                       "normal": s["normal"], "position": s["position"]})
+        slices.append(monitors_mod.slice_spec(s, field))
 
     return {
         "mode": MODE_MAGNETOSTATIC,
@@ -2893,6 +2892,7 @@ def _electrostatic_spec(sim, dom, vox, monitors):
     """
     from wavesim_workbench import materials as materials_mod
     from wavesim_workbench import domain as domain_mod
+    from wavesim_workbench import monitors as monitors_mod
     from wavesim_workbench.commands import MODE_ELECTROSTATIC, extract_capacitance
 
     potentials = materials_mod.conductor_potentials(sim)
@@ -2923,11 +2923,8 @@ def _electrostatic_spec(sim, dom, vox, monitors):
             "capacitance": capacitance,
             # Which planes to save, taken from the snapshot monitors: same
             # plane/offset the full-wave path uses, minus the cadence.
-            "slices": [
-                {"name": s["name"], "field": s["field"],
-                 "normal": s["normal"], "position": s["position"]}
-                for s in monitors.get("snapshots", [])
-            ],
+            "slices": [monitors_mod.slice_spec(s)
+                       for s in monitors.get("snapshots", [])],
             # Curves to sample the solution along, already discretised by the
             # field-along-curve monitors (points, tangents, arc length). Moved
             # rather than copied: thousands of samples each, and the

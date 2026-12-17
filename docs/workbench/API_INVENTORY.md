@@ -1078,7 +1078,7 @@ warns about probes). The API keeps that parity (no ApiError in ES mode).
 | Command | Object (Name) / Proxy / ViewProvider | API |
 |---|---|---|
 | `Wavesim_AddProbe` | `Probe` / `ProbeObject` / `ProbeViewProvider` | `add_probe(sim=None, *, label=None, position=None, component="Ez")` |
-| `Wavesim_AddSnapshot` | `Snapshot` / `SnapshotObject` / `SnapshotViewProvider` | `add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None, record_interval=None, every_n_steps=None)` |
+| `Wavesim_AddSnapshot` | `Snapshot` / `SnapshotObject` / `SnapshotViewProvider` | `add_snapshot(sim=None, *, label=None, field="E", normal="z", offset=None, center=None, up=None, record_interval=None, every_n_steps=None)` |
 | `Wavesim_AddEnergyMonitor` | `EnergyMonitor` / `EnergyObject` / `EnergyViewProvider` | `add_energy_monitor(sim=None, *, label=None, interior=True, full=False)` |
 | `Wavesim_AddDissipationMonitor` | `DissipationMonitor` / `DissipationObject` / `DissipationViewProvider` | `add_dissipation_monitor(sim=None, *, label=None, interior=True, full=False)` |
 | `Wavesim_AddVoltageMonitor` (+ drag sketch) | `VoltageMonitor` / `PathMonitorObject` / `PathMonitorViewProvider` | `add_voltage_monitor(sim=None, *, label=None, path=...)` |
@@ -1108,31 +1108,50 @@ warns about probes). The API keeps that parity (no ApiError in ES mode).
 - `Field` (Enumeration over `E H S phi D A B J`): full-wave panel offers
   `E H S` (S = Poynting), electrostatic offers `phi E D`, magnetostatic
   offers `B H A J`. Default `E` (`B` in magnetostatic mode, for the API).
-- `Plane` (Enumeration `XY YZ XZ`, default `XY`); normal axis z / x / y.
-- `Offset` (Distance, mm): plane position along its normal. GUI default:
-  `default_position_mm(sim).z` (XY plane through the centre).
+- `Plane` (Enumeration `XY YZ XZ Custom`, default `XY`); normal axis z / x / y,
+  or a tilted plane for `Custom`. Documents saved before `Custom` existed gain
+  the value and the three properties below on restore
+  (`_ensure_custom_plane_props`).
+- `Offset` (Distance, mm): plane position along its normal (XY/YZ/XZ; hidden
+  for Custom). GUI default: `default_position_mm(sim).z` (XY plane through
+  the centre).
+- `Center` (Vector, mm, world), `Normal` (Vector, any length, default
+  `(0, 0, 1)`), `Up` (Vector, `(0, 0, 0)` = automatic): a Custom plane, group
+  "Custom plane", shown only for Custom. `Center` defaults to the domain
+  centre. `Normal`/`Up` are registered dimensionless for parameter binding.
 - `RecordInterval` (Float, **seconds**; registered dimension `time`): cadence
   in simulated time; 0 = unset → `EveryNSteps`.
 - `EveryNSteps` (Integer, default 20): derived from the interval and the CFL
   step (`snapshot_every_n`).
-- Hidden `Corners` (VectorList) — plane corners for the view provider, from
-  the domain box (`execute`).
-- Label `Snapshot (<Field> <Plane> @ <axis>=<off> mm, every <interval|N steps>)`
+- Hidden `Corners` (VectorList) — the drawn plane's vertices, from the domain
+  box (`execute`): four for XY/YZ/XZ, the 3–6-vertex section polygon for
+  Custom (`plane_box_polygon`; a 10 mm square at the centre if the plane misses
+  the domain).
+- Label `Snapshot (<Field> <Plane> @ <axis>=<off> mm, every <interval|N steps>)`,
+  or `Snapshot (<Field> tilted n=(…) @ (…) mm, every …)` for Custom
   (no cadence in electrostatic mode).
 - GUI: create (transaction "Wavesim: Add Snapshot") → `TaskSnapshotPanel`; OK
-  stores Field/Plane/Offset, `RecordInterval` from the "Record every" box (pre-
-  filled with `EveryNSteps·dt` when unset), `EveryNSteps` derived, re-titles,
-  then `domain.notify_domain_inputs_changed` (domain grows to include the slice;
-  refreshes snapshot planes). Cancel deletes the new snapshot.
+  stores Field/Plane/Offset (or Centre/Normal/Up), `RecordInterval` from the
+  "Record every" box (pre-filled with `EveryNSteps·dt` when unset),
+  `EveryNSteps` derived, re-titles, then
+  `domain.notify_domain_inputs_changed` (domain grows to include the slice --
+  a Custom plane's centre; refreshes snapshot planes). Switching the panel to
+  Custom starts from the axis plane it was on. OK refuses a zero Normal or an
+  Up parallel to it. Cancel deletes the new snapshot.
 - API: `field` validated against the **current solver mode**; `normal`
-  `'x'|'y'|'z'` or plane name; `offset` length/expr (default: centre along the
-  chosen normal — identical to the GUI for `z`); `record_interval` time (> 0,
-  expr allowed) **or** `every_n_steps` (int ≥ 1, interval reset to 0); neither
-  → panel default (`20·dt`). Same notify side effect.
-- Job: `monitors.snapshots[] = {name, field, normal, position, every_N_steps}`;
-  electrostatic jobs copy them into `electrostatic.slices`, magnetostatic
-  jobs into `magnetostatic.slices` (a field the mode cannot produce is drawn
-  as B, with a console warning).
+  `'x'|'y'|'z'` or plane name, or `[nx, ny, nz]` for Custom; `offset`
+  length/expr (axis planes only; default: centre along the chosen normal —
+  identical to the GUI for `z`); `center` `[x, y, z]` lengths/exprs and `up`
+  `[x, y, z]` (Custom only; mixing them with an axis normal, or `offset` with
+  a vector normal, is an error); `record_interval` time (> 0, expr allowed)
+  **or** `every_n_steps` (int ≥ 1, interval reset to 0); neither → panel
+  default (`20·dt`). Same notify side effect.
+- Job: `monitors.snapshots[] = {name, field, normal, position, every_N_steps}`,
+  or `{name, field, normal: [nx, ny, nz] (unit), center: [x, y, z] (m, solver
+  frame), up?, every_N_steps}` for Custom;
+  electrostatic jobs copy the plane keys into `electrostatic.slices`,
+  magnetostatic jobs into `magnetostatic.slices` (`monitors.slice_spec`; a
+  field the mode cannot produce is drawn as B, with a console warning).
 
 #### Energy / Dissipation monitors
 
@@ -1547,7 +1566,7 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a lumped port across a gap: an R/L/C load, a source, or a SPICE circuit. |
 | `add_waveguide_port` | excitation | `sim=null, label=null, face="z0", drive_mode="waveform", conductors=null, excitation=null, bounds=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false` | Add a waveguide (TEM) port on a domain face and return it. |
 | `add_probe` | monitor | `sim=null, label=null, position=null, component="Ez"` | Add a point field probe and return it (*Wavesim -> Add Probe*). |
-| `add_snapshot` | monitor | `sim=null, label=null, field=null, normal="z", offset=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
+| `add_snapshot` | monitor | `sim=null, label=null, field=null, normal="z", offset=null, center=null, up=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
 | `add_source` | excitation | `sim=null, label=null, component="Ez", position=null, excitation=null` | Add a soft point source and return it. |
 | `add_voltage_monitor` | monitor | `sim=null, label=null, path=null` | Add a voltage monitor V(t) = integral of E.dl and return it. |
 | `assign_material` | material | `sim=null, bodies=null, material=null` | Assign one or more solid bodies to *material*. |

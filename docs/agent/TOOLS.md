@@ -1452,6 +1452,14 @@ Full-wave runs record a frame every *record_interval*; an electrostatic run
 saves one picture of the slice. A slice outside the domain enlarges the
 domain to contain it.
 
+The plane is either axis-aligned (*normal* ``'x'``/``'y'``/``'z'`` plus
+*offset*), read exactly off the grid, or **tilted** (*normal* a vector
+plus *center*). A tilted plane is sampled by interpolation on a square
+lattice of about the smallest cell size, coarser on a strongly graded grid
+so it stays about the size of an axis-aligned slice, wherever it crosses
+the domain. Its components stay Cartesian, and the results window adds the
+in-plane and through-plane parts.
+
 :param label: unique label; default is the GUI's auto label, e.g.
     ``"Snapshot (E XY @ z=0 mm, every 20 steps)"``.
 :param field: default ``'E'``, or ``'B'`` in magnetostatic mode.
@@ -1460,10 +1468,18 @@ domain to contain it.
     Magnetostatic: ``'B'``, ``'H'``, ``'A'`` (vector potential; only its
     curl is physical) or ``'J'`` (the source and conductor current).
 :param normal: slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default),
-    i.e. plane YZ, XZ or XY (the plane names are accepted too).
-:param offset: world position of the plane along its normal, a length
-    (mm by default) or param expression. Default: the domain/geometry
-    centre along that axis (the GUI's default for the XY plane).
+    i.e. plane YZ, XZ or XY (the plane names are accepted too); or
+    ``[nx, ny, nz]`` (any length) for a tilted plane (``Plane`` "Custom").
+:param offset: axis-aligned planes only: world position of the plane
+    along its normal, a length (mm by default) or param expression.
+    Default: the domain/geometry centre along that axis (the GUI's default
+    for the XY plane).
+:param center: tilted planes only: ``[x, y, z]``, a world point on the
+    plane, each a length or param expression. Default: the
+    domain/geometry centre.
+:param up: tilted planes only: ``[x, y, z]``, the direction drawn
+    upwards when the slice is plotted (projected into the plane).
+    Default: automatic (z, or y for a near-horizontal plane).
 :param record_interval: simulated time between frames (s by default,
     e.g. ``"20 ps"``, or a param expression in seconds). The step count is
     derived from the grid's CFL step, exactly as the panel does.
@@ -1472,16 +1488,19 @@ domain to contain it.
     Default (neither given): the panel's default, 20 steps' worth of time.
 :returns: the Snapshot object (``WavesimType`` ``"Snapshot"``).
 
-Example: ``add_snapshot(sim, field="E", normal="z", offset="=SUB_H/2",
-record_interval="10 ps")``
+Examples: ``add_snapshot(sim, field="E", normal="z", offset="=SUB_H/2",
+record_interval="10 ps")``;
+``add_snapshot(sim, normal=[1, 0, 1], center=[0, 0, "=SUB_H"])``
 
 
 | Argument | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `label` | any (JSON) | no | null | unique label; default is the GUI's auto label, e.g. ``"Snapshot (E XY @ z=0 mm, every 20 steps)"``. |
 | `field` | any (JSON) | no | null | default ``'E'``, or ``'B'`` in magnetostatic mode. Full-wave: ``'E'``, ``'H'`` or ``'S'`` (Poynting vector E x H). Electrostatic: ``'phi'`` (potential), ``'E'`` or ``'D'``. Magnetostatic: ``'B'``, ``'H'``, ``'A'`` (vector potential; only its curl is physical) or ``'J'`` (the source and conductor current). |
-| `normal` | any (JSON) | no | null | slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default), i.e. plane YZ, XZ or XY (the plane names are accepted too). (default "z") |
-| `offset` | any (JSON) | no | null | world position of the plane along its normal, a length (mm by default) or param expression. Default: the domain/geometry centre along that axis (the GUI's default for the XY plane). |
+| `normal` | any (JSON) | no | null | slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default), i.e. plane YZ, XZ or XY (the plane names are accepted too); or ``[nx, ny, nz]`` (any length) for a tilted plane (``Plane`` "Custom"). (default "z") |
+| `offset` | any (JSON) | no | null | axis-aligned planes only: world position of the plane along its normal, a length (mm by default) or param expression. Default: the domain/geometry centre along that axis (the GUI's default for the XY plane). |
+| `center` | any (JSON) | no | null | tilted planes only: ``[x, y, z]``, a world point on the plane, each a length or param expression. Default: the domain/geometry centre. |
+| `up` | any (JSON) | no | null | tilted planes only: ``[x, y, z]``, the direction drawn upwards when the slice is plotted (projected into the plane). Default: automatic (z, or y for a near-horizontal plane). |
 | `record_interval` | any (JSON) | no | null | simulated time between frames (s by default, e.g. ``"20 ps"``, or a param expression in seconds). The step count is derived from the grid's CFL step, exactly as the panel does. |
 | `every_n_steps` | any (JSON) | no | null | alternative to *record_interval*: a frame every N time steps (integer >= 1); the interval is then left unset. Default (neither given): the panel's default, 20 steps' worth of time. |
 

@@ -12,7 +12,10 @@ monitor dataclasses (:mod:`wavesim_solver.monitors`):
   the runner puts one solver monitor on each of its three components and the
   results window offers Ex/Ey/Ez/|E| (magnitude derived from the components), so
   one monitor covers what used to take three. Drawn as a semi-transparent teal
-  plane on the chosen slice plane, offset along that plane's normal axis.
+  plane on the chosen slice plane, offset along that plane's normal axis -- or,
+  for a **Custom** plane, the polygon a tilted plane (centre point + normal,
+  optional "up" direction) cuts from the domain; the solver samples that one by
+  interpolation.
 * **Energy** (``EnergyMonitor``) -- the total-energy diagnostic. It has no
   location, so it is a tree-only object with no 3D representation; its panel
   instead picks the volume(s) summed: the PML-free interior (the default), the
@@ -177,10 +180,19 @@ def _field_components(field):
 
 
 # Snapshot slice planes: display label -> (normal axis, in-plane axes).
-_PLANES = ["XY", "YZ", "XZ"]
+# "Custom" is a tilted plane given by its Center, Normal and (optional) Up
+# properties rather than by an Offset along a world axis; the solver samples it
+# by interpolation (see wavesim_solver.plane).
+_CUSTOM_PLANE = "Custom"
+_PLANES = ["XY", "YZ", "XZ", _CUSTOM_PLANE]
 _PLANE_NORMAL = {"XY": "z", "YZ": "x", "XZ": "y"}
 # Which world-axis the slice offset is measured along, per plane (== the normal).
 _PLANE_OFFSET_AXIS = {"XY": "z", "YZ": "x", "XZ": "y"}
+_AXIS_VECTOR = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
+
+# Half-size (mm) of the placeholder square drawn for a Custom plane that misses
+# the domain, so the monitor stays visible and selectable.
+_CUSTOM_PLACEHOLDER_MM = 5.0
 
 # Teal marker / plane colour, matching the monitor group in Resources/icons
 # (#2f9a86) and set against the amber a source or port draws in.
@@ -274,6 +286,119 @@ def _ensure_snapshot_field(obj):
         obj.Field = "E"
 
 
+def is_custom_plane(obj):
+    """True if snapshot *obj* is a tilted (``Plane == "Custom"``) slice."""
+    return str(getattr(obj, "Plane", "XY")) == _CUSTOM_PLANE
+
+
+def _ensure_custom_plane_props(obj):
+    """Add the Custom plane option and its properties (idempotent).
+
+    Documents saved before tilted slices existed have a three-value ``Plane``
+    enumeration and none of ``Center``/``Normal``/``Up``; this upgrades them in
+    place, keeping the stored plane.
+    """
+    try:
+        choices = list(obj.getEnumerationsOfProperty("Plane") or [])
+    except Exception:
+        choices = list(_PLANES)
+    if _CUSTOM_PLANE not in choices:
+        current = str(obj.Plane)
+        obj.Plane = _PLANES
+        obj.Plane = current
+    if not hasattr(obj, "Center"):
+        obj.addProperty(
+            "App::PropertyVector", "Center", "Custom plane",
+            "A point on a Custom slice plane (world, mm); the plane is "
+            "sampled wherever it crosses the domain",
+        )
+    if not hasattr(obj, "Normal"):
+        obj.addProperty(
+            "App::PropertyVector", "Normal", "Custom plane",
+            "Normal direction of a Custom slice plane (any length)",
+        )
+        obj.Normal = FreeCAD.Vector(0.0, 0.0, 1.0)
+    if not hasattr(obj, "Up"):
+        obj.addProperty(
+            "App::PropertyVector", "Up", "Custom plane",
+            "Direction drawn upwards when a Custom slice is plotted (projected "
+            "into the plane). Zero: automatic (z, or y for a near-horizontal "
+            "plane)",
+        )
+    _sync_plane_editor_modes(obj)
+
+
+def _sync_plane_editor_modes(obj):
+    """Show the properties that place this slice and hide the others."""
+    custom = is_custom_plane(obj)
+    for prop in ("Center", "Normal", "Up"):
+        if hasattr(obj, prop):
+            obj.setEditorMode(prop, 0 if custom else 2)
+    if hasattr(obj, "Offset"):
+        obj.setEditorMode("Offset", 2 if custom else 0)
+
+
+def _in_plane_basis(normal):
+    """Two unit vectors spanning the plane with *normal* (any orientation)."""
+    n = FreeCAD.Vector(normal)
+    n.normalize()
+    axes = [FreeCAD.Vector(*_AXIS_VECTOR[a]) for a in ("x", "y", "z")]
+    ref = min(axes, key=lambda a: abs(a.dot(n)))
+    a = n.cross(ref)
+    a.normalize()
+    b = n.cross(a)
+    b.normalize()
+    return a, b
+
+
+def plane_box_polygon(box_min, box_max, center, normal):
+    """Ordered vertices (mm) of the polygon where a plane cuts a box.
+
+    The plane passes through *center* with *normal*; the box is axis-aligned
+    from *box_min* to *box_max*. Returns 3 to 6 ``FreeCAD.Vector`` in order
+    around the polygon, or ``[]`` if the plane misses the box or *normal* is
+    zero. This is the region the solver samples for a Custom snapshot.
+    """
+    import math
+
+    n = FreeCAD.Vector(normal)
+    if n.Length <= 0.0:
+        return []
+    n.normalize()
+    c0 = FreeCAD.Vector(center)
+    lo, hi = FreeCAD.Vector(box_min), FreeCAD.Vector(box_max)
+    corners = [FreeCAD.Vector(hi.x if k & 1 else lo.x,
+                              hi.y if k & 2 else lo.y,
+                              hi.z if k & 4 else lo.z) for k in range(8)]
+    d = [(p - c0).dot(n) for p in corners]
+    pts = []
+    for a in range(8):
+        for b in range(a + 1, 8):
+            if bin(a ^ b).count("1") != 1:
+                continue                    # not a box edge
+            if d[a] == 0.0:
+                pts.append(corners[a])
+            if d[b] == 0.0:
+                pts.append(corners[b])
+            if d[a] * d[b] < 0.0:
+                t = d[a] / (d[a] - d[b])
+                pts.append(corners[a] + (corners[b] - corners[a]) * t)
+    scale = max((hi - lo).Length, 1.0)
+    unique = []
+    for p in pts:
+        if all((p - q).Length > 1.0e-9 * scale for q in unique):
+            unique.append(p)
+    if len(unique) < 3:
+        return []
+    mid = FreeCAD.Vector(0, 0, 0)
+    for p in unique:
+        mid += p
+    mid = mid * (1.0 / len(unique))
+    ea, eb = _in_plane_basis(n)
+    unique.sort(key=lambda p: math.atan2((p - mid).dot(eb), (p - mid).dot(ea)))
+    return unique
+
+
 class SnapshotObject:
     """``Proxy`` for a snapshot (2D slice) monitor document object.
 
@@ -282,9 +407,14 @@ class SnapshotObject:
                            recorded (the magnitude is derived at plot time), so
                            one monitor covers Ex/Ey/Ez/|E|.
         ``Plane``       -- slice orientation: 'XY' (perpendicular to z, the
-                           default), 'YZ' (perpendicular to x) or 'XZ' (to y).
+                           default), 'YZ' (perpendicular to x), 'XZ' (to y) or
+                           'Custom' (a tilted plane, see below).
         ``Offset``      -- position (mm, world) of the slice plane along its
-                           normal axis.
+                           normal axis (XY/YZ/XZ only).
+        ``Center`` / ``Normal`` / ``Up`` -- a Custom plane: a point on it
+                           (world mm), its normal, and the direction plotted
+                           upwards (zero = automatic). The solver samples it by
+                           interpolation wherever it crosses the domain.
         ``RecordInterval`` -- record a frame every this much simulated time
                            (seconds, SI). The primary control; the step count is
                            derived from it and the grid's CFL time step.
@@ -292,9 +422,10 @@ class SnapshotObject:
                            from ``RecordInterval``; the fallback when no grid /
                            interval is set, and the value emitted to the solver).
 
-    Hidden ``Corners`` carries the plane's four world-mm corners for the view
-    provider; ``execute`` keeps them in sync with the domain bounds, the plane
-    orientation and the offset.
+    Hidden ``Corners`` carries the drawn plane's world-mm vertices for the view
+    provider (four for XY/YZ/XZ, three to six for the polygon a Custom plane cuts
+    from the domain); ``execute`` keeps them in sync with the domain bounds and
+    the plane's placement.
     """
 
     def __init__(self, obj):
@@ -306,8 +437,9 @@ class SnapshotObject:
         if not hasattr(obj, "Plane"):
             obj.addProperty(
                 "App::PropertyEnumeration", "Plane", "Monitor",
-                "Slice orientation: XY (perpendicular to z), YZ (to x) or "
-                "XZ (to y)",
+                "Slice orientation: XY (perpendicular to z), YZ (to x), "
+                "XZ (to y), or Custom (a tilted plane set by Center, Normal "
+                "and Up)",
             )
             obj.Plane = _PLANES
             obj.Plane = "XY"
@@ -341,6 +473,7 @@ class SnapshotObject:
         if not hasattr(obj, "Corners"):
             obj.addProperty("App::PropertyVectorList", "Corners", "Plane", "")
             obj.setEditorMode("Corners", 2)  # hidden
+        _ensure_custom_plane_props(obj)
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
@@ -348,9 +481,14 @@ class SnapshotObject:
         # Documents saved before snapshots recorded whole fields carry a
         # per-component ``Component`` instead of ``Field``.
         _ensure_snapshot_field(obj)
+        _ensure_custom_plane_props(obj)
+
+    def onChanged(self, obj, prop):
+        if prop == "Plane":
+            _sync_plane_editor_modes(obj)
 
     def execute(self, obj):
-        """Size/orient the drawn plane to the domain bounds, plane and offset."""
+        """Size/orient the drawn plane to the domain bounds and placement."""
         from wavesim_workbench import domain as domain_mod
 
         sim = active_simulation(obj.Document)
@@ -364,8 +502,22 @@ class SnapshotObject:
             mn = FreeCAD.Vector(-half, -half, -half)
             mx = FreeCAD.Vector(half, half, half)
 
-        off = float(obj.Offset.Value)
         plane = str(obj.Plane)
+        if plane == _CUSTOM_PLANE:
+            normal = FreeCAD.Vector(getattr(obj, "Normal", FreeCAD.Vector(0, 0, 1)))
+            center = FreeCAD.Vector(getattr(obj, "Center", FreeCAD.Vector()))
+            poly = plane_box_polygon(mn, mx, center, normal)
+            if not poly and normal.Length > 0.0:
+                # The plane misses the domain: a small square at its centre, so
+                # there is still something to see and select.
+                ea, eb = _in_plane_basis(normal)
+                h = _CUSTOM_PLACEHOLDER_MM
+                poly = [center + ea * sa * h + eb * sb * h
+                        for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            obj.Corners = poly
+            return
+
+        off = float(obj.Offset.Value)
         if plane == "YZ":      # perpendicular to x, at x = off
             pts = [(off, mn.y, mn.z), (off, mx.y, mn.z),
                    (off, mx.y, mx.z), (off, mn.y, mx.z)]
@@ -791,10 +943,16 @@ def snapshot_axis_offsets(sim):
 
     *axis* is the slice's normal ('x'/'y'/'z') and *offset_mm* its world-mm
     position along that axis. The domain auto-sizes to include these so a slice
-    placed outside the geometry enlarges the domain to contain it.
+    placed outside the geometry enlarges the domain to contain it. A Custom
+    (tilted) slice contributes its centre point, as one entry per axis.
     """
     out = []
     for snap in find_snapshots(sim):
+        if is_custom_plane(snap):
+            c = FreeCAD.Vector(getattr(snap, "Center", FreeCAD.Vector()))
+            out.extend((("x", float(c.x)), ("y", float(c.y)),
+                        ("z", float(c.z))))
+            continue
         plane = str(getattr(snap, "Plane", "XY"))
         axis = _PLANE_NORMAL.get(plane, "z")
         out.append((axis, float(snap.Offset.Value)))
@@ -885,20 +1043,57 @@ def snapshot_spec(snap, origin_m):
     ``field`` is 'E' or 'H'; the runner records each of its three components.
     ``normal`` is the slice's normal axis ('x'/'y'/'z'); ``position`` is the
     plane's offset along that axis, in the solver frame (origin subtracted).
+    A Custom (tilted) slice instead gives ``normal`` as a unit 3-vector and
+    ``center`` as a solver-frame point (metres), plus ``up`` when one is set.
     ``every_N_steps`` is derived from the real-time ``RecordInterval`` and the
     current grid's CFL step (see :func:`snapshot_every_n`).
     """
-    plane = str(snap.Plane)
-    normal = _PLANE_NORMAL.get(plane, "z")
-    axis = _PLANE_OFFSET_AXIS.get(plane, "z")
-    origin_along = {"x": origin_m[0], "y": origin_m[1], "z": origin_m[2]}[axis]
-    return {
+    spec = {
         "name": str(snap.Label or snap.Name),
         "field": str(getattr(snap, "Field", "E")),
-        "normal": normal,
-        "position": float(snap.Offset.Value) / _MM_PER_M - origin_along,
-        "every_N_steps": snapshot_every_n(snap),
     }
+    if is_custom_plane(snap):
+        normal = FreeCAD.Vector(getattr(snap, "Normal", FreeCAD.Vector(0, 0, 1)))
+        if normal.Length <= 0.0:
+            raise ValueError("Snapshot '{}': the Custom plane's Normal is "
+                             "zero.".format(spec["name"]))
+        normal.normalize()
+        c = FreeCAD.Vector(getattr(snap, "Center", FreeCAD.Vector()))
+        spec["normal"] = [normal.x, normal.y, normal.z]
+        spec["center"] = [c.x / _MM_PER_M - origin_m[0],
+                          c.y / _MM_PER_M - origin_m[1],
+                          c.z / _MM_PER_M - origin_m[2]]
+        up = FreeCAD.Vector(getattr(snap, "Up", FreeCAD.Vector()))
+        if up.Length > 0.0:
+            if normal.cross(up).Length <= 1.0e-9 * up.Length:
+                raise ValueError("Snapshot '{}': Up is parallel to the Normal; "
+                                 "set it to a direction in the plane or zero "
+                                 "for automatic.".format(spec["name"]))
+            spec["up"] = [up.x, up.y, up.z]
+    else:
+        plane = str(snap.Plane)
+        axis = _PLANE_OFFSET_AXIS.get(plane, "z")
+        origin_along = {"x": origin_m[0], "y": origin_m[1],
+                        "z": origin_m[2]}[axis]
+        spec["normal"] = _PLANE_NORMAL.get(plane, "z")
+        spec["position"] = float(snap.Offset.Value) / _MM_PER_M - origin_along
+    spec["every_N_steps"] = snapshot_every_n(snap)
+    return spec
+
+
+# The keys of a snapshot spec that place its plane, for either kind of plane.
+_PLANE_SPEC_KEYS = ("normal", "position", "center", "up")
+
+
+def slice_spec(snapshot, field=None):
+    """A static run's ``slices`` entry from a :func:`snapshot_spec` dict.
+
+    The same plane without the cadence; *field* overrides the recorded field.
+    """
+    out = {"name": snapshot["name"],
+           "field": snapshot["field"] if field is None else field}
+    out.update((k, snapshot[k]) for k in _PLANE_SPEC_KEYS if k in snapshot)
+    return out
 
 
 def _path_deflection_mm(sim):
@@ -1310,26 +1505,43 @@ def _probe_label(obj):
     return "Probe ({})".format(getattr(obj, "Component", "Ez"))
 
 
-def _snapshot_label(obj):
+def _fmt_vec(vec):
+    return "({})".format(", ".join("{:.3g}".format(v + 0.0)
+                                   for v in (vec.x, vec.y, vec.z)))
+
+
+def _snapshot_where(obj):
+    """Where a snapshot's plane is, for its label: 'XY @ z=0 mm' or
+    'tilted n=(1, 0, 1) @ (0, 0, 5) mm'."""
+    if is_custom_plane(obj):
+        n = FreeCAD.Vector(getattr(obj, "Normal", FreeCAD.Vector(0, 0, 1)))
+        if n.Length > 0.0:
+            n.normalize()
+        return "tilted n={} @ {} mm".format(
+            _fmt_vec(n), _fmt_vec(FreeCAD.Vector(getattr(obj, "Center",
+                                                         FreeCAD.Vector()))))
     plane = str(getattr(obj, "Plane", "XY"))
     axis = _PLANE_OFFSET_AXIS.get(plane, "z")
     off_mm = float(obj.Offset.Value) if hasattr(obj, "Offset") else 0.0
+    return "{} @ {}={:g} mm".format(plane, axis, off_mm)
+
+
+def _snapshot_label(obj):
+    where = _snapshot_where(obj)
     interval = float(getattr(obj, "RecordInterval", 0.0))
     sim = active_simulation(obj.Document)
     from wavesim_workbench.commands import is_static
 
     if is_static(sim):
         # One solve, one picture: a cadence in the label would be a lie.
-        return "Snapshot ({} {} @ {}={:g} mm)".format(
-            getattr(obj, "Field", "E"), plane, axis, off_mm,
-        )
+        return "Snapshot ({} {})".format(getattr(obj, "Field", "E"), where)
     if interval > 0.0 and sim is not None:
         unit = units.get_time_unit(sim)
         every = "{:g} {}".format(units.time_from_si(interval, unit), unit)
     else:
         every = "{} steps".format(int(getattr(obj, "EveryNSteps", 20)))
-    return "Snapshot ({} {} @ {}={:g} mm, every {})".format(
-        getattr(obj, "Field", "E"), plane, axis, off_mm, every,
+    return "Snapshot ({} {}, every {})".format(
+        getattr(obj, "Field", "E"), where, every,
     )
 
 
@@ -1396,6 +1608,8 @@ def new_snapshot(sim):
     snap = doc.addObject("App::FeaturePython", "Snapshot")
     SnapshotObject(snap)
     snap.Offset = "{} mm".format(centre.z)
+    # Where a switch to a Custom plane starts: the same centre, tilted from XY.
+    snap.Center = FreeCAD.Vector(centre)
     snap.Label = _snapshot_label(snap)
     _attach_view(snap, "SnapshotViewProvider")
     monitors_group(sim).addObject(snap)
@@ -1643,7 +1857,7 @@ if _GUI_AVAILABLE:
             if obj is None:
                 return
             corners = list(getattr(obj, "Corners", []) or [])
-            if len(corners) != 4:
+            if len(corners) < 3:
                 self._clear()
                 return
             pts = [(v.x, v.y, v.z) for v in corners]
@@ -1656,7 +1870,7 @@ if _GUI_AVAILABLE:
             self._border_coords.point.setValues(0, len(pts), pts)
             if self._border_coords.point.getNum() > len(pts):
                 self._border_coords.point.deleteValues(len(pts))
-            edges = [0, 1, 2, 3, 0, -1]
+            edges = list(range(len(pts))) + [0, -1]
             self._border_lines.coordIndex.setValues(0, len(edges), edges)
             if self._border_lines.coordIndex.getNum() > len(edges):
                 self._border_lines.coordIndex.deleteValues(len(edges))
@@ -2046,6 +2260,10 @@ if _GUI_AVAILABLE:
             # the full change for undo (live edits below modify the object directly).
             self._orig_offset = float(obj.Offset.Value)
             self._orig_plane = str(getattr(obj, "Plane", "XY"))
+            self._orig_vectors = {
+                prop: FreeCAD.Vector(getattr(obj, prop, FreeCAD.Vector()))
+                for prop in ("Center", "Normal", "Up")}
+            self._prev_plane = self._orig_plane
 
             form = QtWidgets.QWidget()
             form.setWindowTitle("Wavesim Snapshot")
@@ -2099,6 +2317,43 @@ if _GUI_AVAILABLE:
             layout.addRow("Slice plane:", self._plane)
             self._offset_label = QtWidgets.QLabel()
             layout.addRow(self._offset_label, self._offset)
+
+            # A Custom (tilted) plane: a point on it, its normal, and the
+            # direction plotted upwards. One row of three spin boxes each.
+            def vec_row(vec, suffix, step):
+                row = QtWidgets.QWidget()
+                box = QtWidgets.QHBoxLayout(row)
+                box.setContentsMargins(0, 0, 0, 0)
+                spins = []
+                for value in (vec.x, vec.y, vec.z):
+                    spin = QtWidgets.QDoubleSpinBox()
+                    spin.setRange(-1.0e6, 1.0e6)
+                    spin.setDecimals(4)
+                    spin.setSingleStep(step)
+                    if suffix:
+                        spin.setSuffix(suffix)
+                    spin.setValue(float(value))
+                    box.addWidget(spin)
+                    spins.append(spin)
+                return row, spins
+
+            self._center_row, self._center = vec_row(
+                self._orig_vectors["Center"], " mm", 0.5)
+            self._normal_row, self._normal = vec_row(
+                self._orig_vectors["Normal"], "", 0.1)
+            self._up_row, self._up = vec_row(self._orig_vectors["Up"], "", 0.1)
+            layout.addRow("Centre (x, y, z):", self._center_row)
+            layout.addRow("Normal (x, y, z):", self._normal_row)
+            layout.addRow("Up (x, y, z):", self._up_row)
+            self._custom_hint = QtWidgets.QLabel(
+                "A tilted plane through the centre point, sampled by "
+                "interpolation wherever it crosses the domain. Up sets which "
+                "in-plane direction is drawn upwards in the results (0, 0, 0: "
+                "automatic).")
+            self._custom_hint.setWordWrap(True)
+            layout.addRow(self._custom_hint)
+            self._layout = layout
+
             layout.addRow("Record every:", self._interval)
             self._steps_label = QtWidgets.QLabel()
             layout.addRow("Time steps:", self._steps_label)
@@ -2151,8 +2406,27 @@ if _GUI_AVAILABLE:
             # or offset change, rather than only on OK.
             self._offset.valueChanged.connect(self._live_plane)
             self._plane.currentTextChanged.connect(self._live_plane)
+            for spin in self._center + self._normal + self._up:
+                spin.valueChanged.connect(self._live_plane)
 
             self.form = form
+
+        @staticmethod
+        def _vec(spins):
+            return FreeCAD.Vector(*[s.value() for s in spins])
+
+        @staticmethod
+        def _set_vec(spins, vec):
+            for spin, value in zip(spins, (vec.x, vec.y, vec.z)):
+                spin.blockSignals(True)
+                spin.setValue(float(value))
+                spin.blockSignals(False)
+
+        def _show_row(self, widget, visible):
+            widget.setVisible(visible)
+            label = self._layout.labelForField(widget)
+            if label is not None:
+                label.setVisible(visible)
 
         def _initial_interval_display(self, obj):
             """Recording interval to pre-fill, in the display time unit.
@@ -2177,31 +2451,75 @@ if _GUI_AVAILABLE:
                 self._steps_label.setText("(set a record interval)")
 
         def _update_offset_label(self, plane):
-            axis = _PLANE_OFFSET_AXIS.get(str(plane), "z")
-            self._offset_label.setText("Offset ({}):".format(axis))
+            custom = str(plane) == _CUSTOM_PLANE
+            if custom and self._prev_plane != _CUSTOM_PLANE:
+                # Start the tilted plane where the axis-aligned one was, so
+                # switching to Custom does not jump the slice elsewhere.
+                axis = _PLANE_OFFSET_AXIS.get(self._prev_plane, "z")
+                self._set_vec(self._normal, FreeCAD.Vector(*_AXIS_VECTOR[axis]))
+                centre = self._vec(self._center)
+                setattr(centre, axis, self._offset.value())
+                self._set_vec(self._center, centre)
+            self._prev_plane = str(plane)
+            self._show_row(self._offset, not custom)
+            for row in (self._center_row, self._normal_row, self._up_row):
+                self._show_row(row, custom)
+            self._custom_hint.setVisible(custom)
+            if not custom:
+                axis = _PLANE_OFFSET_AXIS.get(str(plane), "z")
+                self._offset_label.setText("Offset ({}):".format(axis))
+
+        def _apply_plane(self):
+            self.obj.Plane = self._plane.currentText()
+            self.obj.Offset = "{} mm".format(self._offset.value())
+            self.obj.Center = self._vec(self._center)
+            self.obj.Normal = self._vec(self._normal)
+            self.obj.Up = self._vec(self._up)
+
+        def _restore_plane(self):
+            self.obj.Offset = "{} mm".format(self._orig_offset)
+            self.obj.Plane = self._orig_plane
+            for prop, vec in self._orig_vectors.items():
+                setattr(self.obj, prop, vec)
 
         def _live_plane(self, *_):
             """Re-orient/move the drawn slice plane as the controls change."""
-            self.obj.Plane = self._plane.currentText()
-            self.obj.Offset = "{} mm".format(self._offset.value())
+            self._apply_plane()
             # The drawn corners are rebuilt in execute(), so recompute to refresh.
             self.obj.Document.recompute()
+
+        def _custom_error(self):
+            """Why the Custom plane cannot be used, or ``None``."""
+            if self._plane.currentText() != _CUSTOM_PLANE:
+                return None
+            normal, up = self._vec(self._normal), self._vec(self._up)
+            if normal.Length <= 0.0:
+                return "The Normal of a Custom plane cannot be zero."
+            if up.Length > 0.0 and normal.cross(up).Length <= 1.0e-9 * (
+                    normal.Length * up.Length):
+                return ("Up is parallel to the Normal. Give a direction in "
+                        "the plane, or (0, 0, 0) for automatic.")
+            return None
 
         def accept(self):
             from wavesim_workbench import domain as domain_mod
 
+            problem = self._custom_error()
+            if problem:
+                QtWidgets = _qt_widgets()
+                QtWidgets.QMessageBox.warning(self.form, "Wavesim Snapshot",
+                                              problem)
+                return False
             doc = self.obj.Document
             # Restore originals first so the transaction captures the full change
             # (live edits already modified the object outside it).
-            self.obj.Offset = "{} mm".format(self._orig_offset)
-            self.obj.Plane = self._orig_plane
+            self._restore_plane()
             # The label the object still carries if nobody renamed it -- read
             # before the edits land. See wavesim_workbench/labels.py.
             old_auto = _snapshot_label(self.obj)
             doc.openTransaction("Wavesim: Edit Snapshot")
             self.obj.Field = self._field.currentText()
-            self.obj.Plane = self._plane.currentText()
-            self.obj.Offset = "{} mm".format(self._offset.value())
+            self._apply_plane()
             interval_s = units.time_to_si(self._interval.value(), self._time_unit)
             self.obj.RecordInterval = interval_s
             # Keep the derived step count in sync so it stays a sensible fallback
@@ -2226,8 +2544,7 @@ if _GUI_AVAILABLE:
                 doc.recompute()
             else:
                 # Undo any live plane/offset edits.
-                self.obj.Offset = "{} mm".format(self._orig_offset)
-                self.obj.Plane = self._orig_plane
+                self._restore_plane()
                 doc.recompute()
             Gui.Control.closeDialog()
             return True

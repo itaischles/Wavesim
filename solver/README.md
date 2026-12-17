@@ -99,7 +99,11 @@ The import package is named `wavesim_solver`.
   cell centres and H is averaged onto the E timebase, so every component of a
   frame shares one coordinate grid and one instant — exactly what a Poynting
   vector needs (frames are one cell shorter than the grid per in-plane axis — see
-  `SnapshotMonitor`).
+  `SnapshotMonitor`). `ObliqueSnapshotMonitor` / `ObliquePoyntingMonitor` take
+  the same slices on a **tilted** plane (centre point + normal, optional "up"):
+  each component is trilinearly interpolated from its own Yee samples onto a
+  square lattice covering the plane's cut through the domain (NaN outside), so a
+  linear field is exact (see `wavesim_solver.plane`).
 - **Spectra and network quantities** — `spectrum`, `impedance`, `admittance`,
   `transfer_function` and `usable_band`, with E/H half-step stagger correction,
   optional Hann, Hamming, Tukey or exponential windows, and a warning when a

@@ -72,9 +72,12 @@ from wavesim_solver.sources import (
 from wavesim_solver.monitors import (
     FieldProbe, SnapshotMonitor, PoyntingMonitor, EnergyMonitor,
     DissipationMonitor, VoltageMonitor, CurrentMonitor, circular_path,
+    ObliqueSnapshotMonitor, ObliquePoyntingMonitor, prepare_oblique,
     record_field, record_snapshot, record_poynting, record_energy,
     record_dissipation, record_voltage, record_current,
+    record_oblique_snapshot, record_oblique_poynting,
 )
+from wavesim_solver.plane import PlaneLattice, plane_frame, plane_lattice
 from wavesim_solver.spectrum import (
     Spectrum, spectrum, transfer_function, impedance, admittance, usable_band,
 )
@@ -156,6 +159,9 @@ __all__ = [
     "DissipationMonitor", "VoltageMonitor", "CurrentMonitor", "circular_path",
     "record_field", "record_snapshot", "record_poynting", "record_energy",
     "record_dissipation", "record_voltage", "record_current",
+    "ObliqueSnapshotMonitor", "ObliquePoyntingMonitor", "prepare_oblique",
+    "record_oblique_snapshot", "record_oblique_poynting",
+    "PlaneLattice", "plane_frame", "plane_lattice",
     # spectra / network quantities
     "Spectrum", "spectrum", "transfer_function", "impedance", "admittance",
     "usable_band",

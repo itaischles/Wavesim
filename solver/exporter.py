@@ -72,6 +72,29 @@ STAGGER_H = -0.5
 
 _INPLANE_AXES = {"z": ("x", "y"), "y": ("x", "z"), "x": ("y", "z")}
 
+
+def _oblique_frame(meta):
+    """``{"center", "u", "v", "n"}`` (numpy, solver frame) of a tilted slice's
+    summary entry, or ``None`` for an axis-aligned one."""
+    if not meta.get("oblique"):
+        return None
+    return {k: np.asarray(meta[k], dtype=float)
+            for k in ("center", "u", "v", "n")}
+
+
+def _fmt_vec(vec):
+    return "({})".format(", ".join("{:.3g}".format(float(c)) for c in vec))
+
+
+def _label_slice_axes(ax, axes, plane):
+    """Axis labels for a slice plot: world axes, or a tilted plane's u/v."""
+    if plane is None:
+        ax.set_xlabel("{} (mm, solver frame)".format(axes[0]))
+        ax.set_ylabel("{} (mm, solver frame)".format(axes[1]))
+        return
+    ax.set_xlabel("u = {} (mm from slice centre)".format(_fmt_vec(plane["u"])))
+    ax.set_ylabel("v = {} (mm from slice centre)".format(_fmt_vec(plane["v"])))
+
 _SPEC_KEY = {"waveguide": "waveguide_ports", "lumped": "lumped_ports"}
 _ARRAY_PREFIX = {"waveguide": "port_", "lumped": "lumped_"}
 
@@ -781,19 +804,24 @@ class Exporter(object):
             e1 = np.arange(first.shape[2] + 1, dtype=float)
         normal = self._snapshot_normal(idx, meta)
         ax0, ax1 = _INPLANE_AXES.get(normal, ("a", "b"))
+        plane = _oblique_frame(meta)
+        if plane is not None:
+            ax0, ax1 = "u", "v"
         lab = self.label("snapshot", name)
         if first.shape[0] <= 1 or self.kind in ("electrostatic",
                                                 "magnetostatic"):
             self._static_slice(lab, name, meta, comps, stacks, e0, e1,
-                               (ax0, ax1))
+                               (ax0, ax1), plane)
             return
         # Animate the component that actually carries the field.
         peak = {c: float(np.nanmax(np.abs(stacks[c]))) for c in comps}
         comp = max(comps, key=lambda c: peak[c])
         stack = stacks[comp]
         interior = (meta.get("interior0"), meta.get("interior1"))
+        if plane is not None:
+            interior = self.data.get("snapshot_{}_absorber".format(idx))
         self._animate(lab, name, comp, stack, times, e0, e1, (ax0, ax1),
-                      interior)
+                      interior, plane)
 
     def _snapshot_normal(self, idx, meta):
         if self.kind in ("electrostatic", "magnetostatic"):
@@ -804,7 +832,8 @@ class Exporter(object):
             return str(slices[idx].get("normal", "z"))
         return "z"
 
-    def _animate(self, lab, name, comp, stack, times, e0, e1, axes, interior):
+    def _animate(self, lab, name, comp, stack, times, e0, e1, axes, interior,
+                 plane=None):
         n = stack.shape[0]
         pick = np.unique(np.linspace(0, n - 1, min(n, MAX_GIF_FRAMES))
                          .round().astype(int))
@@ -818,20 +847,20 @@ class Exporter(object):
 
         def setup():
             fig, ax = plt.subplots(figsize=(6.4, 5.2))
-            mesh = ax.pcolormesh(x, y, frames[0].T, cmap="RdBu_r",
-                                 vmin=-vmax, vmax=vmax, shading="flat")
+            mesh = ax.pcolormesh(x, y, np.ma.masked_invalid(frames[0].T),
+                                 cmap="RdBu_r", vmin=-vmax, vmax=vmax,
+                                 shading="flat")
             fig.colorbar(mesh, ax=ax, label="{} ({})".format(comp, unit))
-            self._draw_interior(ax, interior)
+            self._draw_interior(ax, interior, x, y)
             ax.set_aspect("equal")
-            ax.set_xlabel("{} (mm, solver frame)".format(axes[0]))
-            ax.set_ylabel("{} (mm, solver frame)".format(axes[1]))
+            _label_slice_axes(ax, axes, plane)
             return fig, ax, mesh
 
         fig, ax, mesh = setup()
         title = ax.set_title("")
 
         def update(k):
-            mesh.set_array(frames[k].T.ravel())
+            mesh.set_array(np.ma.masked_invalid(frames[k].T).ravel())
             t = times[pick[k]] if pick[k] < len(times) else float("nan")
             title.set_text("{}: {}  t = {:.4g} ns".format(name, comp, t * 1e9))
             return mesh, title
@@ -861,7 +890,7 @@ class Exporter(object):
         # One still of the strongest frame, for readers that cannot play GIFs.
         kmax = int(np.argmax([np.nanmax(np.abs(f)) for f in frames]))
         fig, ax, mesh = setup()
-        mesh.set_array(frames[kmax].T.ravel())
+        mesh.set_array(np.ma.masked_invalid(frames[kmax].T).ravel())
         t = times[pick[kmax]] if pick[kmax] < len(times) else float("nan")
         ax.set_title("{}: {}  t = {:.4g} ns (peak frame)".format(
             name, comp, t * 1e9))
@@ -871,7 +900,16 @@ class Exporter(object):
                       "frame".format(name, comp))
 
     @staticmethod
-    def _draw_interior(ax, interior):
+    def _draw_interior(ax, interior, x=None, y=None):
+        if interior is not None and not isinstance(interior, (tuple, list)):
+            # An oblique slice: a per-sample absorber mask, outlined.
+            mask = np.asarray(interior, dtype=float)
+            if mask.any() and x is not None:
+                cx = 0.5 * (x[:-1] + x[1:])
+                cy = 0.5 * (y[:-1] + y[1:])
+                ax.contour(cx, cy, mask.T, levels=[0.5], linestyles="--",
+                           colors="0.3", linewidths=0.8)
+            return
         i0, i1 = interior
         if not i0 and not i1:
             return
@@ -881,7 +919,8 @@ class Exporter(object):
         ax.plot([x0, x1, x1, x0, x0], [y0, y0, y1, y1, y0], ls="--",
                 color="0.3", lw=0.8)
 
-    def _static_slice(self, lab, name, meta, comps, stacks, e0, e1, axes):
+    def _static_slice(self, lab, name, meta, comps, stacks, e0, e1, axes,
+                      plane=None):
         x, y = e0 * 1e3, e1 * 1e3
         planes = {c: stacks[c][-1] for c in comps}
         field = meta.get("field") or comps[0]
@@ -891,24 +930,33 @@ class Exporter(object):
             data = planes[c]
             unit = _unit_pretty(_field_unit(c))
             cmap = "viridis" if c.lower().startswith("phi") else "RdBu_r"
-            mesh = ax.pcolormesh(x, y, data.T, cmap=cmap, shading="flat")
+            mesh = ax.pcolormesh(x, y, np.ma.masked_invalid(data.T), cmap=cmap,
+                                 shading="flat")
             fig.colorbar(mesh, ax=ax, label="{} ({})".format(c, unit))
             shown = c
         else:
             mag = np.sqrt(sum(planes[c] ** 2 for c in comps))
             unit = _unit_pretty(_field_unit(comps[0]))
-            mesh = ax.pcolormesh(x, y, mag.T, cmap="inferno", shading="flat")
+            mesh = ax.pcolormesh(x, y, np.ma.masked_invalid(mag.T),
+                                 cmap="inferno", shading="flat")
             fig.colorbar(mesh, ax=ax, label="|{}| ({})".format(field, unit))
             inpl = [c for c in (meta.get("inplane") or []) if c in planes]
+            uv = None
             if len(inpl) == 2:
+                uv = planes[inpl[0]], planes[inpl[1]]
+            elif plane is not None and len(comps) == 3:
+                # Cartesian components projected onto the tilted plane.
+                vec = np.stack([planes[c] for c in comps], axis=-1)
+                uv = vec @ plane["u"], vec @ plane["v"]
+            if uv is not None:
                 cx = 0.5 * (x[:-1] + x[1:])
                 cy = 0.5 * (y[:-1] + y[1:])
                 step = max(1, int(max(len(cx), len(cy)) / 25))
-                u = planes[inpl[0]][::step, ::step].T
-                v = planes[inpl[1]][::step, ::step].T
+                u = uv[0][::step, ::step].T
+                v = uv[1][::step, ::step].T
                 norm = np.sqrt(u ** 2 + v ** 2)
                 weak = norm < 0.02 * (np.nanmax(norm) if norm.size else 0.0)
-                norm[norm == 0] = 1.0
+                norm[~(norm > 0)] = 1.0
                 u, v = u / norm, v / norm
                 u[weak] = np.nan
                 v[weak] = np.nan
@@ -916,8 +964,7 @@ class Exporter(object):
                           color="w", scale=40, width=0.003)
             shown = "|{}|".format(field)
         ax.set_aspect("equal")
-        ax.set_xlabel("{} (mm, solver frame)".format(axes[0]))
-        ax.set_ylabel("{} (mm, solver frame)".format(axes[1]))
+        _label_slice_axes(ax, axes, plane)
         ax.set_title("{}: {}".format(name, shown))
         fig.tight_layout()
         self.save_fig(fig, lab + ".png",
@@ -932,13 +979,26 @@ class Exporter(object):
         cy = 0.5 * (e1[:-1] + e1[1:])
         if len(cx) * len(cy) <= MAX_SLICE_CSV_ROWS:
             aa, bb = np.meshgrid(cx, cy, indexing="ij")
-            cols = [aa.ravel(), bb.ravel()] + [planes[c].ravel() for c in comps]
-            header = ["{}_m".format(axes[0]), "{}_m".format(axes[1])] + [
-                "{}_{}".format(_comp_token(c), _field_unit(c)) for c in comps]
+            cols = [aa.ravel(), bb.ravel()]
+            header = ["{}_m".format(axes[0]), "{}_m".format(axes[1])]
+            where = "sample centres, metres, solver frame"
+            if plane is not None:
+                # Where each (u, v) sample sits in the solver frame.
+                world = (plane["center"][None, None, :]
+                         + aa[..., None] * plane["u"][None, None, :]
+                         + bb[..., None] * plane["v"][None, None, :])
+                cols += [world[..., k].ravel() for k in range(3)]
+                header += ["x_m", "y_m", "z_m"]
+                where = ("u/v in metres from the slice centre, then the "
+                         "sample's x/y/z in the solver frame; components "
+                         "Cartesian, NaN outside the domain")
+            cols += [planes[c].ravel() for c in comps]
+            header += ["{}_{}".format(_comp_token(c), _field_unit(c))
+                       for c in comps]
             self.write_csv("csv", lab + "_slice.csv", header, cols,
                            "slice",
                            "Slice '{}' sample values on its in-plane grid "
-                           "(sample centres, metres, solver frame)".format(name))
+                           "({})".format(name, where))
         else:
             self.notes.append("slice '{}' too large for CSV ({} samples); "
                               "PNG only".format(name, len(cx) * len(cy)))

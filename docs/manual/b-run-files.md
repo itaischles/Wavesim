@@ -55,7 +55,7 @@ and `…_values`. The index $k$ counts objects of one kind in the order of
 | Probe, path monitor | `probe_k_*`; `voltage_k_*`, `current_k_*` |
 | Waveguide port, lumped port | `port_kv_*` and `port_ki_*`; `lumped_kv_*`, `lumped_ki_*` |
 | Waveguide port mode | `mode_k_m_phi`, `mode_k_m_E_Ex`, … with node coordinates `mode_k_m_ca`, `mode_k_m_cb` |
-| Snapshot | `snapshot_k_times`; `snapshot_k_<comp>_data` per recorded component (no magnitude); `snapshot_k_edges0/1`, one entry longer than a frame, for `pcolormesh` |
+| Snapshot | `snapshot_k_times`; `snapshot_k_<comp>_data` per recorded component (no magnitude); `snapshot_k_edges0/1`, one entry longer than a frame, for `pcolormesh`. A tilted (Custom) slice uses the same keys, with edges along its own `u`/`v` axes in metres from its centre and NaN outside the domain, plus `snapshot_k_absorber`, True where a sample lies in the PML; its `summary.json` entry carries `"oblique": true` and the plane's `center`, `u`, `v` and `n` |
 | Field Along Curve | `line_k_<comp>` per recorded component; `line_k_s`, the distance along the path; `line_k_points`, `line_k_tangents` and `line_k_vertex_s` |
 | Electrostatic run | the slices, stored as one-frame snapshots; `capacitance_maxwell` |
 | Magnetostatic run | the slices, stored as one-frame snapshots; `inductance_matrix` |

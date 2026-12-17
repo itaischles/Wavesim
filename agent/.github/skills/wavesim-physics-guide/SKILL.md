@@ -298,7 +298,7 @@ More: [references/ports.md](./references/ports.md#port-matrix-z--y-and-s-paramet
 | Monitor | Measures | Tool | Citation |
 |---|---|---|---|
 | Probe | one component Ex…Hz or \|E\| / \|H\| at a point (snapped to a cell); cheapest | `add_probe(position=, component=)` | Manual §8.5, p. 37 |
-| Snapshot | 2-D slice movie of E, H or S = E×H (all 3 components); ES: one φ, E or D frame | `add_snapshot(field=, normal=, offset=, record_interval=)` | Manual §8.5, p. 37; §9.2, p. 41 |
+| Snapshot | 2-D slice movie of E, H or S = E×H (all 3 components); ES: one φ, E or D frame. Axis-aligned (XY/YZ/XZ, read off the grid) or tilted (any normal; interpolated, smooths an interface over ~1 cell; results add Fu/Fv/Fn) | `add_snapshot(field=, normal=, offset=, record_interval=)`; tilted: `add_snapshot(normal=[nx,ny,nz], center=[x,y,z], up=)` | Manual §8.5, p. 37; §9.2, p. 41 |
 | Energy | total EM energy vs time; interior (excl. PML, default) and/or whole domain; one per document | `add_energy_monitor(interior=, full=)` | Manual §5.3, p. 19; §8.5, p. 37 |
 | Dissipation | ohmic P = Σ σ\|E\|² dV; zero if nothing is lossy; one per document; keep to interior | `add_dissipation_monitor(interior=, full=)` | Manual §8.5, p. 37; TOOLS |
 | Voltage | V = ∫E·dl along an open path, first → last point | `add_voltage_monitor(path=)` | Manual §5.3, p. 19; §8.5, p. 37 |

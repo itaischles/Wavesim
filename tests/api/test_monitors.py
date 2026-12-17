@@ -142,6 +142,93 @@ class SnapshotTests(MonitorTestCase):
         with self.assertRaises(api.ApiError):
             api.add_snapshot(sim, field="H")
 
+    def test_tilted_plane(self):
+        sim = self.new_sim()
+        _params(self.doc, CZ=1)
+        snap = api.add_snapshot(sim, normal=[1, 1, 1],
+                                center=[0, 0, "=CZ"], up=[0, 0, 1],
+                                every_n_steps=4)
+        self.doc.recompute()
+        self.assertEqual(snap.Plane, monitors._CUSTOM_PLANE)
+        self.assertVec(snap.Normal, (1, 1, 1))
+        self.assertVec(snap.Center, (0, 0, 1))
+        self.assertVec(snap.Up, (0, 0, 1))
+        self.assertTrue(snap.Label.startswith("Snapshot (E tilted n=("),
+                        snap.Label)
+        # The drawn polygon lies on the plane, with 3-6 vertices.
+        self.assertTrue(3 <= len(snap.Corners) <= 6, len(snap.Corners))
+        n = FreeCAD.Vector(1, 1, 1).normalize()
+        for p in snap.Corners:
+            self.assertAlmostEqual((p - snap.Center).dot(n), 0.0, places=6)
+
+        spec = monitors.snapshot_spec(snap, (0.001, 0.0, 0.0))
+        self.assertNotIn("position", spec)
+        for got, want in zip(spec["normal"], (n.x, n.y, n.z)):
+            self.assertAlmostEqual(got, want)
+        for got, want in zip(spec["center"], (-0.001, 0.0, 0.001)):
+            self.assertAlmostEqual(got, want)
+        self.assertEqual(spec["up"], [0.0, 0.0, 1.0])
+        self.assertEqual(spec["every_N_steps"], 4)
+        # The static runs take the same plane without the cadence.
+        self.assertEqual(monitors.slice_spec(spec, "B"), {
+            "name": spec["name"], "field": "B", "normal": spec["normal"],
+            "center": spec["center"], "up": spec["up"]})
+        # The domain grows to keep the centre inside.
+        self.assertIn(("z", 1.0), monitors.snapshot_axis_offsets(sim))
+
+        # Default centre: the GUI's (the domain/geometry centre); no up stored.
+        plain = api.add_snapshot(sim, normal=[0, 1, 2])
+        gui = monitors.new_snapshot(sim)
+        self.assertVec(plain.Center, (gui.Center.x, gui.Center.y,
+                                      gui.Center.z))
+        self.assertNotIn("up", monitors.snapshot_spec(plain, (0, 0, 0)))
+
+    def test_tilted_plane_validation(self):
+        sim = self.new_sim()
+        for kwargs in ({"normal": [0, 0, 0]},
+                       {"normal": [1, 0, 0], "up": [2, 0, 0]},
+                       {"normal": [1, 0, 0], "offset": 3},
+                       {"normal": "z", "center": [0, 0, 0]},
+                       {"normal": "z", "up": [0, 1, 0]},
+                       {"normal": [1, 0]},
+                       {"normal": [1, 0, 0], "center": [0, 0, "3 Hz"]}):
+            with self.assertRaises(api.ApiError, msg=str(kwargs)):
+                api.add_snapshot(sim, **kwargs)
+        self.assertEqual(monitors.find_snapshots(sim), [])
+
+    def test_old_document_gains_custom_plane(self):
+        """A snapshot saved before tilted planes upgrades on restore."""
+        sim = self.new_sim()
+        snap = monitors.new_snapshot(sim)
+        snap.Plane = "YZ"
+        for prop in ("Center", "Normal", "Up"):
+            snap.removeProperty(prop)
+        snap.Plane = ["XY", "YZ", "XZ"]
+        snap.Plane = "YZ"
+        snap.Proxy.onDocumentRestored(snap)
+        self.assertEqual(snap.Plane, "YZ")
+        self.assertIn(monitors._CUSTOM_PLANE,
+                      snap.getEnumerationsOfProperty("Plane"))
+        self.assertVec(snap.Normal, (0, 0, 1))
+        snap.Plane = monitors._CUSTOM_PLANE
+        self.doc.recompute()
+        self.assertGreaterEqual(len(snap.Corners), 3)
+
+    def test_plane_box_polygon(self):
+        lo, hi = FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(2, 2, 2)
+        centre = FreeCAD.Vector(1, 1, 1)
+        hexagon = monitors.plane_box_polygon(lo, hi, centre,
+                                             FreeCAD.Vector(1, 1, 1))
+        self.assertEqual(len(hexagon), 6)
+        square = monitors.plane_box_polygon(lo, hi, centre,
+                                            FreeCAD.Vector(0, 0, 1))
+        self.assertEqual(len(square), 4)
+        # Consecutive vertices go round the polygon: every edge is a side.
+        for a, b in zip(square, square[1:] + square[:1]):
+            self.assertAlmostEqual((a - b).Length, 2.0)
+        self.assertEqual(monitors.plane_box_polygon(
+            lo, hi, FreeCAD.Vector(0, 0, 5), FreeCAD.Vector(0, 0, 1)), [])
+
 
 class RegionMonitorTests(MonitorTestCase):
 

@@ -198,6 +198,11 @@ f_Hz,re_Z_ohm,im_Z_ohm,mag_Z_ohm,phase_deg
     y-normal, `y,z` for x-normal.
   - Coordinates are sample centres. Components are `phi_V`, or
     `Ex/Ey/Ez_V_per_m`, or `Dx/Dy/Dz_C_per_m2`.
+  - A tilted (Custom) slice has the header
+    `u_m,v_m,x_m,y_m,z_m,<comp>_<unit>...`. `u`/`v` are metres from the
+    plane's centre along its plot axes, and `x`/`y`/`z` give where each sample
+    sits in the solver frame. Components stay Cartesian. Rows outside the
+    domain hold `nan`.
   - The CSV is skipped (PNG only) above 250 000 samples. A note is added when
     that happens.
 - `csv/line_<name>.csv`: `s_m,x_m,y_m,z_m,<comp>_<unit>...[,<F>_tangential_<unit>]`.
@@ -303,7 +308,14 @@ PNGs are written with matplotlib's Agg backend at 110 dpi. Wherever a
 | `inductance_matrix.png` | Heat map of the inductance matrix in nH. |
 
 On snapshot images, a **dashed rectangle** marks the edge of the absorber-free
-interior. Everything outside it is PML. The domain box includes the PML.
+interior. Everything outside it is PML. The domain box includes the PML. On a
+tilted slice the absorber does not meet the plane in a rectangle, so its edge
+is a dashed contour.
+
+**Tilted slices** (a snapshot whose `Plane` is Custom; `"oblique": true` in
+`summary.json`) are drawn against the plane's own axes `u` and `v`, in mm from
+its centre. Each axis label gives its world direction. Samples outside the
+domain are blank, and the arrows show the field projected onto the plane.
 
 ## 6. Animations (`animations/`)
 

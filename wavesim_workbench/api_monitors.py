@@ -28,7 +28,8 @@ __all__ = [
     "add_field_line_monitor", "set_monitor_path",
 ]
 
-c.register_dimensions({"RecordInterval": "time"}, "Snapshot")
+c.register_dimensions({"RecordInterval": "time", "Normal": "dimensionless",
+                       "Up": "dimensionless"}, "Snapshot")
 
 _PROBE_COMPONENTS = ("Ex", "Ey", "Ez", "Hx", "Hy", "Hz", "|E|", "|H|")
 _NORMAL_TO_PLANE = {"x": "YZ", "y": "XZ", "z": "XY"}
@@ -121,20 +122,46 @@ def add_probe(sim=None, *, label=None, position=None, component="Ez"):
 # --------------------------------------------------------------------------- #
 
 def _snapshot_plane(normal):
+    """The ``Plane`` value for *normal*: an axis or plane name, or ``"Custom"``
+    for a 3-vector (a tilted plane)."""
+    m = _mon()
+    if isinstance(normal, (list, tuple)):
+        _check_direction(normal, "normal")
+        return m._CUSTOM_PLANE
     text = str(normal).strip()
     if text.lower() in _NORMAL_TO_PLANE:
         return _NORMAL_TO_PLANE[text.lower()]
-    m = _mon()
     for plane in m._PLANES:
-        if text.upper() == plane:
+        if plane != m._CUSTOM_PLANE and text.upper() == plane:
             return plane
     raise ApiError("Invalid snapshot normal {!r}; use 'x', 'y' or 'z' (or the "
-                   "plane 'YZ', 'XZ', 'XY').".format(normal))
+                   "plane 'YZ', 'XZ', 'XY'), or [nx, ny, nz] for a tilted "
+                   "plane.".format(normal))
+
+
+def _direction(xyz, what):
+    """Parse ``[x, y, z]`` (numbers or param expressions) to a Vector."""
+    if not isinstance(xyz, (list, tuple)) or len(xyz) != 3:
+        raise ApiError("{} needs three components [x, y, z], got {!r}.".format(
+            what, xyz))
+    try:
+        return FreeCAD.Vector(*[c.quantity_value(v, "dimensionless", what=what)
+                                for v in xyz])
+    except ApiError as exc:
+        raise ApiError("{}: {}".format(what, exc))
+
+
+def _check_direction(xyz, what, allow_zero=False):
+    vec = _direction(xyz, what)
+    if not allow_zero and vec.Length == 0:
+        raise ApiError("{} must not be the zero vector.".format(what))
+    return vec
 
 
 @api_function("monitor")
 def add_snapshot(sim=None, *, label=None, field=None, normal="z", offset=None,
-                 record_interval=None, every_n_steps=None):
+                 center=None, up=None, record_interval=None,
+                 every_n_steps=None):
     """Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*).
 
     Captures a whole field on a plane: all three components are recorded and
@@ -142,6 +169,14 @@ def add_snapshot(sim=None, *, label=None, field=None, normal="z", offset=None,
     Full-wave runs record a frame every *record_interval*; an electrostatic run
     saves one picture of the slice. A slice outside the domain enlarges the
     domain to contain it.
+
+    The plane is either axis-aligned (*normal* ``'x'``/``'y'``/``'z'`` plus
+    *offset*), read exactly off the grid, or **tilted** (*normal* a vector
+    plus *center*). A tilted plane is sampled by interpolation on a square
+    lattice of about the smallest cell size, coarser on a strongly graded grid
+    so it stays about the size of an axis-aligned slice, wherever it crosses
+    the domain. Its components stay Cartesian, and the results window adds the
+    in-plane and through-plane parts.
 
     :param label: unique label; default is the GUI's auto label, e.g.
         ``"Snapshot (E XY @ z=0 mm, every 20 steps)"``.
@@ -151,10 +186,18 @@ def add_snapshot(sim=None, *, label=None, field=None, normal="z", offset=None,
         Magnetostatic: ``'B'``, ``'H'``, ``'A'`` (vector potential; only its
         curl is physical) or ``'J'`` (the source and conductor current).
     :param normal: slice normal axis ``'x'``, ``'y'`` or ``'z'`` (default),
-        i.e. plane YZ, XZ or XY (the plane names are accepted too).
-    :param offset: world position of the plane along its normal, a length
-        (mm by default) or param expression. Default: the domain/geometry
-        centre along that axis (the GUI's default for the XY plane).
+        i.e. plane YZ, XZ or XY (the plane names are accepted too); or
+        ``[nx, ny, nz]`` (any length) for a tilted plane (``Plane`` "Custom").
+    :param offset: axis-aligned planes only: world position of the plane
+        along its normal, a length (mm by default) or param expression.
+        Default: the domain/geometry centre along that axis (the GUI's default
+        for the XY plane).
+    :param center: tilted planes only: ``[x, y, z]``, a world point on the
+        plane, each a length or param expression. Default: the
+        domain/geometry centre.
+    :param up: tilted planes only: ``[x, y, z]``, the direction drawn
+        upwards when the slice is plotted (projected into the plane).
+        Default: automatic (z, or y for a near-horizontal plane).
     :param record_interval: simulated time between frames (s by default,
         e.g. ``"20 ps"``, or a param expression in seconds). The step count is
         derived from the grid's CFL step, exactly as the panel does.
@@ -163,8 +206,9 @@ def add_snapshot(sim=None, *, label=None, field=None, normal="z", offset=None,
         Default (neither given): the panel's default, 20 steps' worth of time.
     :returns: the Snapshot object (``WavesimType`` ``"Snapshot"``).
 
-    Example: ``add_snapshot(sim, field="E", normal="z", offset="=SUB_H/2",
-    record_interval="10 ps")``
+    Examples: ``add_snapshot(sim, field="E", normal="z", offset="=SUB_H/2",
+    record_interval="10 ps")``;
+    ``add_snapshot(sim, normal=[1, 0, 1], center=[0, 0, "=SUB_H"])``
     """
     from wavesim_workbench import domain as domain_mod
     from wavesim_workbench import labels as labels_mod
@@ -185,7 +229,26 @@ def add_snapshot(sim=None, *, label=None, field=None, normal="z", offset=None,
                                         ", ".join(allowed)))
     field = c.enum_choice(field, allowed, "snapshot field")
     plane = _snapshot_plane(normal)
-    axis = m._PLANE_OFFSET_AXIS[plane]
+    custom = plane == m._CUSTOM_PLANE
+    if custom:
+        if offset is not None:
+            raise ApiError("offset places an axis-aligned plane; a tilted "
+                           "plane (vector normal) is placed by center.")
+        if center is not None:
+            _check_point(center, "center")
+        if up is not None:
+            up_vec = _check_direction(up, "up", allow_zero=True)
+            n_vec = _direction(normal, "normal")
+            if up_vec.Length > 0 and n_vec.cross(up_vec).Length <= 1.0e-9 * (
+                    n_vec.Length * up_vec.Length):
+                raise ApiError("up {!r} is parallel to the normal; give a "
+                               "direction in the plane.".format(up))
+    else:
+        if center is not None or up is not None:
+            raise ApiError("center and up place a tilted plane; give normal as "
+                           "[nx, ny, nz], or use offset for an axis-aligned "
+                           "plane.")
+        axis = m._PLANE_OFFSET_AXIS[plane]
     if offset is not None:
         _check_quantities([offset], "length", "offset")
     if record_interval is not None and every_n_steps is not None:
@@ -208,7 +271,13 @@ def add_snapshot(sim=None, *, label=None, field=None, normal="z", offset=None,
         old_auto = m._snapshot_label(snap)
         snap.Field = field
         snap.Plane = plane
-        if offset is None:
+        if custom:
+            c.set_vector(snap, "Normal", list(normal), "dimensionless")
+            if center is not None:
+                c.set_vector(snap, "Center", center)
+            if up is not None:
+                c.set_vector(snap, "Up", list(up), "dimensionless")
+        elif offset is None:
             centre = m._default_point_mm(sim)
             snap.Offset = "{} mm".format(getattr(centre, axis))
         else:

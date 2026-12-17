@@ -11,12 +11,13 @@ schema), solved with ``runner.run_job`` and exported through the exporter's
 **CLI** (a subprocess, so the exit code and the ``EXPORTED <n> files`` line are
 checked too):
 
-1. ``fdtd`` -- point source, E/H probes, an E snapshot, energy + dissipation,
-   voltage and current monitors: time-series CSVs, spectra, plots, a GIF.
+1. ``fdtd`` -- point source, E/H probes, an E snapshot plus tilted E and S
+   snapshots, energy + dissipation, voltage and current monitors: time-series
+   CSVs, spectra, plots, GIFs.
 2. ``coax`` -- a square air coax terminated by a waveguide port on z0 and PML on z1:
    port V/I, Z(f), a mode plot and ``sparams/coax.s1p``.
-3. ``electrostatic`` -- two cubes, capacitance matrix, phi/E slices and a field
-   line.
+3. ``electrostatic`` -- two cubes, capacitance matrix, phi/E slices (one on a
+   tilted plane) and a field line.
 4. ``matrix`` -- two lumped ports, one run per drive (``drive_000``,
    ``drive_001``): Z matrix, ``.s2p``, ``zmatrix.csv``.
 5. ``magnetostatic`` -- two square filament loops, inductance matrix, a B
@@ -101,7 +102,13 @@ def job_fdtd():
                  "x": c + 4 * dx, "y": c, "z": c},
             ],
             "snapshots": [{"name": "Mid plane", "field": "E", "normal": "z",
-                           "position": c, "every_N_steps": 10}],
+                           "position": c, "every_N_steps": 10},
+                          {"name": "Tilted", "field": "E",
+                           "normal": [1.0, 1.0, 1.0], "center": [c, c, c],
+                           "every_N_steps": 10},
+                          {"name": "Tilted S", "field": "S",
+                           "normal": [0.0, 1.0, 2.0], "center": [c, c, c],
+                           "up": [0.0, 0.0, 1.0], "every_N_steps": 10}],
             "voltages": [{"name": "V gap",
                           "path": [[c + 3 * dx, c, c - 2 * dx],
                                    [c + 3 * dx, c, c + 2 * dx]]}],
@@ -166,6 +173,8 @@ def job_electrostatic():
                  "position": 15.0 * dx},
                 {"name": "E mid", "field": "E", "normal": "z",
                  "position": 15.0 * dx},
+                {"name": "E tilted", "field": "E", "normal": [1.0, 0.0, 1.0],
+                 "center": [15.0 * dx, 15.0 * dx, 15.0 * dx]},
             ],
             "lines": [{
                 "name": "gap axis", "field": "E", "points": pts,
@@ -353,6 +362,33 @@ def case_fdtd(root):
     if check("snapshot GIF", os.path.isfile(gif)):
         nfr = gif_frames(gif)
         check("GIF has >1 frame (30 expected)", nfr > 1, str(nfr))
+    # Tilted snapshots: same keys, u/v edges, NaN outside, an absorber mask
+    # and the plane's frame in the summary.
+    with open(os.path.join(rd, "summary.json"), "r", encoding="utf-8") as fh:
+        snaps = json.load(fh).get("snapshots") or []
+    npz = np.load(os.path.join(rd, "results.npz"))
+    tilted = snaps[1] if len(snaps) > 2 else {}
+    check("tilted summary carries the plane frame",
+          tilted.get("oblique") is True and len(tilted.get("n") or []) == 3
+          and abs(float(np.dot(tilted["u"], tilted["n"]))) < 1e-12,
+          str(tilted))
+    if "snapshot_1_Ex_data" in npz.files:
+        ex = npz["snapshot_1_Ex_data"]
+        e0, e1 = npz["snapshot_1_edges0"], npz["snapshot_1_edges1"]
+        check("tilted frame matches its u/v edges",
+              ex.shape[1:] == (len(e0) - 1, len(e1) - 1), str(ex.shape))
+        check("tilted frame NaN outside, finite inside",
+              np.isnan(ex).any() and np.isfinite(ex).any())
+        absorber = npz["snapshot_1_absorber"]
+        check("tilted absorber mask", absorber.shape == ex.shape[1:]
+              and absorber.any() and not absorber.all())
+    else:
+        check("tilted snapshot saved", False, str(npz.files))
+    check("tilted S summary", len(snaps) > 2 and snaps[2].get("field") == "S"
+          and snaps[2].get("oblique") is True)
+    for name in ("snapshot_tilted.gif", "snapshot_tilted_s.gif"):
+        check("tilted GIF " + name,
+              os.path.isfile(os.path.join(out, "animations", name)))
     with open(os.path.join(out, "summary.md"), "r", encoding="utf-8") as fh:
         text = fh.read()
     check("summary.md has grid + params + files", "**Nx**: 30" in text
@@ -441,6 +477,41 @@ def case_electrostatic(root):
     check("phi slice csv header",
           header(os.path.join(out, "csv", "snapshot_phi_mid_slice.csv"))
           == "x_m,y_m,phi_V")
+    check("tilted E slice png",
+          os.path.isfile(os.path.join(out, "plots", "snapshot_e_tilted.png")))
+    tcsv = os.path.join(out, "csv", "snapshot_e_tilted_slice.csv")
+    if check("tilted E slice csv", os.path.isfile(tcsv)):
+        check("tilted slice header has u/v and world x/y/z", header(tcsv)
+              == "u_m,v_m,x_m,y_m,z_m,Ex_V_per_m,Ey_V_per_m,Ez_V_per_m",
+              header(tcsv))
+    # The tilted plane through the gap centre must agree with the axis-aligned
+    # z-slice through the same point: the field is smooth there, so a bilinear
+    # read of the z-slice at the tilted sample nearest the centre will do.
+    npz = np.load(os.path.join(rd, "results.npz"))
+    with open(os.path.join(rd, "summary.json"), "r", encoding="utf-8") as fh:
+        es_snaps = json.load(fh).get("snapshots") or []
+    if len(es_snaps) > 2 and "snapshot_2_Ex_data" in npz.files:
+        meta = es_snaps[2]
+        e0, e1 = npz["snapshot_2_edges0"], npz["snapshot_2_edges1"]
+        uc, vc = 0.5 * (e0[:-1] + e0[1:]), 0.5 * (e1[:-1] + e1[1:])
+        i, j = int(np.argmin(np.abs(uc))), int(np.argmin(np.abs(vc)))
+        p = (np.asarray(meta["center"]) + uc[i] * np.asarray(meta["u"])
+             + vc[j] * np.asarray(meta["v"]))
+        ex_t = float(npz["snapshot_2_Ex_data"][0, i, j])
+        ref = npz["snapshot_1_Ex_data"][0]           # nodes at k * 1 mm
+        fx, fy = p[0] / 1e-3, p[1] / 1e-3
+        i0, j0 = int(np.floor(fx)), int(np.floor(fy))
+        tx, ty = fx - i0, fy - j0
+        ex_ref = float((1 - tx) * (1 - ty) * ref[i0, j0]
+                       + tx * (1 - ty) * ref[i0 + 1, j0]
+                       + (1 - tx) * ty * ref[i0, j0 + 1]
+                       + tx * ty * ref[i0 + 1, j0 + 1])
+        check("tilted Ex agrees with the z-slice in the gap",
+              abs(p[2] - 15e-3) < 1e-3
+              and abs(ex_t - ex_ref) <= 0.05 * abs(ex_ref),
+              "p={} {} vs {}".format(p, ex_t, ex_ref))
+    else:
+        check("tilted slice saved", False, str(npz.files))
     lcsv = os.path.join(out, "csv", "line_gap_axis.csv")
     if check("field line csv", os.path.isfile(lcsv)):
         check("field line header", header(lcsv) ==

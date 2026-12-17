@@ -388,6 +388,8 @@ def _snapshot_extent(sim, name):
     for snap in mon_mod.find_snapshots(sim):
         if str(snap.Label or snap.Name) != name:
             continue
+        if mon_mod.is_custom_plane(snap):
+            return None              # a tilted slice is placed by its own frame
         corners = list(getattr(snap, "Corners", []) or [])
         plane = str(getattr(snap, "Plane", "XY"))
         offset = float(snap.Offset.Value) if hasattr(snap, "Offset") else 0.0
@@ -399,6 +401,79 @@ def _snapshot_extent(sim, name):
             width = height = 0.0
         return (width, height, ax[0], ax[1], plane, offset)
     return None
+
+
+# A tilted ("Custom") snapshot leaf: the plane's world-mm centre and its three
+# unit axes, which is everything needed to place the u/v picture in the model.
+_OBLIQUE_AXES = (("UAxis", "u"), ("VAxis", "v"), ("NAxis", "n"))
+
+
+def _store_oblique_snapshot(leaf, sim, meta, edges0_m, edges1_m):
+    """Stash a tilted slice's frame and u/v edges on its result leaf.
+
+    The runner gives the plane's ``center`` in the solver frame and its
+    ``u``/``v``/``n`` axes; the centre is moved to world mm here, where the
+    grid origin is known (see :func:`_grid_origins_mm`). The edges are already
+    u/v metres from the centre, so they are stored as mm from it, unshifted.
+    """
+    origins = _grid_origins_mm(sim)
+    centre = [float(c) * _MM_PER_M + origins.get(a, 0.0)
+              for a, c in zip(("x", "y", "z"), meta.get("center") or (0, 0, 0))]
+    props = [("PlaneCenter", FreeCAD.Vector(*centre),
+              "World position (mm) of the tilted slice's centre")]
+    props += [(prop, FreeCAD.Vector(*[float(c) for c in meta.get(k) or (0, 0, 0)]),
+               "Tilted slice's {} axis (unit, world)".format(k))
+              for prop, k in _OBLIQUE_AXES]
+    for prop, value, doc in props:
+        if not hasattr(leaf, prop):
+            leaf.addProperty("App::PropertyVector", prop, "Snapshot", doc)
+            leaf.setEditorMode(prop, 1)
+        setattr(leaf, prop, value)
+    if not hasattr(leaf, "Oblique"):
+        leaf.addProperty("App::PropertyBool", "Oblique", "Snapshot",
+                         "The slice is a tilted plane (u/v coordinates)")
+        leaf.setEditorMode("Oblique", 1)
+    leaf.Oblique = True
+    e0, e1 = [float(v) for v in edges0_m], [float(v) for v in edges1_m]
+    _store_snapshot_extent(leaf, (e0[-1] - e0[0]) * _MM_PER_M,
+                           (e1[-1] - e1[0]) * _MM_PER_M, "u", "v", "Custom", 0.0)
+    _store_edges(leaf, "XEdges", e0, relative=False)
+    _store_edges(leaf, "YEdges", e1, relative=False)
+    # No rectangular absorber span: the plot reads the per-sample mask instead.
+    _store_interior(leaf, "XInterior", None, 0.0)
+    _store_interior(leaf, "YInterior", None, 0.0)
+
+
+def _oblique_projections(obj, field, comps):
+    """``{name: [(component, weight), ...]}`` for a tilted slice's projections.
+
+    ``Fu``/``Fv`` (in the plane) and ``Fn`` (through it) for field ``F``, each a
+    weighted sum of the Cartesian component stacks. Empty for an axis-aligned
+    leaf, or one without all three components.
+    """
+    if not bool(getattr(obj, "Oblique", False)) or len(comps) != 3:
+        return {}
+    out = {}
+    for prop, k in _OBLIQUE_AXES:
+        axis = getattr(obj, prop, None)
+        if axis is None:
+            return {}
+        weights = {"x": axis.x, "y": axis.y, "z": axis.z}
+        out[field + k] = [(c, float(weights.get(c[-1:], 0.0))) for c in comps]
+    return out
+
+
+def _fmt_axis(vec):
+    if vec is None:
+        return "?"
+    return "({})".format(", ".join("{:.3g}".format(float(c) + 0.0)
+                                   for c in (vec.x, vec.y, vec.z)))
+
+
+def _oblique_axis_labels(obj):
+    """Axis labels for a tilted slice: u/v, their world directions, in mm."""
+    return tuple("{} = {} (mm from centre)".format(k, _fmt_axis(
+        getattr(obj, prop, None))) for prop, k in _OBLIQUE_AXES[:2])
 
 
 # The dashed line marking where the absorber starts on a snapshot map, and the
@@ -451,11 +526,12 @@ def _geometry_outlines(obj, deflection_mm):
     view offers.
     """
     import numpy as np
-    from wavesim_workbench import materials as mat_mod
     from wavesim_workbench.commands import active_simulation
 
     from wavesim_workbench import domain as domain_mod
 
+    if bool(getattr(obj, "Oblique", False)):
+        return _oblique_outlines(obj, deflection_mm)
     axes = _PLANE_AXES.get(str(getattr(obj, "Plane", "") or ""))
     if axes is None:
         return []
@@ -486,6 +562,23 @@ def _geometry_outlines(obj, deflection_mm):
     nvec = FreeCAD.Vector(*[1.0 if a == normal else 0.0 for a in ("x", "y", "z")])
     offset = float(obj.Offset.Value) if hasattr(obj, "Offset") else 0.0
 
+    def project(verts):
+        return np.array([(getattr(p, ax0) - x0, getattr(p, ax1) - y0)
+                         for p in verts], dtype=float)
+
+    return _section_groups(sim, nvec, offset, project, deflection_mm)
+
+
+def _section_groups(sim, nvec, offset, project, deflection_mm):
+    """Section every material body with the plane ``p·nvec = offset``.
+
+    *project* maps a list of section vertices to an ``(N, 2)`` array in the
+    plot's frame. Returns ``[(rgb, [polyline, ...], is_pec), ...]`` as
+    :func:`_geometry_outlines` does.
+    """
+    import numpy as np
+    from wavesim_workbench import materials as mat_mod
+
     groups = []
     for mat in mat_mod.find_materials(sim):
         polys = []
@@ -504,8 +597,7 @@ def _geometry_outlines(obj, deflection_mm):
                     continue
                 if len(verts) < 2:
                     continue
-                pts = np.array([(getattr(v, ax0) - x0, getattr(v, ax1) - y0)
-                                for v in verts], dtype=float)
+                pts = project(verts)
                 if len(pts) > 2 and wire.isClosed():
                     pts = np.vstack([pts, pts[:1]])   # discretize omits the seam
                 polys.append(pts)
@@ -513,6 +605,26 @@ def _geometry_outlines(obj, deflection_mm):
             groups.append((mat_mod.material_color(mat), polys,
                            bool(getattr(mat, "Pec", False))))
     return groups
+
+
+def _oblique_outlines(obj, deflection_mm):
+    """:func:`_geometry_outlines` for a tilted slice: the CAD is sectioned with
+    the leaf's own plane and projected onto its u/v axes (mm from the centre)."""
+    import numpy as np
+    from wavesim_workbench.commands import active_simulation
+
+    sim = active_simulation(obj.Document)
+    centre = getattr(obj, "PlaneCenter", None)
+    u, v, n = (getattr(obj, p, None) for p, _k in _OBLIQUE_AXES)
+    if sim is None or None in (centre, u, v, n) or n.Length == 0:
+        return []
+    nvec = FreeCAD.Vector(n).normalize()
+
+    def project(verts):
+        return np.array([((p - centre).dot(u), (p - centre).dot(v))
+                         for p in verts], dtype=float)
+
+    return _section_groups(sim, nvec, nvec.dot(centre), project, deflection_mm)
 
 
 def _pec_rings(groups):
@@ -944,6 +1056,12 @@ def build_results(doc, sim, workdir, summary):
             _store_snapshot_components(
                 leaf, meta.get("field", "E"), comps, meta.get("inplane", []),
             )
+            e0k = "snapshot_{}_edges0".format(idx)
+            e1k = "snapshot_{}_edges1".format(idx)
+            if meta.get("oblique"):
+                if e0k in keys and e1k in keys:
+                    _store_oblique_snapshot(leaf, sim, meta, npz[e0k], npz[e1k])
+                continue
             extent = _snapshot_extent(sim, name)
             if extent is not None:
                 _store_snapshot_extent(leaf, *extent)
@@ -952,8 +1070,6 @@ def build_results(doc, sim, workdir, summary):
             # pcolormesh on the real (possibly non-uniform) grid and its axes
             # are the model's own -- the same frame the mode plots draw in, so
             # one coax reads on one ruler wherever it appears.
-            e0k = "snapshot_{}_edges0".format(idx)
-            e1k = "snapshot_{}_edges1".format(idx)
             if e0k in keys and e1k in keys:
                 # Where the drawn frame's low corner sits in the world. Computed
                 # first, because everything else on this leaf is shifted by it;
@@ -3560,9 +3676,13 @@ if _GUI_AVAILABLE:
         # derived from them.
         comps = [c for c in str(getattr(obj, "Components", "")).split(",") if c]
         field = str(getattr(obj, "Field", "")) or "E"
+        # A tilted (oblique) slice stores Cartesian components; its projections
+        # onto the plane's own axes -- u, v in the plane and n through it -- are
+        # derived here, as the magnitude is, and offered alongside them.
+        proj = _oblique_projections(obj, field, comps)
         if len(comps) > 1:
             magnitude = "|{}|".format(field)
-            choices = comps + [magnitude]
+            choices = comps + list(proj) + [magnitude]
         else:
             # A scalar quantity (the electrostatic potential): there is nothing
             # to take a magnitude of, and offering |phi| would suggest otherwise.
@@ -3586,6 +3706,16 @@ if _GUI_AVAILABLE:
                         sq = np.asarray(arr, dtype=float) ** 2
                         total = sq if total is None else total + sq
                     _cache[choice] = None if total is None else np.sqrt(total)
+                elif choice in proj:
+                    total = None
+                    for c, w in proj[choice]:
+                        arr = _frames(c)
+                        if arr is None:
+                            _cache[choice] = None
+                            return None
+                        term = w * np.asarray(arr, dtype=float)
+                        total = term if total is None else total + term
+                    _cache[choice] = total
                 else:
                     _cache[choice] = _load_array(
                         workdir, "{}_{}_data".format(key, choice))
@@ -3629,6 +3759,8 @@ if _GUI_AVAILABLE:
             ylabel = "{} (mm)".format(getattr(obj, "AxisY", "y"))
         else:
             xlabel, ylabel = "cell i", "cell j"
+        if proj or bool(getattr(obj, "Oblique", False)):
+            xlabel, ylabel = _oblique_axis_labels(obj)
         extent = [0.0, float(size.x), 0.0, float(size.y)] if have_size else None
 
         # Symmetric colour scale for signed fields (RdBu_r); 0..max for
@@ -3908,6 +4040,8 @@ if _GUI_AVAILABLE:
             from matplotlib.patches import PathPatch, Rectangle
             from matplotlib.path import Path
 
+            if bool(getattr(obj, "Oblique", False)):
+                return _build_oblique_pml()
             frame = _pml_frame(_plot_bounds(),
                                getattr(obj, "XInterior", []),
                                getattr(obj, "YInterior", []))
@@ -3931,6 +4065,29 @@ if _GUI_AVAILABLE:
                              edgecolor=_PML_EDGE_COLOR, linewidth=1.0,
                              linestyle="--", zorder=2.2)
             ax.add_artist(edge)
+            return patch, edge
+
+        def _build_oblique_pml():
+            """(blanking mesh, dashed boundary) from a tilted slice's per-sample
+            absorber mask -- a tilted plane meets the PML in no rectangle."""
+            from matplotlib.colors import ListedColormap
+
+            mask = _load_array(workdir, key + "_absorber")
+            if mask is None or not use_mesh:
+                return None
+            mask = np.asarray(mask, dtype=bool)
+            if not mask.any() or mask.shape != (len(xedges) - 1,
+                                                len(yedges) - 1):
+                return None
+            shade = np.ma.masked_where(~mask.T, np.ones(mask.T.shape))
+            patch = ax.pcolormesh(
+                np.asarray(xedges), np.asarray(yedges), shade,
+                cmap=ListedColormap([ax.get_facecolor()]), zorder=1.9)
+            cx = _centres(xedges, mask.shape[0], 0.0)
+            cy = _centres(yedges, mask.shape[1], 0.0)
+            edge = ax.contour(cx, cy, mask.T.astype(float), levels=[0.5],
+                              colors=[_PML_EDGE_COLOR], linewidths=1.0,
+                              linestyles="--", zorder=2.2)
             return patch, edge
 
         pml_overlay = _build_pml()
@@ -3988,6 +4145,10 @@ if _GUI_AVAILABLE:
         # of E the arrows are always (Ex, Ey), whichever scalar is underneath.
         inplane = [c for c in str(getattr(obj, "InPlane", "")).split(",") if c]
         can_quiver = len(inplane) == 2 and all(c in comps for c in inplane)
+        if proj:
+            # A tilted slice's in-plane vector is its (Fu, Fv) projection.
+            inplane = [field + "u", field + "v"]
+            can_quiver = all(c in proj for c in inplane)
 
         # A potential slice records no vector, but its in-plane E is the
         # potential's slope: derive it once, on the cell-centre grid the run
@@ -4057,8 +4218,10 @@ if _GUI_AVAILABLE:
 
             def _uv(idx):
                 # One frame, read at the arrow sites (nearest cell).
-                u = np.asarray(stacks[0][idx][ix, iy], dtype=float)
-                v = np.asarray(stacks[1][idx][ix, iy], dtype=float)
+                # NaN marks a tilted slice's samples outside the domain: no
+                # arrow there.
+                u = np.nan_to_num(np.asarray(stacks[0][idx][ix, iy], dtype=float))
+                v = np.nan_to_num(np.asarray(stacks[1][idx][ix, iy], dtype=float))
                 length = None
                 if log_check.isChecked():
                     # Match the colour map's log compression, so both layers
@@ -4175,6 +4338,9 @@ if _GUI_AVAILABLE:
         plane = str(getattr(obj, "Plane", ""))
         off = float(obj.Offset.Value) if hasattr(obj, "Offset") else 0.0
         suffix = " ({} @ {:g} mm)".format(plane, off) if plane else ""
+        if bool(getattr(obj, "Oblique", False)):
+            suffix = " (tilted, n = {})".format(
+                _fmt_axis(getattr(obj, "NAxis", None)))
 
         def _frame_time(idx):
             if times is not None and idx < len(times):
