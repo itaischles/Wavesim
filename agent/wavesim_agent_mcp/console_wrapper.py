@@ -179,6 +179,8 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--runner", required=True, help="path to the workbench runner.py")
     ap.add_argument("--workdir", required=True, help="run folder (job.json lives here)")
+    ap.add_argument("--chain", action="store_true",
+                    help="the folder is a chain run (chain.json): runner.py --chain")
     ap.add_argument("--title", default=None, help="console window title")
     ap.add_argument("--env", action="append", default=[], metavar="KEY=VAL",
                     help="extra environment variable for the runner (repeatable)")
@@ -245,7 +247,8 @@ def main(argv=None):
     if _console_attached():
         threading.Thread(target=console_watchdog, daemon=True).start()
 
-    cmd = [sys.executable, "-u", runner, workdir]
+    cmd = [sys.executable, "-u", runner] + (["--chain"] if args.chain else []) \
+        + [workdir]
     log.write("{} {} starting runner: {}".format(PREFIX, _now_iso(), subprocess.list2cmdline(cmd)))
     t0 = time.monotonic()
     try:

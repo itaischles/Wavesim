@@ -95,6 +95,7 @@ terminal, code-execution or web tools.
 | 4 | Run and monitor | `run-and-monitor` | run finished (or cancelled/failed → decide) |
 | 5 | Export and present results | `export-results` | Required Outputs answered |
 | 6 | Parametric sweep (optional) | `parametric-sweep` | user approves points × cost |
+| — | Chain several simulations through a circuit (optional) | `chain-simulations` | user approves the wiring (`chain_netlist`) + cost (`validate_chain`) |
 | — | Resume an existing project | `resume-project` | user picks where to continue |
 | — | Physics knowledge for proposals | `wavesim-physics-guide` | — |
 

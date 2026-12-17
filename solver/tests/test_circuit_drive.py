@@ -2,8 +2,8 @@
 :class:`~wavesim_solver.sources.LineSource` line.
 
 The waveguide port couples a circuit through travelling waves (see "Circuit
-drive" in :class:`~wavesim_solver.sources.WaveguidePort`): the circuit sees the
-domain as ``2b`` behind ``Z_ref`` and the sheet launches ``a = b + Z_ref*I``.
+drive" in :class:`~wavesim_solver.sources.WaveguidePort`): the sheet launches
+``a = b + Z_ref*I``, with the circuit solved in the same step as the sheet.
 What the tests lock in:
 
 * **A matched source is a waveform launch.** A Thévenin source of EMF ``2*w(t)``
@@ -11,6 +11,9 @@ What the tests lock in:
   does -- ``a = w(t)`` holds to round-off, whatever ``b`` is.
 * **A resistor reflects its own Γ.** ``R = 3*Z_ref`` and ``R = Z_ref/3`` return
   ``±1/2`` of the arriving wave.
+* **A short stays stable on a fine mesh.** With ``c*dt/dn`` above 0.3 a
+  near-short circuit used to drive the open-loop ghost plane into a
+  grid-scale oscillation.
 * **On a line, a resistor circuit is ``resistance=R``.** The circuit gets the
   line's Thevenin pair and the injected current matches the built-in load.
 * **ngspice is that circuit.** With PySpice and the ngspice library present
@@ -44,18 +47,23 @@ def _mode(g, k):
                            compute_params=True)[0]
 
 
+def _z_ref(g):
+    """The reference impedance of a waveguide port on *g*'s coax."""
+    port = ws.WaveguidePort(_mode(g, 1))
+    port._setup(g)
+    return port.reference_impedance
+
+
 class _Thevenin:
-    """An EMF ``vs(t)`` behind ``z`` ohms (``z=None``: the port's own ``Z_ref``)."""
+    """An EMF ``vs(t)`` behind ``z`` ohms (``z=None``: the coax's ``Z_ref``)."""
 
     def __init__(self, vs=None, z=None):
         self.vs = vs or (lambda t: 0.0)
-        self.z = z
+        self.z = z if z is not None else _z_ref(_coax())
         self.k = 0
 
     def connect(self, resistance, dt):
         self.r = resistance
-        if self.z is None:
-            self.z = resistance
 
     def advance(self, v_thevenin, dt):
         t = self.k * dt                 # the time the port's apply() was given
@@ -156,15 +164,30 @@ def test_line_circuit_excludes_drive_and_load():
 
 
 class _ResistorOfZref(_Thevenin):
-    """A resistor of ``ratio * Z_ref``, sized once the port knows ``Z_ref``."""
+    """A resistor of ``ratio * Z_ref``."""
 
     def __init__(self, ratio):
         super().__init__()
-        self.ratio = ratio
+        self.z = ratio * self.z
 
-    def connect(self, resistance, dt):
-        self.r = resistance
-        self.z = self.ratio * resistance
+
+@pytest.mark.slow
+def test_short_on_a_fine_mesh_stays_stable():
+    """A near-short at ``c*dt/dn ≈ 0.42`` (0.75 mm cells along the line)."""
+    g = _coax(nz=80, dz=0.75e-3)
+    assert 2.998e8 * g.dt / g.dz > 0.4
+    sim = ws.Simulation(g, cpml=None, pec_faces=('x0', 'x1', 'y0', 'y1'),
+                        backend=BACKEND)
+    sim.add_boundary(ws.WaveguidePort(_mode(g, g.Nz - 1), amplitude=1.0,
+                                      waveform=ws.GaussianPulse.for_fmax(8e9)))
+    short = ws.WaveguidePort(_mode(g, 1), circuit=_Thevenin(z=1e-6))
+    sim.add_boundary(short)
+    sim.run(3000)
+    v = np.abs(np.array(short.voltages))
+    a, b = _waves(short)
+    peak = int(np.argmax(np.abs(b)))
+    assert a[peak] / b[peak] == pytest.approx(-1.0, abs=0.01)
+    assert np.all(np.isfinite(v)) and np.max(v[-500:]) < 1e-4
 
 
 # --------------------------------------------------------------------------- #

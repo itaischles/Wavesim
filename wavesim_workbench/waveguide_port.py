@@ -65,8 +65,13 @@ A waveguide port is driven one of two ways, chosen in its task panel
   row terminates its mode as usual. Its job entry carries ``"drive": "spice"``
   and the netlist fields. The netlist properties are shared with the Lumped
   Port's SPICE drive (:mod:`wavesim_workbench.spice_drive`).
+* **Chain interface** -- the circuit of a Chain this document is part of
+  (:mod:`wavesim_workbench.chain`) drives the one ticked row the same way. Its
+  job entry carries ``"drive": "chain"`` and the ``interface`` name
+  (:mod:`wavesim_workbench.chain_drive`); run on its own, the port is a
+  matched absorber.
 
-Both modes share the port-plane geometry below; only the drive differs.
+Every mode shares the port-plane geometry below; only the drive differs.
 
 Workflow
 --------
@@ -105,6 +110,7 @@ from wavesim_workbench import domain as domain_mod
 from wavesim_workbench import excitation as exc
 from wavesim_workbench import labels as labels_mod
 from wavesim_workbench import spice_drive
+from wavesim_workbench import chain_drive
 from wavesim_workbench.paths import RESOURCES_DIR
 
 
@@ -143,12 +149,16 @@ _EXCITATIONS = exc.EXCITATION_LABELS
 # tokens, stored in the object's ``ExcitationMode`` enum.
 MODE_WAVEFORM = "Waveform"
 MODE_SPICE = "SPICE"
+MODE_CHAIN = "Chain"
 _MODE_LABELS = {
     MODE_WAVEFORM: "Excitation waveform",
     MODE_SPICE: "External SPICE circuit",
+    MODE_CHAIN: "Chain interface",
 }
-_MODE_ORDER = [MODE_WAVEFORM, MODE_SPICE]
+_MODE_ORDER = [MODE_WAVEFORM, MODE_SPICE, MODE_CHAIN]
 _MODE_FROM_LABEL = {label: mode for mode, label in _MODE_LABELS.items()}
+# Modes where a circuit, not a waveform, drives the one energized row.
+_CIRCUIT_MODES = (MODE_SPICE, MODE_CHAIN)
 
 # Translucent amber plane: the deep end of the source/port group's icon
 # palette (#c9741a), against the teal a monitor draws in.
@@ -177,7 +187,7 @@ class WaveguidePortObject:
     Properties:
         ``Face``       -- domain face the port terminates ('x0'..'z1').
         ``Conductor``  -- which solved mode to energize (0 = dominant).
-        ``ExcitationMode`` -- Waveform or SPICE (an ngspice netlist).
+        ``ExcitationMode`` -- Waveform, SPICE (an ngspice netlist) or Chain.
         ``Excitation`` + one property per waveform parameter (Gaussian pulse,
                           sine, rectangular, Gaussian+sine); added and kept in
                           sync by :func:`excitation.ensure_object_props`.
@@ -222,12 +232,13 @@ class WaveguidePortObject:
             )
             obj.setEditorMode("BoundsSel", 2)  # hidden; set via the task panel
 
-        # Drive mode: temporal waveform or external SPICE circuit.
+        # Drive mode: temporal waveform, external SPICE circuit or chain.
         if not hasattr(obj, "ExcitationMode"):
             obj.addProperty(
                 "App::PropertyEnumeration", "ExcitationMode", "Port",
-                "How the port is driven: a temporal Waveform excitation, or an "
-                "external SPICE circuit (co-simulation).",
+                "How the port is driven: a temporal Waveform excitation, an "
+                "external SPICE circuit (co-simulation), or the circuit of a "
+                "Chain this document is part of.",
             )
             obj.ExcitationMode = list(_MODE_ORDER)
             obj.ExcitationMode = MODE_WAVEFORM
@@ -236,6 +247,7 @@ class WaveguidePortObject:
         exc.ensure_object_props(obj)
         # SPICE netlist/node/advanced properties (used when ExcitationMode==SPICE).
         spice_drive.ensure_spice_props(obj)
+        _ensure_chain_mode(obj)
 
         # Plane corners (hidden, four world-mm points) for the view provider.
         if not hasattr(obj, "Corners"):
@@ -247,6 +259,7 @@ class WaveguidePortObject:
     def onDocumentRestored(self, obj):
         obj.Proxy = self
         self.Type = _WAVEGUIDE_TYPE
+        _ensure_chain_mode(obj)
         _sync_mode_visibility(obj)
 
     def execute(self, obj):
@@ -276,30 +289,41 @@ class WaveguidePortObject:
 
 
 def excitation_mode(obj):
-    """Return the port's drive mode token (``MODE_WAVEFORM`` / ``MODE_SPICE``)."""
+    """Return the port's drive mode token (``MODE_WAVEFORM`` / ``MODE_SPICE`` /
+    ``MODE_CHAIN``)."""
     return str(getattr(obj, "ExcitationMode", MODE_WAVEFORM))
+
+
+def _ensure_chain_mode(obj):
+    """The chain drive's mode option and interface property (idempotent; a
+    document saved before the chain drive lacks both)."""
+    chain_drive.extend_enumeration(obj, "ExcitationMode", _MODE_ORDER)
+    chain_drive.ensure_chain_props(obj)
 
 
 def _sync_mode_visibility(obj):
     """Show only the active drive mode's properties in the property editor.
 
-    Waveform mode hides the SPICE fields; SPICE mode hides every drive row's
-    excitation enum and waveform parameters. (In waveform mode the parameters'
-    visibility is already managed by :func:`excitation.sync_visibility`, per row.)
+    Waveform mode hides the SPICE and chain fields; a circuit mode (SPICE or
+    chain) hides every drive row's excitation enum and waveform parameters and
+    shows its own fields. (In waveform mode the parameters' visibility is
+    already managed by :func:`excitation.sync_visibility`, per row.)
     The active mode's properties stay editable (mode 0) rather than read-only,
     so the property editor lets an expression drive them -- see
     :mod:`wavesim_workbench.expressions`.
     """
-    spice = excitation_mode(obj) == MODE_SPICE
+    mode = excitation_mode(obj)
+    circuit = mode in _CIRCUIT_MODES
     for index in range(max(drive_row_count(obj), 1)):
-        if spice:
+        if circuit:
             exc.hide_props(obj, index)
         else:
             enum_prop = exc.excitation_prop(index)
             if hasattr(obj, enum_prop):
                 obj.setEditorMode(enum_prop, 0)
             exc.sync_visibility(obj, index)
-    spice_drive.set_visible(obj, spice)
+    spice_drive.set_visible(obj, mode == MODE_SPICE)
+    chain_drive.set_visible(obj, mode == MODE_CHAIN)
 
 
 # --------------------------------------------------------------------------- #
@@ -1007,19 +1031,24 @@ def waveguide_port_spec(obj, origin_m):
     return spec
 
 
-def _set_drive(spec, obj, index, energized, spice_row):
-    """Fill *spec*'s drive: the netlist, a waveform, or a silent absorber.
+def _set_drive(spec, obj, index, energized, circuit_row):
+    """Fill *spec*'s drive: a circuit, a waveform, or a silent absorber.
 
-    With the SPICE drive exactly one row -- *spice_row* -- carries the netlist;
-    every other row is a waveform row of amplitude 0, which is what keeps its
-    mode terminated.
+    With a circuit drive (SPICE or chain) exactly one row -- *circuit_row* --
+    carries the circuit; every other row is a waveform row of amplitude 0,
+    which is what keeps its mode terminated.
     """
-    if spice_row:
-        spec["drive"] = "spice"
-        spec.update(spice_drive.spice_spec(obj))
+    mode = excitation_mode(obj)
+    if circuit_row:
+        if mode == MODE_CHAIN:
+            spec["drive"] = "chain"
+            spec.update(chain_drive.chain_spec(obj))
+        else:
+            spec["drive"] = "spice"
+            spec.update(spice_drive.spice_spec(obj))
         return
     excitation = exc.spec_from_object(obj, index)
-    if not energized or excitation_mode(obj) == MODE_SPICE:
+    if not energized or mode in _CIRCUIT_MODES:
         excitation = dict(excitation, amplitude=0.0)
     spec["drive"] = "waveform"
     spec["excitation"] = excitation
@@ -1039,30 +1068,31 @@ def waveguide_port_specs(obj, origin_m):
     * ``conductor_point`` -- ``[a, b]`` in solver metres, transverse slice order:
       a point inside that row's conductor, where the runner reads φ to find the
       row's mode (see the conductor-table notes above).
-    * ``drive`` -- ``"waveform"`` with the row's own ``excitation``, or
-      ``"spice"`` with the netlist fields. An **unenergized** row still emits a
+    * ``drive`` -- ``"waveform"`` with the row's own ``excitation``, or a
+      circuit: ``"spice"`` with the netlist fields, ``"chain"`` with the
+      interface name. An **unenergized** row still emits a
       waveform, with ``amplitude`` forced to 0: it is then a pure absorber,
       which is the whole point of listing it (its mode would otherwise reflect
-      off a face that carries no PML). With the SPICE drive the first energized
-      row carries the netlist and the others are such absorbers.
+      off a face that carries no PML). With a circuit drive the first energized
+      row carries the circuit and the others are such absorbers.
 
     Rows whose conductor no longer reaches the port plane are dropped with a
     console warning rather than emitted pointing nowhere -- the runner would fall
     back to the dominant mode and drive the wrong conductor silently.
     """
     base = waveguide_port_spec(obj, origin_m)
-    spice = excitation_mode(obj) == MODE_SPICE
+    circuit = excitation_mode(obj) in _CIRCUIT_MODES
     rows = drive_rows(obj)
     if not rows:
-        _set_drive(base, obj, 0, True, spice)
+        _set_drive(base, obj, 0, True, circuit)
         return [base]
-    if spice and sum(1 for row in rows if row[2]) != 1:
+    if circuit and sum(1 for row in rows if row[2]) != 1:
         FreeCAD.Console.PrintWarning(
-            "Wavesim: waveguide port '{}' has the SPICE drive but {} driven "
-            "rows; the netlist drives the first one and the others only "
+            "Wavesim: waveguide port '{}' has a circuit drive but {} driven "
+            "rows; the circuit drives the first one and the others only "
             "terminate.\n".format(base["name"], sum(1 for r in rows if r[2])))
-    spice_index = next((index for _b, _s, energized, index in rows
-                        if energized), None) if spice else None
+    circuit_index = next((index for _b, _s, energized, index in rows
+                          if energized), None) if circuit else None
 
     sim = active_simulation(obj.Document)
     dom = domain_mod.find_domain(sim) if sim else None
@@ -1091,10 +1121,10 @@ def waveguide_port_specs(obj, origin_m):
             point[0] / _MM_PER_M - origin_m[ia],
             point[1] / _MM_PER_M - origin_m[ib],
         ]
-        _set_drive(spec, obj, index, energized, index == spice_index)
+        _set_drive(spec, obj, index, energized, index == circuit_index)
         specs.append(spec)
     if not specs:
-        _set_drive(base, obj, 0, True, spice)
+        _set_drive(base, obj, 0, True, circuit)
         return [base]
     return specs
 
@@ -1130,6 +1160,8 @@ def _describe(obj):
     face = str(getattr(obj, "Face", "z0"))
     if excitation_mode(obj) == MODE_SPICE:
         return "{}, {}".format(face, spice_drive.netlist_name(obj))
+    if excitation_mode(obj) == MODE_CHAIN:
+        return "{}, {}".format(face, chain_drive.describe(obj))
     doc = getattr(obj, "Document", None)
     sim = active_simulation(doc) if doc is not None else None
     rows = drive_rows(obj)
@@ -1513,6 +1545,13 @@ if _GUI_AVAILABLE:
                                                     form)
             layout.addRow(self._spice_widget)
 
+            # Chain container: the interface name a Chain wires.
+            self._chain_widget = QtWidgets.QWidget()
+            chain_form = QtWidgets.QFormLayout(self._chain_widget)
+            chain_form.setContentsMargins(0, 0, 0, 0)
+            self._chain = chain_drive.ChainControls(obj, chain_form, QtWidgets)
+            layout.addRow(self._chain_widget)
+
             self._compute = QtWidgets.QPushButton("Compute Mode")
             layout.addRow(self._compute)
 
@@ -1536,6 +1575,8 @@ if _GUI_AVAILABLE:
                 "drives the one ticked conductor while the other rows still "
                 "terminate their modes; the face stays the port either way. "
                 + spice_drive.NOTE + " "
+                "'Chain interface' drives the ticked conductor from the circuit "
+                "of a Chain instead. " + chain_drive.NOTE + " "
                 "'Compute Mode' solves and plots this port's mode(s) "
                 "now, for viewing only; they are re-solved and saved when you Run. "
                 "The mode is always solved on the actual simulation grid, so the "
@@ -1580,16 +1621,19 @@ if _GUI_AVAILABLE:
             return self._mode.currentData() or _MODE_ORDER[self._mode.currentIndex()]
 
         def _on_mode_changed(self, *_):
-            """Show the controls for the selected drive mode, hide the other's.
+            """Show the controls for the selected drive mode, hide the others.
 
-            The table stays for both: with the SPICE drive its ticked row is the
-            conductor the netlist drives, and the waveform columns go.
+            The table stays for every mode: with a circuit drive (SPICE or
+            chain) its ticked row is the conductor the circuit drives, and the
+            waveform columns go.
             """
-            spice = self._selected_mode() == MODE_SPICE
-            self._spice_widget.setVisible(spice)
+            mode = self._selected_mode()
+            circuit = mode in _CIRCUIT_MODES
+            self._spice_widget.setVisible(mode == MODE_SPICE)
+            self._chain_widget.setVisible(mode == MODE_CHAIN)
             for col in (self._COL_WAVEFORM, self._COL_AMPLITUDE):
-                self._table.setColumnHidden(col, spice)
-            self._detail.setVisible(not spice)
+                self._table.setColumnHidden(col, circuit)
+            self._detail.setVisible(not circuit)
             self._sync_table_state()
 
         def _live_face(self, *_):
@@ -1831,15 +1875,15 @@ if _GUI_AVAILABLE:
 
             bits = []
             driven = [e for e in self._rows if e["check"].isChecked()]
-            spice = (hasattr(self, "_mode")
-                     and self._selected_mode() == MODE_SPICE)
-            if spice and has_body and len(driven) != 1:
+            circuit = (hasattr(self, "_mode")
+                       and self._selected_mode() in _CIRCUIT_MODES)
+            if circuit and has_body and len(driven) != 1:
                 bits.append(
                     "Tick exactly one row: that conductor is driven by the "
-                    "netlist{}.".format(
+                    "circuit{}.".format(
                         " (with several ticked, only the first)" if driven
                         else ""))
-            elif spice:
+            elif circuit:
                 pass
             elif len(driven) > 1:
                 bits.append(
@@ -2067,6 +2111,7 @@ if _GUI_AVAILABLE:
             # time) so toggling the mode back and forth keeps what was entered.
             self._write_conductor_table(self.obj)
             self._spice.write(self.obj)
+            self._chain.write(self.obj)
             _sync_mode_visibility(self.obj)
             labels_mod.retitle(
                 self.obj, old_auto, "Waveguide Port ({})".format(_describe(self.obj))

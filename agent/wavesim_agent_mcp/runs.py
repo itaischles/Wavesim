@@ -322,10 +322,13 @@ def run_alive(run_dir: str | os.PathLike, state: dict | None = None) -> bool:
 # --------------------------------------------------------------------------- #
 
 def wrapper_command(run_dir, solver_python, runner_path, title: str,
-                    env: dict[str, str] | None = None) -> list[str]:
+                    env: dict[str, str] | None = None,
+                    chain: bool = False) -> list[str]:
     """The console-wrapper command line :func:`launch` runs (also used by tests)."""
     cmd = [str(solver_python), str(WRAPPER_PATH), "--runner", str(Path(runner_path).resolve()),
            "--workdir", str(Path(run_dir).resolve()), "--title", title]
+    if chain:
+        cmd.append("--chain")
     for key, value in (env or {}).items():
         cmd += ["--env", "{}={}".format(key, value)]
     return cmd
@@ -333,10 +336,11 @@ def wrapper_command(run_dir, solver_python, runner_path, title: str,
 
 def launch(run_dir: str | os.PathLike, solver_python: str | os.PathLike,
            runner_path: str | os.PathLike, title: str,
-           env: dict[str, str] | None = None) -> int:
+           env: dict[str, str] | None = None, chain: bool = False) -> int:
     """Start ``runner.py`` on *run_dir* in a new console window; returns the wrapper pid.
 
-    *run_dir* must already hold ``job.json`` (and ``materials.npz`` if any). Files
+    *run_dir* must already hold ``job.json`` (and ``materials.npz`` if any), or
+    with *chain* a chain job's ``chain.json`` (``runner.py --chain``). Files
     of a previous attempt in the same folder (``exit.json``, ``run.log``,
     ``summary.json``) are removed so they cannot be mistaken for this run's.
     *env* adds environment variables for the runner (e.g. ``NGSPICE_LIBRARY_PATH``).
@@ -344,8 +348,9 @@ def launch(run_dir: str | os.PathLike, solver_python: str | os.PathLike,
     and ``started_at``. Raises ``RuntimeError`` if a run is already active there.
     """
     run_dir = Path(run_dir).resolve()
-    if not (run_dir / "job.json").is_file():
-        raise FileNotFoundError("no job.json in {}".format(run_dir))
+    job = "chain.json" if chain else "job.json"
+    if not (run_dir / job).is_file():
+        raise FileNotFoundError("no {} in {}".format(job, run_dir))
     state = read_state(run_dir)
     if state.get("state") == "cancelled" and not state.get("pid"):
         raise RuntimeError("run in {} was cancelled before it started".format(run_dir))
@@ -358,7 +363,7 @@ def launch(run_dir: str | os.PathLike, solver_python: str | os.PathLike,
         except FileNotFoundError:
             pass
 
-    cmd = wrapper_command(run_dir, solver_python, runner_path, title, env)
+    cmd = wrapper_command(run_dir, solver_python, runner_path, title, env, chain)
 
     # Break away from the server's own job (if its host put it in one) so a
     # restart of the MCP server does not take a running solve with it. Not every

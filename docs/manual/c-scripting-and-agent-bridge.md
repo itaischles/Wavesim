@@ -97,6 +97,26 @@ folder alone. FreeCAD waits while `subprocess.run` runs the solver.
 `load_results` accepts any finished run folder, including one re-run by hand
 ([Section 12.4](12-workbench-and-solver.md#124-re-running-a-stored-job)).
 
+A chain ([Chapter 13](13-chaining.md)) is scripted the same way. Its members
+are saved simulation documents whose interface ports were added with
+`drive="chain"` (Lumped Port) or `drive_mode="chain"` (Waveguide Port) and an
+`interface=` name; an interface is then named `"<member>.<interface>"`:
+
+```python
+chain = api.new_chain()                              # a new chain document
+api.add_chain_member(chain, file=r"<folder>\filter.FCStd")
+api.add_chain_member(chain, file=r"<folder>\feed.FCStd")
+nodes = api.connect_interfaces(chain, a="feed.port", b="filter.in")
+api.add_chain_element(chain, line="R1 {} {} 1k".format(nodes["plus_node"],
+                                                       nodes["minus_node"]))
+print(api.validate_chain(chain))                     # errors, cells, dt, steps
+
+run = api.export_chain_job(chain)["workdir"]         # voxelises every member
+subprocess.run([r"<your solver environment>\python.exe",
+                api.runner_path()["runner"], "--chain", run])
+api.load_chain_results(chain)
+```
+
 ## C.2 The Agent bridge
 
 The Agent bridge lets the **Wavesim AI agent** build and run simulations in an

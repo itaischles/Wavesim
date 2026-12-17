@@ -66,6 +66,10 @@ The import package is named `wavesim_solver`.
   tool), solved in lockstep with the FDTD loop, on a line
   (`LineSource(circuit=SpiceCircuit(...))`) or on a `WaveguidePort`'s face (`WaveguidePort(circuit=SpiceCircuit(...))`). See
   [SPICE co-simulation](#spice-co-simulation-ngspice).
+- **Chained simulations** — several simulations stepped in lock-step on one
+  time step, their lumped and waveguide ports joined by a circuit of wires,
+  R, L and C written as a SPICE netlist. See
+  [Chained simulations](#chained-simulations).
 - **2D TEM mode solver** — finds the PEC conductor cross-sections on a grid plane
   and solves each supported TEM mode (ε-weighted electrostatic BVP), reporting
   per-unit-length C, L, Z₀, phase velocity and ε_eff. It solves on the run's own
@@ -235,10 +239,13 @@ circuit pushes into it:
   line's circuit law: the Thevenin pair is the time-centred port voltage `v_mid` behind the discrete
   self-coupling `κ/2`. A resistor netlist injects exactly what
   `LineSource(resistance=R)` does (`tests/test_circuit_drive.py`).
-- **On a face**, `WaveguidePort(mode, circuit=SpiceCircuit(...))`: the domain is
-  `2b` behind `Z_ref` (`b` the arriving wave) and the sheet launches
-  `a = b + Z_ref·I`, so the face stays an exact, PML-free port. A matched
-  generator in the netlist launches half its EMF; a resistor reflects its own Γ.
+- **On a face**, `WaveguidePort(mode, circuit=SpiceCircuit(...))`: the sheet
+  launches `a = b + Z_ref·I` (`b` the arriving wave), so the face stays an
+  exact, PML-free port. The circuit is solved in the same step as the sheet,
+  which keeps a near-short stable on any mesh; its Thevenin resistance is the
+  port's `circuit_resistance`, a term of that solve rather than `Z_ref`. A
+  generator matched to `Z_ref` in the netlist launches half its EMF; a resistor
+  reflects its own Γ.
 
 Nonlinear terminations (diodes, transistors) run through the same path.
 
@@ -319,6 +326,42 @@ sim.add_boundary(port)
 
 ---
 
+## Chained simulations
+
+`Chain` steps several `Simulation`s in lock-step, their ports joined by one
+circuit. Each joined port — a `LineSource` or a `WaveguidePort` — takes one of
+the circuit's terminals as its `circuit=`; the chain gives all members the
+smallest of their time steps and solves the circuit each step, between the
+members' H and E updates, so no interface adds a delay.
+
+The circuit is a SPICE netlist (`parse_netlist` / `parse_netlist_file`) of
+wires (shared node names), R, L and C, solved by the built-in `LinearNetwork`
+(modified nodal analysis, trapezoidal L and C). `build_chain_circuit` picks a
+backend from `CHAIN_BACKENDS`; a netlist with sources or nonlinear parts is
+reported line by line as unsupported.
+
+```python
+import wavesim_solver as ws
+
+net = ws.parse_netlist("* two ports joined through 25 ohm\nR1 a b 25\n")
+circuit = ws.build_chain_circuit(net, ports=[("a", "0"), ("b", "0")],
+                                 record_nodes=["a", "b"])
+pa = ws.LineSource(p0=..., p1=..., circuit=circuit.terminal(0))
+pb = ws.WaveguidePort(mode_b, face="z0", circuit=circuit.terminal(1))
+chain = ws.Chain([ws.Simulation(grid_a, cpml=cpml_a, sources=[pa]),
+                  ws.Simulation(grid_b, cpml=cpml_b, boundaries=[pb])], circuit)
+chain.run(4000)
+# pa / pb keep their usual V/I records; chain.node_times / chain.node_values
+# hold the recorded nodes. chain.dt is the shared step.
+```
+
+One member may not hold a lumped and a waveguide port of the same connected
+group (they would wait for each other within its step); `Chain` refuses it. The
+workbench writes chains as `chain.json` + `circuit.cir` folders, run with
+`python runner.py --chain <folder>`.
+
+---
+
 ## Solver layout
 
 ```
@@ -337,7 +380,9 @@ solver/
 │   ├── backend_numba.py  # optional Numba drop-in for update.py + pml.py
 │   ├── sources.py        # waveforms, sources and ports
 │   ├── lumped.py         # R/L/C companion models
-│   ├── circuit.py        # external circuits driving a port (SpiceCircuit)
+│   ├── circuit.py        # external circuits: SpiceCircuit, chain circuits (LinearNetwork)
+│   ├── netlist.py        # SPICE-subset netlist parser (R/L/C, .include)
+│   ├── chain.py          # Chain — several simulations in lock-step through a circuit
 │   ├── spice.py          # ngspice co-simulation coupler (PySpice)
 │   ├── mode_solver.py    # 2D TEM mode solver (modes for WaveguidePort)
 │   ├── electrostatics.py # 3D electrostatic solver + capacitance matrix

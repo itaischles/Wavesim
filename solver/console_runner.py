@@ -6,7 +6,9 @@ interpreter), never by FreeCAD's. Stdlib-only, so it cannot break on whatever
 the solver environment does or does not have::
 
     <solver_python> console_runner.py --runner <runner.py> --workdir <run dir>
-                                       [--title TEXT] [--percent]
+                                       [--chain] [--title TEXT] [--percent]
+
+``--chain`` runs a chain folder (``runner.py --chain <run dir>``).
 
 The FreeCAD side starts it with ``CREATE_NEW_CONSOLE`` and returns at once, so
 FreeCAD stays usable while the solver runs (``wavesim_workbench.run.start_console_run``).
@@ -326,6 +328,9 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--runner", required=True, help="path to the workbench runner.py")
     ap.add_argument("--workdir", required=True, help="run folder holding job.json")
+    ap.add_argument("--chain", action="store_true",
+                    help="the folder is a chain run (chain.json): runner.py "
+                         "--chain")
     ap.add_argument("--title", default="Wavesim", help="console window title")
     ap.add_argument("--percent", action="store_true",
                     help="PROGRESS units are only a bar scale (electrostatics): "
@@ -402,7 +407,8 @@ def main(argv=None):
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
-    cmd = [sys.executable, "-u", runner, workdir]
+    cmd = [sys.executable, "-u", runner] + (["--chain"] if args.chain else []) \
+        + [workdir]
 
     view.line("Wavesim solver run")
     view.line("  folder: {}".format(workdir))

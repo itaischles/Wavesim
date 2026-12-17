@@ -24,7 +24,7 @@ from wavesim_workbench.api_common import (  # noqa: F401
 
 _MODULES = (
     "api_document", "api_simulation", "api_geometry", "api_excitation",
-    "api_monitors", "api_params", "api_preview", "api_run",
+    "api_monitors", "api_params", "api_preview", "api_run", "api_chain",
 )
 
 __all__ = ["API_VERSION", "ApiError", "describe", "registered_functions",

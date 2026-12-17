@@ -264,15 +264,72 @@ class Simulation:
     # ------------------------------------------------------------------ #
     # Running
     # ------------------------------------------------------------------ #
+    def set_dt(self, dt: float) -> None:
+        """Run with timestep ``dt`` instead of the grid's own.
+
+        Used to put several simulations on one shared step
+        (:class:`~wavesim_solver.chain.Chain`). ``dt`` must not exceed the
+        grid's current step, which is already the largest stable one. The CPML
+        is rebuilt because its coefficients are baked from ``dt``. Everything
+        else reads ``dt`` when it first steps, so this is refused once the run
+        has started.
+        """
+        dt = float(dt)
+        if self.grid.time_step != 0:
+            raise RuntimeError(
+                "set_dt must be called before the first step; this simulation "
+                f"is at step {self.grid.time_step}.")
+        if not 0.0 < dt <= self.grid.dt:
+            raise ValueError(
+                f"dt must be positive and at most the grid's stable step "
+                f"{self.grid.dt:.6g} s, got {dt!r}.")
+        if dt == self.grid.dt:
+            return
+        self.grid.dt = dt
+        if self.cpml is not None:
+            from wavesim_solver.stability import _rebuild_cpml
+            _rebuild_cpml(self.grid, self.cpml)
+
     def step(self) -> FDTDGrid:
-        """Advance the simulation by one timestep (the canonical loop body)."""
+        """Advance the simulation by one timestep (the canonical loop body).
+
+        Equivalent to :meth:`advance_fields` followed by :meth:`finish_step`;
+        the split lets a :class:`~wavesim_solver.chain.Chain` solve a circuit
+        across several simulations between the two halves.
+        """
+        self.advance_fields()
+        return self.finish_step()
+
+    def advance_fields(self) -> FDTDGrid:
+        """First half of a step: the H and E updates, boundaries and PEC.
+
+        Leaves the grid where sources inject: every E update and constraint of
+        this step is done, and the step counter has not moved. Equivalent to
+        :meth:`advance_H` then :meth:`advance_E`.
+        """
+        self.advance_H()
+        return self.advance_E()
+
+    def advance_H(self) -> FDTDGrid:
+        """The H update (and its CPML correction) of this step.
+
+        A :class:`~wavesim_solver.chain.Chain` solves the circuit of its
+        waveguide ports here, before :meth:`advance_E` runs their sheets.
+        """
         grid = self.grid
-        t = grid.time_step * grid.dt
 
         # 1-2. H update (+ CPML correction)
         grid = self._update_H(grid)
         if self.cpml is not None:
             grid, self.cpml = self._update_H_pml(grid, self.cpml)
+        self.grid = grid
+        return grid
+
+    def advance_E(self) -> FDTDGrid:
+        """The rest of the field update: boundaries, E (+ CPML), PEC, and the
+        boundaries' post-E hook. Call only after :meth:`advance_H`."""
+        grid = self.grid
+        t = grid.time_step * grid.dt
 
         # 2b. Boundaries — modal impedance-sheet ports set the ghost tangential H
         # here, *between* the H and E updates, so the E update below consumes it.
@@ -298,6 +355,17 @@ class Simulation:
             post = getattr(bnd, 'apply_post_E', None)
             if post is not None:
                 post(grid, t)
+
+        self.grid = grid
+        return grid
+
+    def finish_step(self) -> FDTDGrid:
+        """Second half of a step: sources, monitors, then the step counter.
+
+        Call only after :meth:`advance_fields` for the same step.
+        """
+        grid = self.grid
+        t = grid.time_step * grid.dt
 
         # 6. Sources (soft, additive)
         for src in self.sources:

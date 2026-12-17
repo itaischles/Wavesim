@@ -50,6 +50,9 @@ GROUPS = [
     ("Runs, port matrix and sweeps", ["start_run", "get_progress", "cancel_run", "list_runs",
                                       "load_results", "archive_run", "run_port_matrix",
                                       "run_sweep", "get_sweep_progress"]),
+    ("Chains", ["new_chain", "add_chain_member", "remove_chain_member",
+                "connect_interfaces", "add_chain_element", "set_chain_circuit",
+                "chain_netlist", "list_chain", "validate_chain", "start_chain_run"]),
     ("Results", ["export_results", "list_outputs", "read_output"]),
 ]
 

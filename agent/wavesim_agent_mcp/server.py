@@ -515,6 +515,14 @@ _PROXIES = {
     "delete_setup_object": ("delete_setup_object", True),
     # view only
     "cross_section": ("cross_section", False), "set_visibility": ("set_visibility", False),
+    # chains (runs: start_chain_run / load_results)
+    "new_chain": ("new_chain", True), "add_chain_member": ("add_chain_member", True),
+    "remove_chain_member": ("remove_chain_member", True),
+    "connect_interfaces": ("connect_interfaces", True),
+    "add_chain_element": ("add_chain_element", True),
+    "set_chain_circuit": ("set_chain_circuit", True),
+    "chain_netlist": ("chain_netlist", False), "list_chain": ("list_chain", False),
+    "validate_chain": ("validate_chain", False),
 }
 
 _COMMON_FOOTER = (
@@ -774,6 +782,22 @@ def start_run(run_name: Annotated[str, Field(description=(
 
 
 @tool()
+def start_chain_run(run_name: Annotated[str, Field(description=(
+        "Short name, slugified into runs/<YYYYMMDD-HHMM>_<name>/."))],
+                    chain: Annotated[Optional[str], Field(description=(
+                        "The chain's document (name or label); default: the active "
+                        "document."))] = None) -> dict:
+    """Run a chain: its member simulations together, joined by its circuit.
+
+    Steps: validate_chain (errors refuse the run) -> new run folder -> every member
+    voxelized into its own job folder there (the model is locked meanwhile) ->
+    runner.py --chain starts in a separate, visible console window. Poll
+    get_progress(run_id); load_results(run_id) then fills the chain's Results group
+    (each interface's V/I) and each open member document's."""
+    return orchestrate.start_chain_run(ctx, run_name, chain)
+
+
+@tool()
 def get_progress(run_id: Annotated[str, Field(description=(
         "Run id from start_run/list_runs, e.g. 'runs/20261102-1040_baseline'."))]) -> dict:
     """Progress of a run or port-matrix run.
@@ -819,11 +843,15 @@ def list_runs() -> dict:
 
 @tool()
 def load_results(run_id: Annotated[str, Field(description="Finished run id.")]) -> dict:
-    """Load a finished run's results into FreeCAD's tree (Results group / Port Matrix)
-    so the user can double-click result nodes to plot them."""
+    """Load a finished run's results into FreeCAD's tree (Results group / Port Matrix;
+    for a chain run the chain's Results and each open member document's) so the user
+    can double-click result nodes to plot them."""
     project = ctx.require_project()
     run_dir = project.run_dir(run_id)
     state = orchestrate.runs.read_state(run_dir)
+    if state.get("kind") == "chain":
+        return ctx.call("load_chain_results", chain=state.get("chain"),
+                        workdir=str(run_dir))
     if state.get("kind") == "matrix":
         ports = (state.get("plan") or {}).get("ports")
         names = [p.get("name") or p.get("label") if isinstance(p, dict) else p

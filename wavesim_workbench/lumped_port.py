@@ -17,6 +17,7 @@ current + load          Norton source (the load in parallel with it)
 voltage, no load        ideal voltage source (a hard write on the line)
 current, no load        ideal impressed current
 SPICE                   the circuit is a user ngspice netlist
+chain interface         the circuit is a Chain's interconnect
 ======================  ===================================================
 
 The **SPICE** drive (:mod:`wavesim_workbench.spice_drive`) replaces the R/L/C
@@ -27,6 +28,10 @@ line). Use it when the circuit is nonlinear, active, or larger than three
 branches. For plain R/L/C plus a source the built-in network needs no ngspice and
 no netlist file, and its reactive branches are integrated trapezoidally, so no
 value of L or C can cost the run its timestep.
+
+The **chain interface** drive (:mod:`wavesim_workbench.chain_drive`) makes the
+port a connection point to other simulations (:mod:`wavesim_workbench.chain`);
+run on its own, the port is left out of the run (an open circuit).
 
 Geometry
 --------
@@ -117,6 +122,7 @@ from wavesim_workbench import domain as domain_mod
 from wavesim_workbench import excitation as exc
 from wavesim_workbench import labels as labels_mod
 from wavesim_workbench import spice_drive
+from wavesim_workbench import chain_drive
 from wavesim_workbench.paths import RESOURCES_DIR
 
 
@@ -162,13 +168,18 @@ DRIVE_NONE = "None (passive load)"
 DRIVE_VOLTAGE = "Voltage source"
 DRIVE_CURRENT = "Current source"
 DRIVE_SPICE = "External SPICE circuit"
-DRIVE_LABELS = [DRIVE_NONE, DRIVE_VOLTAGE, DRIVE_CURRENT, DRIVE_SPICE]
+DRIVE_CHAIN = "Chain interface"
+DRIVE_LABELS = [DRIVE_NONE, DRIVE_VOLTAGE, DRIVE_CURRENT, DRIVE_SPICE,
+                DRIVE_CHAIN]
 _DRIVE_TOKEN = {
     DRIVE_NONE: "none",
     DRIVE_VOLTAGE: "voltage",
     DRIVE_CURRENT: "current",
     DRIVE_SPICE: "spice",
+    DRIVE_CHAIN: "chain",
 }
+# Drives whose circuit lives elsewhere: no R/L/C network, no waveform.
+_EXTERNAL_DRIVES = ("spice", "chain")
 
 # Branch wiring between the two terminals; irrelevant with a single branch.
 TOPOLOGY_LABELS = ["Series", "Parallel"]
@@ -512,7 +523,8 @@ def topology(obj):
 
 
 def drive_mode(obj):
-    """The drive token (``'none'`` / ``'voltage'`` / ``'current'`` / ``'spice'``)."""
+    """The drive token (``'none'`` / ``'voltage'`` / ``'current'`` /
+    ``'spice'`` / ``'chain'``)."""
     return _DRIVE_TOKEN.get(str(getattr(obj, "Drive", DRIVE_NONE)), "none")
 
 
@@ -532,6 +544,8 @@ def _describe(obj):
     """Tree-label description: the load, and the drive when there is one."""
     if drive_mode(obj) == "spice":
         return "SPICE {}".format(spice_drive.describe(obj))
+    if drive_mode(obj) == "chain":
+        return chain_drive.describe(obj)
     text = network_label(obj)
     mode = drive_mode(obj)
     if mode != "none":
@@ -915,12 +929,15 @@ def ensure_port_props(obj):
             "Ideal source in company with the load: none (a passive element), a "
             "voltage source (Thevenin, the load in series) or a current source "
             "(Norton, the load in parallel). 'External SPICE circuit' replaces "
-            "the load and the source with an ngspice netlist.",
+            "the load and the source with an ngspice netlist; 'Chain interface' "
+            "with the circuit of a Chain this document is part of.",
         )
         obj.Drive = list(DRIVE_LABELS)
         obj.Drive = DRIVE_NONE
+    chain_drive.extend_enumeration(obj, "Drive", DRIVE_LABELS)
     exc.ensure_object_props(obj)
     spice_drive.ensure_spice_props(obj)
+    chain_drive.ensure_chain_props(obj)
     sync_drive_visibility(obj)
 
     # Endpoints (hidden) for the view provider, synced by execute().
@@ -933,23 +950,24 @@ def ensure_port_props(obj):
 def sync_drive_visibility(obj):
     """Show only the properties the selected drive reads.
 
-    A passive port hides the excitation set; a SPICE drive hides it and the
-    R/L/C network too (the netlist is the whole circuit), and shows the netlist
-    fields that every other drive hides.
+    A passive port hides the excitation set; a SPICE or chain drive hides it
+    and the R/L/C network too (the circuit lives elsewhere), and shows its own
+    fields, which every other drive hides.
     """
     mode = drive_mode(obj)
-    if mode in ("none", "spice"):
+    if mode == "none" or mode in _EXTERNAL_DRIVES:
         exc.hide_props(obj)
     else:
         exc.sync_visibility(obj)
-    spice = mode == "spice"
+    external = mode in _EXTERNAL_DRIVES
     load_props = ["Topology"]
     for prop, enable, _key, _kind, _label in _BRANCHES:
         load_props += [prop, enable]
     for prop in load_props:
         if hasattr(obj, prop):
-            obj.setEditorMode(prop, 2 if spice else 0)
-    spice_drive.set_visible(obj, spice)
+            obj.setEditorMode(prop, 2 if external else 0)
+    spice_drive.set_visible(obj, mode == "spice")
+    chain_drive.set_visible(obj, mode == "chain")
 
 
 # --------------------------------------------------------------------------- #
@@ -1034,6 +1052,10 @@ def lumped_port_spec(obj, origin_m):
     if mode == "spice":
         # The netlist is the whole circuit: no R/L/C network, no waveform.
         spec.update(spice_drive.spice_spec(obj))
+        return spec
+    if mode == "chain":
+        # The chain's circuit drives it: no R/L/C network, no waveform.
+        spec.update(chain_drive.chain_spec(obj))
         return spec
     spec["topology"] = topology(obj)
     for _prop, _enable, key, kind, _label in _BRANCHES:
@@ -1421,6 +1443,11 @@ if _GUI_AVAILABLE:
             self._spice = spice_drive.SpiceControls(obj, spice_form, QtWidgets,
                                                     form)
             layout.addRow(self._spice_box)
+            self._chain_box = QtWidgets.QWidget()
+            chain_form = QtWidgets.QFormLayout(self._chain_box)
+            chain_form.setContentsMargins(0, 0, 0, 0)
+            self._chain = chain_drive.ChainControls(obj, chain_form, QtWidgets)
+            layout.addRow(self._chain_box)
             self._drive.currentTextChanged.connect(self._sync_drive)
 
             # -- Live hint + info ------------------------------------------ #
@@ -1435,7 +1462,9 @@ if _GUI_AVAILABLE:
                 "port current leaves. Give it a load, a drive, or both. For a "
                 "nonlinear or larger circuit pick 'External SPICE circuit' as "
                 "the drive: the netlist then replaces the R/L/C network. "
-                + spice_drive.NOTE + "\n"
+                + spice_drive.NOTE + " "
+                "'Chain interface' makes the port a connection point to other "
+                "simulations. " + chain_drive.NOTE + "\n"
                 "The run gets exactly the values above, and the line exactly as "
                 "drawn. Pick the two faces that face each other across the gap - "
                 "a path that runs into metal, or stops short of it, is the one "
@@ -1515,7 +1544,8 @@ if _GUI_AVAILABLE:
             mode = self._selected_drive()
             self._exc_box.setVisible(mode in ("voltage", "current"))
             self._spice_box.setVisible(mode == "spice")
-            self._load_box.setVisible(mode != "spice")
+            self._chain_box.setVisible(mode == "chain")
+            self._load_box.setVisible(mode not in _EXTERNAL_DRIVES)
             self._update_hint()
 
         # -- the live hint ------------------------------------------------- #
@@ -1535,9 +1565,9 @@ if _GUI_AVAILABLE:
         def _widget_impedance(self, frequency_hz):
             """Load impedance from the *widgets* (not the object) at a frequency.
 
-            ``None`` for a SPICE drive: its impedance lives in the netlist.
+            ``None`` for a SPICE or chain drive: its impedance lives elsewhere.
             """
-            if self._selected_drive() == "spice":
+            if self._selected_drive() in _EXTERNAL_DRIVES:
                 return None
             values = self._branch_values()
             if not values or frequency_hz <= 0.0:
@@ -1675,6 +1705,7 @@ if _GUI_AVAILABLE:
             self.obj.Drive = self._drive.currentText()
             self._editor.write(self.obj)
             self._spice.write(self.obj)
+            self._chain.write(self.obj)
             sync_drive_visibility(self.obj)
             labels_mod.retitle(self.obj, old_auto,
                                "Lumped Port ({})".format(_describe(self.obj)))
