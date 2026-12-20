@@ -45,6 +45,11 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ### Changed
 
+- Voxelisation is faster on large models, with bit-identical results. The
+  conductor-surface sampler no longer falls back to matplotlib's
+  point-by-point test, and once the section workers have cut a sweep's planes,
+  the inside/outside test runs on several threads. On a 4-million-cell
+  conformal spark-gap model this took a voxelisation from 256 s to 147 s.
 - A Waveguide Port driven by a circuit now presents its own resistance,
   `circuit_resistance`, to the circuit instead of the line's reference
   impedance. It differs from `Z_ref` by the port sheet's same-step feedback,

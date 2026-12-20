@@ -298,6 +298,93 @@ def lattice_inside(poly, xs, ys):
     return inside
 
 
+def points_inside(poly, pts):
+    """:func:`lattice_inside` for an arbitrary ``(P, 2)`` point list.
+
+    Bit-identical to ``matplotlib.path.Path(poly).contains_points(pts)``, which
+    it replaces in the voxeliser's flat path: that call walks every edge for
+    every point, and on a conductor's surface band (thousands of sub-cell
+    samples against a section of thousands of vertices) it was the single
+    largest cost of a conformal voxelisation.
+
+    The points are grouped into rows by their exact ``y``, each row's crossings
+    are found exactly as :func:`lattice_inside` finds them, and a crossing then
+    toggles the row's points strictly left of its tolerance window -- a range of
+    the (row, x)-sorted point list, located with one integer ``searchsorted``.
+    Points inside the window are decided by :func:`_exact_toggle`, as there.
+    """
+    poly = np.asarray(poly, dtype=np.float64)
+    pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+    n = pts.shape[0]
+    inside = np.zeros(n, dtype=bool)
+    if n == 0 or poly.shape[0] < 3:
+        return inside
+
+    px, py = pts[:, 0], pts[:, 1]
+    uy, row = np.unique(py, return_inverse=True)
+    ux, xrank = np.unique(px, return_inverse=True)
+    row = row.reshape(-1).astype(np.int64)
+    xrank = xrank.reshape(-1).astype(np.int64)
+    # (row, x-rank) folded into one exact integer key; sorting by it orders the
+    # points by row, then by x within the row.
+    stride = np.int64(ux.size + 1)
+    key = row * stride + xrank
+    order = np.argsort(key, kind="stable")
+    skey = key[order]
+    sx = px[order]
+
+    x0, y0 = poly[:, 0], poly[:, 1]
+    x1, y1 = np.roll(x0, -1), np.roll(y0, -1)
+    n_edge = x0.size
+
+    # Crossing counts over the sorted points, as a difference array.
+    diff = np.zeros(n + 1, dtype=np.intp)
+    extra = np.zeros(n, dtype=np.intp)
+    ny = uy.size
+    chunk = max(1, min(ny, _CHUNK_ELEMS // max(1, n_edge)))
+    for a in range(0, ny, chunk):
+        b = min(ny, a + chunk)
+        yc = uy[a:b]
+        f0 = y0[None, :] >= yc[:, None]
+        f1 = y1[None, :] >= yc[:, None]
+        rr, ee = np.nonzero(f0 != f1)
+        if rr.size == 0:
+            continue
+        ey0, ey1 = y0[ee], y1[ee]
+        ex0, ex1 = x0[ee], x1[ee]
+        yq = yc[rr]
+        xc = ex1 + (yq - ey1) * (ex1 - ex0) / (ey1 - ey0)
+        tol = _AMBIGUOUS_REL * (np.abs(ex1) + np.abs(xc) + np.abs(ex1 - ex0))
+
+        grow = (rr + a).astype(np.int64) * stride
+        start = np.searchsorted(skey, grow, side="left")
+        # Points of the row with x < xc - tol, and with x <= xc + tol.
+        lo = np.searchsorted(
+            skey, grow + np.searchsorted(ux, xc - tol, side="left"),
+            side="left")
+        hi = np.searchsorted(
+            skey, grow + np.searchsorted(ux, xc + tol, side="right"),
+            side="left")
+        diff += np.bincount(start, minlength=n + 1)
+        diff -= np.bincount(lo, minlength=n + 1)
+
+        width = hi - lo
+        if width.any():
+            sel = np.nonzero(width)[0]
+            w = width[sel]
+            rep = np.repeat(sel, w)
+            starts = np.repeat(np.cumsum(w) - w, w)
+            pos = np.repeat(lo[sel], w) + (np.arange(rep.size) - starts)
+            tog = _exact_toggle(sx[pos], yq[rep], ex0[rep], ey0[rep],
+                                ex1[rep], ey1[rep])
+            extra += np.bincount(pos, weights=tog,
+                                 minlength=n).astype(np.intp)
+
+    count = np.cumsum(diff)[:n] + extra
+    inside[order] = (count & 1).astype(bool)
+    return inside
+
+
 # --------------------------------------------------------------------------- #
 # Exact section wires
 #

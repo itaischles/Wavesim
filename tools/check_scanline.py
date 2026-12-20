@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Gate: ``scanline.lattice_inside`` must agree with matplotlib bit for bit.
+"""Gate: ``scanline.lattice_inside`` / ``points_inside`` must agree with matplotlib.
 
 The lattice scanline replaces ``matplotlib.path.Path.contains_points`` inside the
 voxeliser, so it has to reproduce matplotlib's answer *everywhere*, including on
@@ -11,7 +11,8 @@ do -- neither FreeCAD nor ``Part`` is needed)::
 
     "%LOCALAPPDATA%\\Programs\\FreeCAD 1.1\\bin\\python.exe" tools/check_scanline.py
 
-Four families, each a full lattice-vs-``contains_points`` comparison:
+Four families, each a full lattice-vs-``contains_points`` comparison (every
+lattice is also fed to ``points_inside`` as a shuffled flat list):
 
 1. **Hand-built degeneracies** -- axis-aligned boxes, triangles and a bow-tie
    sampled on lattices deliberately built from the polygon's own vertex and edge
@@ -23,6 +24,8 @@ Four families, each a full lattice-vs-``contains_points`` comparison:
 3. **Random polygons** (star-shaped, so they are simple) on random lattices.
 4. **Discretised circles** with holes -- the coax cross-section, XOR-ed the way
    ``_layer_inside`` composes wires.
+5. **Scattered point lists** through ``points_inside`` -- not a lattice, with
+   points on vertices, on rounded axis-aligned edges and sharing vertex rows.
 
 Exit status is non-zero if any point disagrees.
 """
@@ -35,29 +38,43 @@ from matplotlib.path import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from wavesim_workbench.scanline import lattice_inside                  # noqa: E402
+from wavesim_workbench.scanline import lattice_inside, points_inside    # noqa: E402
 
 _failures = 0
 _points = 0
 
 
 def check(name, poly, xs, ys):
-    """Compare both implementations over the lattice; report any disagreement."""
+    """Compare both implementations over the lattice; report any disagreement.
+
+    The same samples also go through :func:`points_inside` as a shuffled flat
+    list, so the voxeliser's point-list path is held to the same standard.
+    """
     global _failures, _points
     poly = np.asarray(poly, dtype=np.float64)
     gx, gy = np.meshgrid(xs, ys, indexing="ij")
     pts = np.column_stack([gx.ravel(), gy.ravel()])
     ref = Path(poly).contains_points(pts).reshape(len(xs), len(ys))
     got = lattice_inside(poly, xs, ys)
+    perm = _perm_rng.permutation(len(pts))
+    flat = np.empty(len(pts), dtype=bool)
+    flat[perm] = points_inside(poly, pts[perm])
+    flat = flat.reshape(ref.shape)
     bad = int((ref != got).sum())
+    bad_flat = int((ref != flat).sum())
     _points += ref.size
-    if bad:
+    if bad or bad_flat:
         _failures += 1
-        i, j = np.nonzero(ref != got)
+        which, other = (got, "scan") if bad else (flat, "points")
+        i, j = np.nonzero(ref != which)
         print("  FAIL %-34s %d/%d differ, first at (%.17g, %.17g) "
-              "mpl=%s scan=%s" % (name, bad, ref.size, xs[i[0]], ys[j[0]],
-                                  ref[i[0], j[0]], got[i[0], j[0]]))
-    return bad == 0
+              "mpl=%s %s=%s" % (name, max(bad, bad_flat), ref.size, xs[i[0]],
+                                ys[j[0]], ref[i[0], j[0]], other,
+                                which[i[0], j[0]]))
+    return bad == 0 and bad_flat == 0
+
+
+_perm_rng = np.random.default_rng(20261220)
 
 
 # --------------------------------------------------------------------------- #
@@ -151,6 +168,35 @@ for nv in (12, 37, 114, 400):
         if bad:
             _failures += 1
             print("  FAIL annulus nv=%d r=%s: %d differ" % (nv, radii, bad))
+
+print()
+# --------------------------------------------------------------------------- #
+# 5. scattered points (not a lattice) through points_inside
+# --------------------------------------------------------------------------- #
+print("scattered point lists (points_inside)")
+for t in range(300):
+    nv = int(rng.integers(3, 60))
+    th = np.sort(rng.uniform(0, 2 * np.pi, nv))
+    r = rng.uniform(0.2, 1.0, nv)
+    poly = np.column_stack([r * np.cos(th), r * np.sin(th)])
+    if t % 3 == 0:
+        poly = np.round(poly, 1)      # axis-aligned edges and repeated rows
+    n_pts = int(rng.integers(1, 400))
+    pts = rng.uniform(-1.2, 1.2, (n_pts, 2))
+    if t % 3 == 0:
+        pts = np.round(pts, 1)        # points landing on those edges
+    # Some points exactly on vertices, and some sharing their rows/columns.
+    k = min(nv, n_pts // 4)
+    pts[:k] = poly[:k]
+    pts[k:2 * k, 1] = poly[:k, 1]
+    ref = Path(poly).contains_points(pts)
+    got = points_inside(poly, pts)
+    _points += n_pts
+    if (ref != got).any():
+        _failures += 1
+        i = int(np.nonzero(ref != got)[0][0])
+        print("  FAIL scattered #%d: %d/%d differ, first at (%.17g, %.17g)"
+              % (t, int((ref != got).sum()), n_pts, pts[i, 0], pts[i, 1]))
 
 print()
 if _failures:

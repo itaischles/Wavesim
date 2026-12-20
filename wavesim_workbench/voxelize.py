@@ -48,6 +48,7 @@ parallel with the port and reflect about a third of the wave back.
 
 import contextlib
 import math
+import os
 import time
 
 import FreeCAD
@@ -919,13 +920,13 @@ def _layer_inside(body_shape, z_axis, z, pts, deflection, nudge=0.0,
     way.
 
     For the (usual) case of points forming an axis-aligned lattice, prefer
-    :func:`_layer_inside_lattice` -- same answer, without the
-    ``O(points x vertices)``.
+    :func:`_layer_inside_lattice` -- same answer, without sorting the points
+    into rows first.
     """
     import numpy as np
-    from matplotlib.path import Path
 
-    from wavesim_workbench.scanline import analytic_inside_points, on_axis_edge_points
+    from wavesim_workbench.scanline import (analytic_inside_points,
+                                            on_axis_edge_points, points_inside)
 
     wires = _section_polygons(body_shape, z_axis, z, deflection, nudge)
     if wires is None:
@@ -934,7 +935,7 @@ def _layer_inside(body_shape, z_axis, z, pts, deflection, nudge=0.0,
     border = np.zeros(len(pts), dtype=bool)
     for wire in wires:
         if isinstance(wire, np.ndarray):
-            inside ^= Path(wire).contains_points(pts)
+            inside ^= points_inside(wire, pts)
             if on_surface_open:
                 border |= on_axis_edge_points(wire, pts)
             continue
@@ -956,13 +957,22 @@ def _layer_inside_lattice(body_shape, z_axis, z, xs, ys, deflection, nudge=0.0,
     :func:`~wavesim_workbench.scanline.analytic_inside` shares its layout. ``xs`` must
     be ascending. *nudge* is :func:`_section_polygons`'s degenerate-plane retry.
     """
+    wires = _section_polygons(body_shape, z_axis, z, deflection, nudge)
+    if wires is None:
+        return None
+    return _wires_inside_lattice(wires, xs, ys, on_surface_open)
+
+
+def _wires_inside_lattice(wires, xs, ys, on_surface_open=False):
+    """:func:`_layer_inside_lattice` once the section *wires* are in hand.
+
+    Pure numpy over its arguments -- no OCC and no module state -- which is what
+    lets :func:`_lattice_layers` run it on worker threads.
+    """
     import numpy as np
 
     from wavesim_workbench.scanline import analytic_inside, lattice_inside, on_axis_edge
 
-    wires = _section_polygons(body_shape, z_axis, z, deflection, nudge)
-    if wires is None:
-        return None
     inside = np.zeros((len(xs), len(ys)), dtype=bool)
     border = np.zeros((len(xs), len(ys)), dtype=bool)
     for wire in wires:
@@ -975,6 +985,64 @@ def _layer_inside_lattice(body_shape, z_axis, z, xs, ys, deflection, nudge=0.0,
         inside ^= ins
         border |= on_curve
     return inside & ~border
+
+
+# Threads answering a prefetched sweep's planes (see :func:`_lattice_layers`).
+# The scanline is numpy that mostly releases the GIL, but not all of it, so the
+# gain flattens early: measured 2.0x at 4 threads, 2.2x at 8, no better at 15.
+_LAYER_THREADS = 8
+
+
+def _lattice_layers(body_shape, jobs, deflection, nudge=0.0,
+                    on_surface_open=False, threaded=False):
+    """Yield :func:`_layer_inside_lattice` for each ``(z, xs, ys)`` in *jobs*.
+
+    Results come back in *jobs* order, so a caller's loop consumes them exactly
+    where it used to make the call. Serially (the default) each plane is
+    answered only when the loop asks for it, so the loop's own progress ticks
+    and cancellation interleave with the OCC cuts exactly as before.
+
+    *threaded* is for a sweep whose sections are already prefetched. The
+    sections are still looked up here, on the calling thread -- OCC, the plane
+    caches and the timers stay single-threaded, and a plane the pool could not
+    answer is cut in-process exactly as the serial loop would cut it -- and only
+    the pure scanline (:func:`_wires_inside_lattice`) runs on threads, a bounded
+    window ahead of the consumer. The same functions on the same inputs, so the
+    masks are bit-identical either way.
+    """
+    z_axis = FreeCAD.Vector(0.0, 0.0, 1.0)
+    jobs = list(jobs)
+    workers = min(_LAYER_THREADS, os.cpu_count() or 1)
+    if not threaded or workers < 2 or len(jobs) < 2:
+        for z, xs, ys in jobs:
+            yield _layer_inside_lattice(body_shape, z_axis, z, xs, ys,
+                                        deflection, nudge, on_surface_open)
+        return
+
+    import collections
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _answer(wires, xs, ys):
+        if wires is None:
+            return None
+        return _wires_inside_lattice(wires, xs, ys, on_surface_open)
+
+    pending = collections.deque()
+    remaining = iter(jobs)
+
+    def _submit(executor):
+        for z, xs, ys in remaining:
+            wires = _section_polygons(body_shape, z_axis, z, deflection, nudge)
+            pending.append(executor.submit(_answer, wires, xs, ys))
+            return
+
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        for _ in range(2 * workers):
+            _submit(executor)
+        while pending:
+            result = pending.popleft().result()
+            _submit(executor)
+            yield result
 
 
 # --------------------------------------------------------------------------- #
@@ -1142,15 +1210,15 @@ def _smooth_dielectric_body(arrays, body_shape, eps_r, mu_r,
     df = min(float(widths[0].min()) / ox, float(widths[1].min()) / oy)
     deflection = max(_SUBPIXEL_CHORD_FRACTION * df, df * 1.0e-6)
 
-    Z_AXIS = FreeCAD.Vector(0.0, 0.0, 1.0)
     inside_fine = np.zeros((xf.size, yf.size, zf.size), dtype=bool)
     # *pool* cuts the whole fine Z sweep in parallel up front (see _prefetched);
     # it ticks on_layer for those planes itself, so the loop stops ticking.
     with _prefetched(pool, body_shape, [float(z) for z in zf], deflection,
                      0.0, on_layer) as prefetched:
-        for kz in range(zf.size):
-            layer = _layer_inside_lattice(body_shape, Z_AXIS, float(zf[kz]),
-                                          xf, yf, deflection)
+        layers = _lattice_layers(body_shape,
+                                 [(float(z), xf, yf) for z in zf],
+                                 deflection, threaded=prefetched)
+        for kz, layer in enumerate(layers):
             if layer is not None and layer.any():
                 inside_fine[:, :, kz] = layer
             if not prefetched and on_layer is not None and on_layer():
@@ -1297,8 +1365,8 @@ def _dilate_band(mask):
 # depends on how many points it answers -- but only while the containing lattice
 # stays comparable to the band. It does for a compact cross-section; for a long
 # diagonal conductor the enclosing lattice is quadratic in the band, and past this
-# ratio the flat matplotlib path is the better of the two. Kept well under the
-# scanline's measured advantage so the chosen path always wins.
+# ratio the flat point-list path (:func:`wavesim_workbench.scanline.points_inside`)
+# is the better of the two.
 _BAND_LATTICE_MAX_WASTE = 12.0
 
 
@@ -1322,24 +1390,22 @@ def _band_lattice(ii, jj, xb, yb):
             np.searchsorted(ui, ii), np.searchsorted(uj, jj))
 
 
-def _band_blocks_lattice(body_shape, z_axis, z, lat, os_, deflection, nudge=0.0):
-    """Per-band-cell ``(n, os_+1, os_+1)`` occupancy at *z*, via one scanline.
+def _band_view(grid, lat, os_):
+    """Per-band-cell ``(n, os_+1, os_+1)`` occupancy from a band-lattice mask.
 
-    *lat* is :func:`_band_lattice`'s tuple. Returns ``None`` when the plane
-    misses the solid.
+    *grid* is the plane's :func:`_layer_inside_lattice` answer over *lat*
+    (:func:`_band_lattice`'s tuple), or ``None`` when the plane misses the solid.
     """
-    xs, ys, mi, mj = lat
-    grid = _layer_inside_lattice(body_shape, z_axis, z, xs, ys, deflection,
-                                 nudge, on_surface_open=True)
     if grid is None:
         return None
+    xs, ys, mi, mj = lat
     view = grid.reshape(xs.size // (os_ + 1), os_ + 1,
                         ys.size // (os_ + 1), os_ + 1)
     return view[mi, :, mj, :]
 
 
 def _band_blocks_flat(body_shape, z_axis, z, xs, ys, os_, deflection, nudge=0.0):
-    """:func:`_band_blocks_lattice`'s fallback: one flat point list per cell.
+    """The flat fallback for a band lattice :func:`_band_lattice` declined.
 
     *xs*/*ys* are the ``(n, os_+1)`` per-cell sample coordinates.
     """
@@ -1458,14 +1524,15 @@ def _conformal_pec_body(covered, body_shape, nodes_mm, span, os_, on_layer=None,
     with _prefetched(pool, body_shape, [float(z) for z in zn],
                      deflection, nudge, on_layer) as prefetched:
         counted[0] = not prefetched
-        for kk in range(nk + 1):
-            # Same on-surface tie-break as the fine pass below -- this lattice is
-            # the node lattice, the one the snapper lands on conductor surfaces,
-            # and the two passes have to agree or the band boundary would be
-            # decided one way and its fractions the other.
-            layer = _layer_inside_lattice(body_shape, Z_AXIS, float(zn[kk]),
-                                          xn, yn, deflection, nudge,
-                                          on_surface_open=True)
+        # Same on-surface tie-break as the fine pass below -- this lattice is
+        # the node lattice, the one the snapper lands on conductor surfaces,
+        # and the two passes have to agree or the band boundary would be
+        # decided one way and its fractions the other.
+        layers = _lattice_layers(body_shape,
+                                 [(float(z), xn, yn) for z in zn],
+                                 deflection, nudge, on_surface_open=True,
+                                 threaded=prefetched)
+        for kk, layer in enumerate(layers):
             if layer is not None and layer.any():
                 node_in[:, :, kk] = layer
             _tick()
@@ -1498,17 +1565,25 @@ def _conformal_pec_body(covered, body_shape, nodes_mm, span, os_, on_layer=None,
         with _prefetched(pool, body_shape, planes, deflection, nudge,
                          on_layer) as prefetched:
             counted[0] = not prefetched
+            # Each layer's band lattice is known now, so every lattice-path
+            # plane can be queued in the order the loop below consumes it.
+            per_layer, jobs = [], []
             for k in layers:
                 sel = bk == k
                 ii, jj = bi[sel], bj[sel]
+                lat = _band_lattice(ii, jj, xb, yb)
+                per_layer.append((k, ii, jj, lat))
+                if lat is not None:
+                    jobs.extend((float(zb[k, m]), lat[0], lat[1])
+                                for m in range(os_ + 1))
+            grids = _lattice_layers(body_shape, jobs, deflection, nudge,
+                                    on_surface_open=True, threaded=prefetched)
+            for k, ii, jj, lat in per_layer:
                 xs, ys = xb[ii], yb[jj]                  # (n, os_+1) each
                 n = ii.size
-                lat = _band_lattice(ii, jj, xb, yb)
 
                 # z-node plane: the full (os_+1)^2 xy sub-block per cell.
-                layer = (_band_blocks_lattice(body_shape, Z_AXIS,
-                                              float(zb[k, 0]), lat, os_,
-                                              deflection, nudge)
+                layer = (_band_view(next(grids), lat, os_)
                          if lat is not None else
                          _band_blocks_flat(body_shape, Z_AXIS, float(zb[k, 0]),
                                            xs, ys, os_, deflection, nudge))
@@ -1544,8 +1619,7 @@ def _conformal_pec_body(covered, body_shape, nodes_mm, span, os_, on_layer=None,
                         if layer is not None and layer.any():
                             cross[:, m, :] = layer.reshape(n, 1 + 2 * os_)
                         continue
-                    sub = _band_blocks_lattice(body_shape, Z_AXIS, z, lat, os_,
-                                               deflection, nudge)
+                    sub = _band_view(next(grids), lat, os_)
                     _tick()
                     if sub is not None and sub.any():
                         cross[:, m, 0] = sub[:, 0, 0]
@@ -1934,7 +2008,6 @@ def voxelize_materials(materials, cell_size_m,
         covered = {key: np.zeros(shape, dtype=np.float64)
                    for key in CONFORMAL_KEYS}
 
-    Z_AXIS = FreeCAD.Vector(0.0, 0.0, 1.0)
     tol = min(dx_mm, dy_mm, dz_mm) * 1.0e-6
     # Chord tolerance for turning curved section edges into polygons
     # (:data:`COARSE_CHORD_FRACTION` of the smallest in-plane cell, never below
@@ -2047,9 +2120,10 @@ def voxelize_materials(materials, cell_size_m,
             # the loop's own tick below stands down while it is in use.
             with _prefetched(pool, body_shape, [float(zs[k]) for k in k_idx],
                              deflection, 0.0, _on_layer) as prefetched:
-                for k in k_idx:
-                    inside = _layer_inside_lattice(
-                        body_shape, Z_AXIS, float(zs[k]), bx, by, deflection)
+                layers = _lattice_layers(
+                    body_shape, [(float(zs[k]), bx, by) for k in k_idx],
+                    deflection, threaded=prefetched)
+                for k, inside in zip(k_idx, layers):
                     if inside is not None and inside.any():
                         ii, jj = np.nonzero(inside)
                         gi, gj = i_idx[ii], j_idx[jj]

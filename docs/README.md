@@ -9,6 +9,8 @@ component's `README.md` stays in its own folder as its front page.
   scripting equivalent
 - [Agent bridge](workbench/AGENT_BRIDGE.md): the local XML-RPC server the AI
   agent uses
+- [Mesh voxeliser idea](workbench/MESH_VOXELIZER_IDEA.md): a possible future
+  speed-up, in plain language (not implemented)
 
 ## Solver (`solver/`)
 
