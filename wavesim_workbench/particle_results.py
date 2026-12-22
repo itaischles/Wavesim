@@ -351,13 +351,14 @@ if _GUI_AVAILABLE:
 
     def open_result(obj):
         kind = str(getattr(obj, "ResultKind", ""))
-        try:
-            {KIND_TRAJECTORIES: _plot_trajectories,
-             KIND_COLLECTED: _plot_collected,
-             KIND_ITERATION: _plot_iteration,
-             KIND_MONITOR: _plot_monitor}[kind](obj)
-        except KeyError:
+        plot = {KIND_TRAJECTORIES: _plot_trajectories,
+                KIND_COLLECTED: _plot_collected,
+                KIND_ITERATION: _plot_iteration,
+                KIND_MONITOR: _plot_monitor}.get(kind)
+        if plot is None:
             return
+        try:
+            plot(obj)
         except Exception as exc:                           # noqa: BLE001
             FreeCAD.Console.PrintError(
                 "Wavesim: could not plot {} ({}: {})\n".format(
