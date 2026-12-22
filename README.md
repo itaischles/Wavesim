@@ -12,7 +12,7 @@ all in this repository:
 
 ## Features
 
-Three solvers use the same geometry, materials and mesh:
+Four solver modes use the same geometry, materials and mesh:
 
 - **Full wave (FDTD)** solves Maxwell's equations in the time domain, providing
   field animations, probe records, energy measurements and port impedances.
@@ -22,6 +22,14 @@ Three solvers use the same geometry, materials and mesh:
 - **Magnetostatic** solves for DC currents set around curves or driven through
   conductors, providing magnetic field and current distributions, circuit
   resistances and inductance matrices.
+- **Particle tracking** traces steady beams of electrons, protons or
+  ions through the electrostatic field of the conductors and the magnetic field
+  of current loops, with a relativistic pusher. With space charge on, the beam
+  and its own electric and magnetic fields are iterated until they agree (the
+  *Gun iteration* of electron-gun codes). It reports trajectories coloured by
+  energy, the current and beam power landing on each electrode, and where and
+  with what energy the beam crosses monitor planes. It finds the steady state
+  of a DC beam.
 
 In the workbench you assign materials (permittivity, permeability,
 conductivity or PEC) to bodies, set up a graded mesh that follows the geometry
@@ -32,8 +40,12 @@ conductivity or PEC) to bodies, set up a graded mesh that follows the geometry
   circuit (SPICE co-simulation);
 - **static drives**: conductor potentials (electrostatic), and currents around
   curves or through conductors (magnetostatic);
+- **particle sources**: faces of the model that emit a fixed current or the
+  current of an emission model: space-charge-limited (Child–Langmuir),
+  thermionic (Richardson–Dushman) or field emission (Fowler–Nordheim);
 - **monitors**: field probes, field snapshots, energy, dissipation, voltage and
-  current monitors, and fields along curves.
+  current monitors, fields along curves, and particle monitors (planes or
+  discs that record the beam crossing them).
 
 A Port Matrix run extracts Z and Y matrices over several ports, exported as
 Touchstone S-parameters. A cross-section view cuts the model and shows the mesh
@@ -49,7 +61,7 @@ Models can be built interactively, through a parametric
 
 ## Accuracy
 
-Wavesim's three solvers are mature. On a set of electrostatic, magnetostatic
+Wavesim's three field solvers are mature. On a set of electrostatic, magnetostatic
 and full-wave problems compared with the industry-standard CST Studio Suite
 2026, Wavesim's capacitances, inductances, resonant frequencies and
 S-parameters typically agree with CST to a few tenths of a percent. On the
@@ -58,6 +70,16 @@ cases more accurate, and it solves each problem in seconds where CST takes
 minutes. The
 [comparison report](docs/solver/cst_benchmark/CST_COMPARISON.md) has the
 details.
+
+Particle tracking is checked against closed-form answers:
+
+| Check | Agreement |
+|---|---|
+| Space-charge-limited current of a planar diode (Child–Langmuir) | within 1 % on a 0.5 mm mesh, converging as the mesh is refined |
+| Spot shift of a CRT's electrostatic deflection plates | 2 % (the plates' fringe field, which the formula ignores) |
+| Spot shift through a Helmholtz coil pair | 0.0 %, the beam energy unchanged to 10⁻⁷ eV |
+| 500 keV electrons through a magnetic lens: focus and beam rotation | focus within 1.7 %, rotation within 0.1° |
+| Beam power on each electrode | equals current × voltage |
 
 ## Requirements
 
