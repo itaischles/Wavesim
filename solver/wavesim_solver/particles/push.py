@@ -16,9 +16,8 @@ the rotation vector ``t = (q·dt/2m)·B/γ⁻`` uses the γ after the first half
 The rotation is exact in |u|: a pure magnetic field never changes the energy, at
 any step size, which is why Boris rather than RK4 is the standard here.
 
-``dt`` may be a scalar or one value per particle. Steady-state tracking has no
-shared clock, so each trajectory takes the step its own neighbourhood needs; PIC
-passes one ``dt`` for everyone.
+``dt`` may be a scalar or one value per particle (each trajectory taking the
+step its own neighbourhood needs).
 """
 
 from __future__ import annotations

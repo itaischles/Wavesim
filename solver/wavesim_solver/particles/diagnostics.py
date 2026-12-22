@@ -16,7 +16,7 @@ import numpy as np
 
 from wavesim_solver.particles.species import kinetic_energy_from_u
 
-__all__ = ["TrajectoryRecorder", "Trajectories"]
+__all__ = ["TrajectoryRecorder", "Trajectories", "PlaneMonitor"]
 
 
 @dataclass
@@ -114,3 +114,89 @@ class TrajectoryRecorder:
         track_ids, starts = np.unique(ids, return_index=True)
         offsets = np.append(starts, ids.size).astype(np.int64)
         return Trajectories(track_ids, offsets, *cols)
+
+class PlaneMonitor:
+    """Records every particle that crosses a plane: where, when, how fast.
+
+    The plane passes through ``origin`` with unit ``normal``. A crossing is a
+    step whose start lies on the back side (``n·(p−o) < 0``) and whose end lies
+    on or in front of it; with ``both_ways=True`` backward crossings count too,
+    and their weight is recorded negated, so :meth:`net_weight` is the net
+    (current) flux through the plane. ``radius`` limits the plane to a disc
+    around ``origin``.
+
+    The crossing point, and the momentum there, are interpolated linearly
+    along the step.
+    """
+
+    _FIELDS = ("id", "x", "y", "z", "ux", "uy", "uz", "weight", "t")
+
+    def __init__(self, name: str, origin, normal, radius: float = None,
+                 both_ways: bool = False):
+        self.name = name
+        self.origin = np.asarray(origin, dtype=np.float64).reshape(3)
+        n = np.asarray(normal, dtype=np.float64).reshape(3)
+        self.normal = n / np.linalg.norm(n)
+        self.radius = radius
+        self.both_ways = bool(both_ways)
+        self._chunks = []
+        self._species = None
+
+    def observe(self, particles, start, t0, dt, moved) -> None:
+        """Check the steps of particles ``moved`` for a crossing.
+
+        ``start`` is ``(x0, y0, z0, ux0, uy0, uz0)``, the state at the start of
+        the step; the particle arrays hold its end.
+        """
+        self._species = particles.species
+        x0, y0, z0, ux0, uy0, uz0 = start
+        o, nv = self.origin, self.normal
+        d0 = (x0 - o[0]) * nv[0] + (y0 - o[1]) * nv[1] + (z0 - o[2]) * nv[2]
+        d1 = ((particles.x - o[0]) * nv[0] + (particles.y - o[1]) * nv[1]
+              + (particles.z - o[2]) * nv[2])
+        fwd = moved & (d0 < 0.0) & (d1 >= 0.0)
+        back = (moved & (d0 >= 0.0) & (d1 < 0.0)) if self.both_ways \
+            else np.zeros_like(fwd)
+        idx = np.flatnonzero(fwd | back)
+        if idx.size == 0:
+            return
+        s = d0[idx] / (d0[idx] - d1[idx])
+        px = x0[idx] + s * (particles.x[idx] - x0[idx])
+        py = y0[idx] + s * (particles.y[idx] - y0[idx])
+        pz = z0[idx] + s * (particles.z[idx] - z0[idx])
+        keep = np.ones(idx.size, dtype=bool)
+        if self.radius is not None:
+            r = np.array([px, py, pz]).T - o
+            r -= np.outer(r @ nv, nv)
+            keep = np.linalg.norm(r, axis=1) <= self.radius
+        idx, s, px, py, pz = idx[keep], s[keep], px[keep], py[keep], pz[keep]
+        if idx.size == 0:
+            return
+        sign = np.where(fwd[idx], 1.0, -1.0)
+        tt = np.broadcast_to(np.asarray(t0, dtype=np.float64), (particles.n,))[idx]
+        dd = np.broadcast_to(np.asarray(dt, dtype=np.float64), (particles.n,))[idx]
+
+        def at_plane(a0, a1):
+            return a0[idx] + s * (a1[idx] - a0[idx])
+
+        self._chunks.append(dict(
+            id=particles.id[idx], x=px, y=py, z=pz,
+            ux=at_plane(ux0, particles.ux), uy=at_plane(uy0, particles.uy),
+            uz=at_plane(uz0, particles.uz),
+            weight=sign * particles.weight[idx], t=tt + s * dd))
+
+    def arrays(self) -> dict:
+        """All crossings as equal-length arrays (plus ``ekin_eV``)."""
+        out = {}
+        for name in self._FIELDS:
+            parts = [c[name] for c in self._chunks]
+            out[name] = (np.concatenate(parts) if parts else
+                         np.zeros(0, dtype=np.int64 if name == "id" else np.float64))
+        out["ekin_eV"] = (kinetic_energy_from_u(self._species, out["ux"],
+                                                out["uy"], out["uz"])
+                          if self._species is not None else np.zeros(0))
+        return out
+
+    def net_weight(self) -> float:
+        """Sum of crossing weights: the net current through the plane."""
+        return float(sum(c["weight"].sum() for c in self._chunks))

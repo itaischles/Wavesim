@@ -10,9 +10,8 @@ Boris push advances: ``γ = sqrt(1 + |u|²)`` and the velocity is ``c·u/γ``. I
 the same variable at every energy, so a 10 eV electron and a 10 MeV one go
 through the same code without a switch.
 
-``weight`` means what the caller using the set needs it to mean: the current in
-amperes a trajectory carries in steady-state tracking, the number of real
-particles a macro-particle stands for in PIC. Nothing in this module reads it.
+``weight`` means what the caller needs it to mean: in steady-state tracking, the
+current in amperes a trajectory carries. Nothing in this module reads it.
 """
 
 from __future__ import annotations

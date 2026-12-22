@@ -1,10 +1,13 @@
 """
 wavesim_solver.particles — charged-particle tracking.
 
-The core shared by steady-state tracking and PIC: species and the particle store
-(:mod:`.species`), the fields particles feel and their interpolation from the
-Yee grid (:mod:`.fields`), the relativistic Boris push (:mod:`.push`), walls
+The building blocks: species and the particle store (:mod:`.species`), the
+fields particles feel and their interpolation from the Yee grid
+(:mod:`.fields`), the relativistic Boris push (:mod:`.push`), walls
 (:mod:`.walls`) and trajectory recording (:mod:`.diagnostics`).
+
+Steady-state tracking (:mod:`.tracking`) builds on it with emitters
+(:mod:`.emission`) and fields saved by earlier runs (:mod:`.field_map`).
 
 Requires numba. It is imported on demand (``import wavesim_solver.particles``
 or ``ws.particles``), so ``import wavesim_solver`` stays numpy-only.
@@ -26,19 +29,32 @@ from wavesim_solver.particles.species import (
     u_from_kinetic_energy, kinetic_energy_from_u,
 )
 from wavesim_solver.particles.fields import (
-    UniformField, GridField, sample, field_box,
+    UniformField, AnalyticField, GridField, sample, field_box,
 )
 from wavesim_solver.particles.push import (
     boris_kick, drift, step, half_step_back,
 )
 from wavesim_solver.particles.walls import Walls, HitLog, FACE_CODES
-from wavesim_solver.particles.diagnostics import TrajectoryRecorder, Trajectories
+from wavesim_solver.particles.diagnostics import (
+    TrajectoryRecorder, Trajectories, PlaneMonitor,
+)
+from wavesim_solver.particles.emission import (
+    Beamlets, PointEmitter, DiscEmitter, SurfaceEmitter, cone_directions,
+)
+from wavesim_solver.particles.field_map import (
+    GridGeometry, FieldMap, save_field_map, load_field_map,
+)
+from wavesim_solver.particles.tracking import Tracker, TrackingResult
 
 __all__ = [
     "Species", "ELECTRON", "PROTON", "ion", "ParticleSet",
     "u_from_kinetic_energy", "kinetic_energy_from_u",
-    "UniformField", "GridField", "sample", "field_box",
+    "UniformField", "AnalyticField", "GridField", "sample", "field_box",
     "boris_kick", "drift", "step", "half_step_back",
     "Walls", "HitLog", "FACE_CODES",
-    "TrajectoryRecorder", "Trajectories",
+    "TrajectoryRecorder", "Trajectories", "PlaneMonitor",
+    "Beamlets", "PointEmitter", "DiscEmitter", "SurfaceEmitter",
+    "cone_directions",
+    "GridGeometry", "FieldMap", "save_field_map", "load_field_map",
+    "Tracker", "TrackingResult",
 ]

@@ -10,12 +10,13 @@ wall, not at the step's end:
   the face is a plane;
 * entering metal, the segment is bisected between its last point outside and
   its first point inside, to a tiny fraction of the step. The wall found is the
-  **staircase** surface of the voxelised metal, not the CAD surface; conformal
-  walls are a later refinement.
+  **staircase** surface of the voxelised metal, not the CAD surface (conformal
+  cut cells are not used here).
 
 Only the step's end is tested for metal, so a step must not be able to jump a
-whole conductor. The drivers keep steps to a fraction of the local cell, which
-covers any metal at least one cell thick.
+whole conductor. :class:`~wavesim_solver.particles.tracking.Tracker` keeps
+steps to a fraction of the local cell, which covers any metal at least one cell
+thick.
 
 Hits are recorded with the part they landed on (``grid.pec_id``; ``0`` for
 unnamed metal), or the face they left through, so currents and powers can be
@@ -27,6 +28,7 @@ from __future__ import annotations
 import numpy as np
 from numba import njit, prange
 
+from wavesim_solver.constants import Q_E
 from wavesim_solver.particles.fields import field_box
 from wavesim_solver.particles.species import kinetic_energy_from_u
 
@@ -54,6 +56,14 @@ def _cell(c, n, p):
         else:
             hi = mid
     return lo
+
+
+@njit(parallel=True, cache=True)
+def _in_metal(x, y, z, xn, yn, zn, metal, out):
+    for p in prange(x.size):
+        out[p] = metal[_cell(xn, xn.size - 1, x[p]),
+                       _cell(yn, yn.size - 1, y[p]),
+                       _cell(zn, zn.size - 1, z[p])]
 
 
 @njit(parallel=True, cache=True)
@@ -163,6 +173,17 @@ class HitLog:
             out[self.name_of(int(part))] = float(a["weight"][a["part"] == part].sum())
         return out
 
+    def power_by_target(self) -> dict:
+        """Beam power in watts per target, for weights that are currents (A).
+
+        A trajectory carrying current ``I`` delivers ``I/|q|`` particles per
+        second, each with its kinetic energy: ``P = I·E_kin[eV]·e/|q|``.
+        """
+        a = self.arrays()
+        per_hit = a["weight"] * a["ekin_eV"] * Q_E / abs(self.species.charge)
+        return {self.name_of(int(part)): float(per_hit[a["part"] == part].sum())
+                for part in np.unique(a["part"])}
+
 
 class Walls:
     """Stops particles at the field box and in metal, and logs the hits."""
@@ -186,11 +207,21 @@ class Walls:
         names = {pid: name for name, pid in (grid.pec_names or {}).items()}
         self.hits = HitLog(species, names)
 
-    def stop(self, particles, x0, y0, z0, t, dt) -> np.ndarray:
+    def in_metal(self, x, y, z) -> np.ndarray:
+        """Whether each point lies in a metal cell."""
+        x, y, z = (np.atleast_1d(np.asarray(c, dtype=np.float64)) for c in (x, y, z))
+        out = np.zeros(x.size, dtype=np.bool_)
+        if self._has_metal:
+            _in_metal(x, y, z, *self._nodes, self._metal, out)
+        return out
+
+    def find(self, particles, x0, y0, z0):
         """Stop particles whose step ``(x0,y0,z0) → (x,y,z)`` met a wall.
 
-        Stopped particles are marked dead and moved to the hit point; the hit
-        time is interpolated along the step. Returns their indices.
+        Stopped particles are marked dead and moved to the hit point. Returns
+        ``(idx, target, frac)``: their indices, what they hit (a part id, or a
+        negative face code) and how far along the step they got. Nothing is
+        logged; see :meth:`log`.
         """
         n = particles.n
         code = np.zeros(n, dtype=np.int32)
@@ -200,16 +231,31 @@ class Walls:
               particles.alive, self._lo, self._hi, *self._nodes,
               self._metal, self._has_metal, self._pec_id, code, part, frac)
         idx = np.flatnonzero(code)
-        if idx.size == 0:
-            return idx
         particles.alive[idx] = False
         target = np.where(code[idx] == _METAL, part[idx], -code[idx])
-        dt_i = np.broadcast_to(np.asarray(dt, dtype=np.float64), (n,))[idx]
-        t_i = np.broadcast_to(np.asarray(t, dtype=np.float64), (n,))[idx]
+        return idx, target.astype(np.int64), frac[idx]
+
+    def log(self, particles, idx, target, t_hit) -> None:
+        """Record the stopped particles ``idx`` in :attr:`hits`, as they are now."""
+        if len(idx) == 0:
+            return
         self.hits._append(
-            id=particles.id[idx], part=target.astype(np.int64),
+            id=particles.id[idx], part=np.asarray(target, dtype=np.int64),
             x=particles.x[idx].copy(), y=particles.y[idx].copy(),
             z=particles.z[idx].copy(), ux=particles.ux[idx].copy(),
             uy=particles.uy[idx].copy(), uz=particles.uz[idx].copy(),
-            weight=particles.weight[idx].copy(), t=t_i + frac[idx] * dt_i)
+            weight=particles.weight[idx].copy(),
+            t=np.asarray(t_hit, dtype=np.float64).copy())
+
+    def stop(self, particles, x0, y0, z0, t, dt) -> np.ndarray:
+        """:meth:`find` then :meth:`log`, the hit time interpolated along the step.
+
+        Returns the indices of the particles stopped.
+        """
+        idx, target, frac = self.find(particles, x0, y0, z0)
+        if idx.size:
+            n = particles.n
+            dt_i = np.broadcast_to(np.asarray(dt, dtype=np.float64), (n,))[idx]
+            t_i = np.broadcast_to(np.asarray(t, dtype=np.float64), (n,))[idx]
+            self.log(particles, idx, target, t_i + frac * dt_i)
         return idx

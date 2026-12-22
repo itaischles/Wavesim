@@ -6,10 +6,9 @@ into the caller's ``(3, n)`` arrays::
 
     provider.add_to(x, y, z, alive, t, E, B)
 
-Providers are additive, so a model's external fields are a list of them — an
+Providers are additive, so a model's fields are a list of them — an
 electrostatic solution, a magnetostatic one, a uniform test field — and
-:func:`sample` sums the list. Self-fields (space charge) are providers too, built
-by the drivers that compute them.
+:func:`sample` sums the list.
 
 Reading a Yee array at a particle
 ---------------------------------
@@ -64,7 +63,7 @@ from typing import Sequence
 import numpy as np
 from numba import njit, prange
 
-__all__ = ["UniformField", "GridField", "sample", "field_box",
+__all__ = ["UniformField", "AnalyticField", "GridField", "sample", "field_box",
            "buried_edges", "buried_faces"]
 
 _NODE, _CENTRE = 0, 1
@@ -185,6 +184,27 @@ class UniformField:
     def add_to(self, x, y, z, alive, t, E, B):
         E += self.E[:, None] * alive
         B += self.B[:, None] * alive
+
+
+class AnalyticField:
+    """Fields given by formulas: ``E(x, y, z, t)`` and/or ``B(x, y, z, t)``.
+
+    Each callable takes position arrays and a time and returns three arrays
+    (or anything broadcastable to them). Evaluated in NumPy, so it is for
+    tests and quick models, not for millions of particles.
+    """
+
+    def __init__(self, E=None, B=None):
+        self._E = E
+        self._B = B
+
+    def add_to(self, x, y, z, alive, t, E, B):
+        for func, out in ((self._E, E), (self._B, B)):
+            if func is None:
+                continue
+            val = func(x, y, z, t)
+            for a in range(3):
+                out[a] += np.where(alive, np.broadcast_to(val[a], x.shape), 0.0)
 
 
 class GridField:
