@@ -543,8 +543,11 @@ if _GUI_AVAILABLE:
             Gui.Control.showDialog(TaskCurrentLoopPanel(obj))
 
         def IsActive(self):
+            # Magnetostatics, and particle tracking (the loop's field steers
+            # the beam).
+            from wavesim_workbench.commands import takes_current_loops
             sim = active_simulation(FreeCAD.ActiveDocument)
-            return sim is not None and is_magnetostatic(sim)
+            return sim is not None and takes_current_loops(sim)
 
     Gui.addCommand("Wavesim_SetCurrent", CommandSetCurrent())
 else:

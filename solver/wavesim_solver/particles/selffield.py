@@ -15,6 +15,13 @@ self-consistent iteration (:mod:`.spacecharge`) needs:
 * the current elements, divided the same way, are the current density ``J``
   whose magnetic field :func:`self_magnetic_field` computes.
 
+Charge that lands on a conductor's own nodes is not free charge to the solve
+(those potentials are given), so it ends up in that conductor's reported charge.
+That is the charge within half a cell of the surface, lumped onto it, which
+leaves the field beyond that half cell unchanged. It is large next to a
+space-charge-limited cathode, whose beam is densest at the surface: there the
+cathode's reported charge is mostly beam charge, not surface charge.
+
 The beam's magnetic field
 -------------------------
 ``∇²A = −µ₀J`` is solved for each Cartesian component of ``A`` on the nodes,
@@ -145,6 +152,39 @@ class TrajectoryDeposit:
         """``(rho, (Jx, Jy, Jz))`` on the nodes, in C/m³ and A/m²."""
         vol = node_volume(self.geometry)
         return self.charge / vol, tuple(c / vol for c in self.current)
+
+    #: Sub-segments an emission layer's charge is spread over.
+    LAYER_SAMPLES = 8
+
+    def layer(self, start, end, current, transit) -> None:
+        """Deposit emission layers: segments crossed in ``transit`` seconds.
+
+        Each carries the charge ``current·transit``, spread along the segment
+        as in a Child-Langmuir layer, where the charge between the surface and
+        a fraction ``s`` of the way across is ``s^(1/3)`` of the whole; and the
+        current element ``current·(end − start)``.
+        """
+        start = np.asarray(start, dtype=np.float64).reshape(-1, 3)
+        if start.shape[0] == 0:
+            return
+        end = np.asarray(end, dtype=np.float64).reshape(-1, 3)
+        current = self.sign * np.asarray(current, dtype=np.float64)
+        q = current * np.asarray(transit, dtype=np.float64)
+        n = self.LAYER_SAMPLES
+        edges = np.linspace(0.0, 1.0, n + 1)
+        shares = np.diff(edges ** (1.0 / 3.0))
+        mids = 0.5 * (edges[:-1] + edges[1:])
+        (cx, cy, cz) = self._coords
+        everyone = np.ones(start.shape[0], dtype=np.bool_)
+        for share, s in zip(shares, mids):
+            p = start + s * (end - start)
+            args = (cx, cx.size, cy, cy.size, cz, cz.size,
+                    np.ascontiguousarray(p[:, 0]), np.ascontiguousarray(p[:, 1]),
+                    np.ascontiguousarray(p[:, 2]))
+            _deposit(*args, q * share, everyone, self.charge)
+            for a, out in enumerate(self.current):
+                _deposit(*args, current * (end[:, a] - start[:, a]) / n,
+                         everyone, out)
 
 
 def _box_pins(shape, spec):

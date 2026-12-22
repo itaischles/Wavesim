@@ -111,8 +111,11 @@ def load_results(doc=None, workdir=None):
     the user can double-click result nodes to plot them.
 
     :param workdir: the run folder holding results.npz + summary.json.
-    :returns: ``{"results_group", "leaves": n, "summary": {...ok, steps,
-        wall_time_s, Nx, Ny, Nz}}``.
+    :returns: ``{"results_group", "leaves": n, "summary": {...ok, mode,
+        steps, wall_time_s, Nx, Ny, Nz}}``; a particle tracking run's summary
+        adds ``"particles"``: the emitted current, the current and power each
+        target collected, the unfinished current, whether the space-charge
+        iteration converged, and each monitor's net current and mean energy.
     """
     from wavesim_workbench import results as results_mod
 
@@ -143,6 +146,17 @@ def load_results(doc=None, workdir=None):
             stack.extend(obj.Group)
         else:
             leaves += 1
-    brief = {k: summary.get(k) for k in ("ok", "steps", "dt", "wall_time_s",
-                                         "Nx", "Ny", "Nz", "backend")}
+    brief = {k: summary.get(k) for k in ("ok", "mode", "steps", "dt",
+                                         "wall_time_s", "Nx", "Ny", "Nz",
+                                         "backend")}
+    pt = summary.get("particles")
+    if pt:
+        brief["particles"] = {k: pt.get(k) for k in (
+            "species", "emitted_current", "current_by_target",
+            "power_by_target", "n_trajectories", "n_unfinished",
+            "unfinished_current", "space_charge", "converged", "iterations")}
+        brief["particles"]["monitors"] = [
+            {k: m.get(k) for k in ("name", "crossings", "net_current",
+                                   "mean_ekin_eV", "max_ekin_eV")}
+            for m in pt.get("monitors") or []]
     return {"results_group": grp.Label, "leaves": leaves, "summary": brief}

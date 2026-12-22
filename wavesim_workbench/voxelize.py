@@ -2679,6 +2679,14 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
     }
     if electrostatic:
         spec.update(_electrostatic_spec(sim, dom, vox, monitors))
+        from wavesim_workbench.commands import is_particle_tracking
+        if is_particle_tracking(sim):
+            from wavesim_workbench import particles as particles_mod
+            # The same field, then a beam through it: the capacitance matrix
+            # is not what this run is for.
+            spec["electrostatic"]["capacitance"] = False
+            cell_mm = min(float(dx), float(dy), float(dz)) * _MM_PER_M
+            spec.update(particles_mod.job_spec(sim, vox, cell_mm))
     elif static:
         spec.update(_magnetostatic_spec(sim, dom, vox, monitors))
     return spec, vox["arrays"]

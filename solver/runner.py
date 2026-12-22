@@ -37,7 +37,9 @@ job.json schema
                                     # potential instead of time-stepping (see
                                     # "Electrostatics" below), "magnetostatic"
                                     # once for the magnetic field (see
-                                    # "Magnetostatics"). Absent == "fdtd",
+                                    # "Magnetostatics"), "particles" tracks a
+                                    # steady beam through static fields (see
+                                    # "particles"). Absent == "fdtd",
                                     # so every earlier job is unchanged.
       "pec_names": {"trace": 1, ..},# optional; part label -> the value that
                                     # labels its cells in materials.npz's
@@ -186,6 +188,40 @@ job.json schema
         "slices": [{"name":.., "field":"A"|"B"|"H"|"J",
                     "normal":"z", "position":..}, ...],   # or tilted, as above
       },
+      "particles": {                          # required when mode == "particles"
+                      # Steady-state particle tracking. The electrostatic field
+                      # comes from the "electrostatic" block above (its
+                      # potentials, floating parts, boundary, slices and lines;
+                      # the capacitance is not extracted). An external
+                      # magnetic field comes from the "magnetostatic" block's
+                      # "loops" (and "boundary"), when it has any.
+        "species": {"name": "electron", "charge": -1.602e-19, "mass": 9.109e-31},
+        "emitters": [{"name":.., "vertices": [[x,y,z], ...],  # solver metres
+                      "triangles": [[i,j,k], ...],  # emit along the right-hand
+                                                    # normal of (i, j, k)
+                      "model": "fixed"|"space_charge_limited"|"thermionic"|
+                               "fowler_nordheim",
+                      "current": 1e-3,        # A, model "fixed"
+                      "temperature": 1500,    # K, "thermionic"
+                      "work_function": 4.5,   # eV, "thermionic" and
+                                              # "fowler_nordheim"
+                      "beta": 1.0,            # field enhancement, FN
+                      "energy_eV": 0.0,       # start energy
+                      "subdivisions": 2,      # each triangle -> n^2 beamlets
+                      "half_angle_deg": 0.0, "n_cone": 0}, ...],  # cone spread
+        "monitors": [{"name":.., "origin": [x,y,z], "normal": [nx,ny,nz],
+                      "radius": null}, ...],  # planes recording crossings
+        "space_charge": true,                 # Gun iteration to self-consistency
+        "self_magnetic": true,                # include the beam's own B
+        "relaxation": 0.3, "tolerance": 1e-3, "max_iterations": 30,
+        "cell_fraction": 0.25, "steps_per_turn": 40, "max_steps": 100000,
+        "max_tracks": 2000, "record_every": 1  # trajectory recording
+      },
+                      # results.npz: traj_ids/offsets/x/y/z/t/ekin (ragged:
+                      # track k is [offsets[k], offsets[k+1])), hit_id/part/x/y/
+                      # z/weight/t/ekin_eV, pmon_<i>_x/y/z/ux/uy/uz/weight/t/
+                      # ekin_eV, plus the electrostatic slices. Positions in
+                      # solver metres; weights are currents in A.
       "mode_only": false,                     # solve TEM modes only; no FDTD run
       "monitors": {
         "energy": {"full": false, "interior": true},
@@ -1580,19 +1616,81 @@ def _es_progress_stage(first, count, n_solves):
     return {"progress": report}
 
 
-def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
-    """Solve the electrostatic problem described by *job* and write the results.
+def _save_static_lines(np, grid, sol, specs, result_arrays):
+    """Sample a static solution along the field-along-curve monitors.
 
-    Reuses everything the FDTD path built -- the same grid, the same eps/mu, the
-    same conductors, cut cells included -- because the geometry is the same
-    geometry. Nothing here reads ``dt``, the field arrays or the CFL condition.
+    Returns their ``field_lines`` metadata for the summary.
     """
-    cfg = job.get("electrostatic") or {}
+    # The workbench sampled each curve; here the solution is interpolated at
+    # those points. The geometry it was given is saved beside the values, so
+    # the plot can take the tangential/normal parts without the document.
+    line_meta = []
+    for idx, spec in enumerate(specs):
+        points = spec.get("points") or []
+        if len(points) < 2:
+            continue
+        comps, values = _line_samples(np, grid, sol, spec.get("field", "phi"),
+                                      points)
+        for comp, vals in zip(comps, values):
+            result_arrays["line_{}_{}".format(idx, comp)] = vals
+        result_arrays["line_{}_s".format(idx)] = np.asarray(
+            spec.get("s") or [], dtype=np.float64)
+        result_arrays["line_{}_points".format(idx)] = np.asarray(
+            points, dtype=np.float64)
+        result_arrays["line_{}_tangents".format(idx)] = np.asarray(
+            spec.get("tangents") or [], dtype=np.float64)
+        result_arrays["line_{}_vertex_s".format(idx)] = np.asarray(
+            spec.get("vertex_s") or [], dtype=np.float64)
+        line_meta.append({
+            "name": spec.get("name", "line"),
+            "field": "phi" if len(comps) == 1 else comps[0][0],
+            "components": comps,
+            "normal": spec.get("normal"),
+            "samples": len(points),
+        })
+    return line_meta
+
+
+def _es_summary(sol, potentials, floating, known, boundary):
+    """The ``summary["electrostatic"]`` block for a solution."""
+    # Charges come from the same face coefficients the operator was assembled
+    # from, so the reported charge is exactly the flux the solved equations
+    # balanced -- not a second discretisation of the same integral.
+    charges = {}
+    for name in sorted(known):
+        try:
+            charges[name] = float(sol.charge(name))
+        except KeyError:
+            # Named, but occupying no conductor body: every cell it would have
+            # owned was overwritten by a body placed after it.
+            charges[name] = 0.0
+    return {
+        "potentials": potentials,
+        # What each floating conductor was asked to hold, and the potential it
+        # settled at -- the answer that was being asked for, and the only number
+        # here that is an output rather than an input. Taken from the solution
+        # rather than recomputed, so it is the value the fields were built from.
+        "floating": floating,
+        "floating_potentials": {
+            name: float(sol.potential_of(name)) for name in sorted(floating)},
+        "charges": charges,
+        "energy": float(sol.energy),
+        "method": sol.method,
+        "iterations": int(sol.iterations),
+        "unknowns": int(sol.n_unknowns),
+        "grounded_bodies": int(sol.grounded_bodies),
+        "boundary": sol.boundary if isinstance(sol.boundary, dict) else boundary,
+    }
+
+
+def _build_electrostatics(ws, grid, cfg):
+    """An ``Electrostatics`` with the job's potentials and floating parts set.
+
+    Returns ``(es, potentials, floating, known)``, ``known`` being every part
+    name materials.npz labels.
+    """
     potentials = dict(cfg.get("potentials") or {})
     floating = dict(cfg.get("floating") or {})
-    boundary = cfg.get("boundary") or "ground"
-    method = str(cfg.get("method", "auto"))
-
     known = set(getattr(grid, "pec_names", None) or {})
     missing = sorted((set(potentials) | set(floating)) - known)
     if missing:
@@ -1605,6 +1703,29 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
             "still exists.".format(
                 ", ".join(repr(m) for m in missing),
                 ", ".join(sorted(known)) or "none"))
+    es = ws.Electrostatics(grid)
+    for name, volts in potentials.items():
+        es.set_potential(name, float(volts))
+    # A floating part is an equipotential holding a fixed charge, its voltage an
+    # unknown of the solve. Exclusive with a potential per part -- the workbench
+    # never emits a name in both, and the solver would let the last call win
+    # silently, so the two loops must not overlap.
+    for name, charge in floating.items():
+        es.set_floating(name, float(charge))
+    return es, potentials, floating, known
+
+
+def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
+    """Solve the electrostatic problem described by *job* and write the results.
+
+    Reuses everything the FDTD path built -- the same grid, the same eps/mu, the
+    same conductors, cut cells included -- because the geometry is the same
+    geometry. Nothing here reads ``dt``, the field arrays or the CFL condition.
+    """
+    cfg = job.get("electrostatic") or {}
+    boundary = cfg.get("boundary") or "ground"
+    method = str(cfg.get("method", "auto"))
+    es, potentials, floating, known = _build_electrostatics(ws, grid, cfg)
 
     # The capacitance conductors are picked before anything is solved so the
     # progress bar can be shared out up front: one solve for the potentials,
@@ -1628,15 +1749,6 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
     _emit_status("Solving electrostatics ({:,} nodes, {} conductor(s))...".format(
         grid.Nx * grid.Ny * grid.Nz, len(known)))
     _emit_progress(0, ES_PROGRESS_STEPS)
-    es = ws.Electrostatics(grid)
-    for name, volts in potentials.items():
-        es.set_potential(name, float(volts))
-    # A floating part is an equipotential holding a fixed charge, its voltage an
-    # unknown of the solve. Exclusive with a potential per part -- the workbench
-    # never emits a name in both, and the solver would let the last call win
-    # silently, so the two loops must not overlap.
-    for name, charge in floating.items():
-        es.set_floating(name, float(charge))
     t0 = time.perf_counter()
     sol = es.solve(boundary=boundary, method=method,
                    **_es_progress_stage(0, 1,
@@ -1651,64 +1763,11 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
         lambda field: _es_quantities(np, sol, field), "phi", result_arrays)
 
     # --- field along curves ---------------------------------------------- #
-    # The workbench sampled each curve; here the solution is interpolated at
-    # those points. The geometry it was given is saved beside the values, so
-    # the plot can take the tangential/normal parts without the document.
-    line_meta = []
-    for idx, spec in enumerate(cfg.get("lines") or []):
-        points = spec.get("points") or []
-        if len(points) < 2:
-            continue
-        comps, values = _line_samples(np, grid, sol, spec.get("field", "phi"),
-                                      points)
-        for comp, vals in zip(comps, values):
-            result_arrays["line_{}_{}".format(idx, comp)] = vals
-        result_arrays["line_{}_s".format(idx)] = np.asarray(
-            spec.get("s") or [], dtype=np.float64)
-        result_arrays["line_{}_points".format(idx)] = np.asarray(
-            points, dtype=np.float64)
-        result_arrays["line_{}_tangents".format(idx)] = np.asarray(
-            spec.get("tangents") or [], dtype=np.float64)
-        result_arrays["line_{}_vertex_s".format(idx)] = np.asarray(
-            spec.get("vertex_s") or [], dtype=np.float64)
-        line_meta.append({
-            "name": spec.get("name", "line"),
-            "field": "phi" if len(comps) == 1 else comps[0][0],
-            "components": comps,
-            "normal": spec.get("normal"),
-            "samples": len(points),
-        })
+    line_meta = _save_static_lines(np, grid, sol, cfg.get("lines") or [],
+                                   result_arrays)
 
     # --- integrals ------------------------------------------------------- #
-    # Charges come from the same face coefficients the operator was assembled
-    # from, so the reported charge is exactly the flux the solved equations
-    # balanced -- not a second discretisation of the same integral.
-    charges = {}
-    for name in sorted(known):
-        try:
-            charges[name] = float(sol.charge(name))
-        except KeyError:
-            # Named, but occupying no conductor body: every cell it would have
-            # owned was overwritten by a body placed after it.
-            charges[name] = 0.0
-
-    es_summary = {
-        "potentials": potentials,
-        # What each floating conductor was asked to hold, and the potential it
-        # settled at -- the answer that was being asked for, and the only number
-        # here that is an output rather than an input. Taken from the solution
-        # rather than recomputed, so it is the value the fields were built from.
-        "floating": floating,
-        "floating_potentials": {
-            name: float(sol.potential_of(name)) for name in sorted(floating)},
-        "charges": charges,
-        "energy": float(sol.energy),
-        "method": sol.method,
-        "iterations": int(sol.iterations),
-        "unknowns": int(sol.n_unknowns),
-        "grounded_bodies": int(sol.grounded_bodies),
-        "boundary": sol.boundary if isinstance(sol.boundary, dict) else boundary,
-    }
+    es_summary = _es_summary(sol, potentials, floating, known, boundary)
 
     # --- capacitance matrix ---------------------------------------------- #
     if cfg.get("capacitance"):
@@ -1766,6 +1825,190 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
 # --------------------------------------------------------------------------- #
 # Magnetostatics
 # --------------------------------------------------------------------------- #
+
+def _particle_emitter(wp, np, spec):
+    """A solver emitter from one ``particles.emitters`` entry of job.json."""
+    surface = wp.SurfaceEmitter(
+        np.asarray(spec["vertices"], dtype=np.float64),
+        np.asarray(spec["triangles"], dtype=np.int64),
+        float(spec.get("energy_eV", 0.0)), current=1.0,
+        subdivisions=int(spec.get("subdivisions", 1)))
+    model = str(spec.get("model", "fixed"))
+    cone = dict(half_angle=math.radians(float(spec.get("half_angle_deg", 0.0))),
+                n_cone=int(spec.get("n_cone", 0)))
+    if model == "fixed":
+        return wp.SurfaceEmitter(
+            surface.vertices, surface.triangles, surface.energy_eV,
+            current=float(spec.get("current", 0.0)),
+            subdivisions=surface.subdivisions, **cone)
+    common = dict(energy_eV=surface.energy_eV, **cone)
+    if model == "space_charge_limited":
+        return wp.SpaceChargeLimited(surface, **common)
+    if model == "thermionic":
+        return wp.Thermionic(surface, float(spec["temperature"]),
+                             float(spec["work_function"]), **common)
+    if model == "fowler_nordheim":
+        return wp.FowlerNordheim(surface, float(spec["work_function"]),
+                                 beta=float(spec.get("beta", 1.0)), **common)
+    raise ValueError("particle emitter {!r}: unknown model {!r}".format(
+        spec.get("name"), model))
+
+
+def _run_particles(ws, np, grid, job, workdir, voxel_summary):
+    """Steady-state particle tracking through the static fields of *job*.
+
+    The electrostatic field comes from the ``electrostatic`` block (the same
+    potentials an electrostatic run takes); an external magnetic field, from the
+    ``magnetostatic`` block's current loops, when it has any. With
+    ``space_charge`` the beam is iterated to self-consistency with its own
+    charge (and, with ``self_magnetic``, its own magnetic field).
+    """
+    from wavesim_solver import particles as wp
+
+    pcfg = job.get("particles") or {}
+    escfg = job.get("electrostatic") or {}
+    mscfg = job.get("magnetostatic") or {}
+    boundary = escfg.get("boundary") or "ground"
+    sp = pcfg.get("species") or {}
+    species = wp.Species(str(sp.get("name", "electron")),
+                         float(sp.get("charge", wp.ELECTRON.charge)),
+                         float(sp.get("mass", wp.ELECTRON.mass)))
+    emitter_specs = list(pcfg.get("emitters") or [])
+    if not emitter_specs:
+        raise ValueError("particle tracking run with no particle source: add "
+                         "one on the face particles are emitted from.")
+    emitters = [_particle_emitter(wp, np, s) for s in emitter_specs]
+    monitors = [wp.PlaneMonitor(str(m["name"]), m["origin"], m["normal"],
+                                radius=m.get("radius"))
+                for m in pcfg.get("monitors") or []]
+    tracker_options = dict(
+        cell_fraction=float(pcfg.get("cell_fraction", 0.25)),
+        steps_per_turn=int(pcfg.get("steps_per_turn", 40)),
+        max_steps=int(pcfg.get("max_steps", 100000)),
+        max_tracks=pcfg.get("max_tracks"),
+        record_every=int(pcfg.get("record_every", 1)))
+    space_charge = bool(pcfg.get("space_charge", True))
+    max_iterations = int(pcfg.get("max_iterations", 30)) if space_charge else 1
+    t0 = time.perf_counter()
+
+    fields = []
+    ms_summary = None
+    loops = list(mscfg.get("loops") or [])
+    if loops:
+        _emit_status("Solving the magnetic field of {} current loop(s)..."
+                     .format(len(loops)))
+        ms = ws.Magnetostatics(grid)
+        for loop in loops:
+            ms.add_loop(str(loop["name"]), np.asarray(loop["path"], dtype=np.float64),
+                        float(loop.get("current", 1.0)))
+        ms_sol = ms.solve(boundary=mscfg.get("boundary") or "flux_wall",
+                          method=str(mscfg.get("method", "auto")))
+        fields.append(wp.GridField.from_magnetostatic(ms_sol))
+        ms_summary = {"loops": [str(l["name"]) for l in loops],
+                      "energy": float(ms_sol.energy)}
+
+    es, potentials, floating, known = _build_electrostatics(ws, grid, escfg)
+    _emit_status("Tracking {} through {:,} nodes{}...".format(
+        species.name, grid.Nx * grid.Ny * grid.Nz,
+        " with space charge" if space_charge else ""))
+    _emit_progress(0, ES_PROGRESS_STEPS)
+
+    def progress(it, entry):
+        _emit_status(
+            "Gun iteration {}: {:.4g} A emitted, charge change {:.2e}".format(
+                it, entry["emitted_current"], entry["charge_change"]))
+        _emit_progress(min(it, max_iterations) * ES_PROGRESS_STEPS
+                       // max_iterations, ES_PROGRESS_STEPS)
+
+    run = wp.SpaceChargeTracker(
+        es, species, emitters, fields, monitors, boundary=boundary,
+        self_magnetic=bool(pcfg.get("self_magnetic", True)) and space_charge,
+        relaxation=float(pcfg.get("relaxation", 0.3)),
+        tolerance=float(pcfg.get("tolerance", 1e-3)),
+        max_iterations=max_iterations, **tracker_options).run(progress)
+    result, sol = run.tracking, run.solution
+    wall_time = time.perf_counter() - t0
+
+    _emit_status("Saving particle results...")
+    arrays = {}
+    tr = result.trajectories
+    arrays.update(traj_ids=tr.ids, traj_offsets=tr.offsets, traj_x=tr.x,
+                  traj_y=tr.y, traj_z=tr.z, traj_t=tr.t, traj_ekin=tr.ekin_eV)
+    hits = result.hits.arrays()
+    for key in ("id", "part", "x", "y", "z", "weight", "t", "ekin_eV"):
+        arrays["hit_" + key] = hits[key]
+    monitor_meta = []
+    for i, m in enumerate(monitors):
+        a = m.arrays()
+        for key in ("x", "y", "z", "ux", "uy", "uz", "weight", "t", "ekin_eV"):
+            arrays["pmon_{}_{}".format(i, key)] = a[key]
+        monitor_meta.append({
+            "name": m.name, "origin": [float(v) for v in m.origin],
+            "normal": [float(v) for v in m.normal],
+            "crossings": int(a["weight"].size),
+            "net_current": m.net_weight(),
+            "mean_ekin_eV": (float(np.average(a["ekin_eV"], weights=np.abs(a["weight"])))
+                             if a["weight"].size and np.any(a["weight"]) else 0.0),
+            "max_ekin_eV": float(a["ekin_eV"].max()) if a["weight"].size else 0.0,
+        })
+    snapshot_meta = _save_static_slices(
+        np, grid, escfg.get("slices") or [], sol.phi.shape,
+        lambda field: _es_quantities(np, sol, field), "phi", arrays)
+    line_meta = _save_static_lines(np, grid, sol, escfg.get("lines") or [],
+                                   arrays)
+    np.savez(os.path.join(workdir, "results.npz"), **arrays)
+
+    particle_summary = {
+        "species": {"name": species.name, "charge": species.charge,
+                    "mass": species.mass},
+        "emitted_current": result.emitted_current,
+        "emitters": [{"name": s.get("name"), "model": s.get("model", "fixed"),
+                      "current": float(getattr(e, "current", 0.0))}
+                     for s, e in zip(emitter_specs, emitters)],
+        "current_by_target": result.current_by_target(),
+        "power_by_target": result.power_by_target(),
+        "n_trajectories": result.n_trajectories,
+        "n_recorded": len(tr),
+        "n_unfinished": result.n_unfinished,
+        "unfinished_current": result.unfinished_current,
+        "n_moved_out": result.n_moved_out,
+        "n_blocked": result.n_blocked,
+        "steps": result.steps,
+        "space_charge": space_charge,
+        "self_magnetic": run.B_self is not None,
+        "iterations": run.iterations,
+        "converged": run.converged if space_charge else True,
+        "history": run.history,
+        "monitors": monitor_meta,
+        "part_names": {str(v): k for k, v in (grid.pec_names or {}).items()},
+    }
+    summary = {
+        "ok": True,
+        "mode": "particles",
+        "steps": 0,
+        "dt": float(grid.dt),
+        "sim_time_s": 0.0,
+        "wall_time_s": wall_time,
+        "Nx": int(grid.Nx), "Ny": int(grid.Ny), "Nz": int(grid.Nz),
+        "subpixel": bool(job.get("subpixel", False)),
+        "conformal_pec": bool(grid.is_conformal),
+        "origin_m": job.get("origin_m"),
+        "electrostatic": _es_summary(sol, potentials, floating, known, boundary),
+        "particles": particle_summary,
+    }
+    if ms_summary:
+        summary["magnetostatic_field"] = ms_summary
+    summary.update(voxel_summary)
+    if snapshot_meta:
+        summary["snapshots"] = snapshot_meta
+    if line_meta:
+        summary["field_lines"] = line_meta
+    with open(os.path.join(workdir, "summary.json"), "w",
+              encoding="utf-8") as handle:
+        json.dump(summary, handle, indent=2)
+    _emit_progress(ES_PROGRESS_STEPS, ES_PROGRESS_STEPS)
+    return summary
+
 
 def _ms_quantities(sol, field):
     """``(components, arrays)`` for one magnetostatic slice quantity.
@@ -2467,12 +2710,14 @@ def prepare_run(workdir, chain_terminal=None):
     mode_only = bool(job.get("mode_only", False))
     electrostatic = str(job.get("mode", "fdtd")) == "electrostatic"
     magnetostatic = str(job.get("mode", "fdtd")) == "magnetostatic"
+    particles = str(job.get("mode", "fdtd")) == "particles"
     conformal = bool(job.get("conformal_pec", False))
     lossy = bool(job.get("lossy", False))
     # A static job never enters the time loop either: it assembles a sparse
     # operator and hands it to scipy, which wants float64 and has no backend to
     # choose. Treated like ``mode_only`` for exactly that reason.
     backend = ("numba" if mode_only or electrostatic or magnetostatic
+               or particles
                else _resolve_backend(job.get("backend", "auto"), conformal,
                                      lossy))
     field_dtype = np.float32 if backend == "cuda" else np.float64
@@ -2644,6 +2889,8 @@ def prepare_run(workdir, chain_terminal=None):
         return _run_electrostatic(ws, np, grid, job, workdir, voxel_summary)
     if magnetostatic:
         return _run_magnetostatic(ws, np, grid, job, workdir, voxel_summary)
+    if particles:
+        return _run_particles(ws, np, grid, job, workdir, voxel_summary)
 
     # Ports: solve each port plane's transverse mode. Done after the materials are
     # loaded (the mode solve reads the grid's own eps/mu/PEC) and before the FDTD

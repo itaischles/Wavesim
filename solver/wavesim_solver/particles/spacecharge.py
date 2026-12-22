@@ -44,6 +44,20 @@ are used) and computes a current density per element from the solved field:
 
 These are electron emission laws (``W`` the work function). The field is read
 at the start point, which is placed just outside the voxelised metal.
+
+The emission layer
+------------------
+The first cells in front of a space-charge-limited cathode hold its densest
+charge (``ρ ∝ x^(−2/3)``), more than a mesh can resolve, and tracking particles
+from rest through them is fragile: a slight discretisation dip in the potential
+there reflects them straight back, the next pass then carries less charge, and
+the iteration swings from pass to pass. So the layer of thickness ``d`` is
+treated analytically, as electron-gun codes do. Particles start at its far
+edge, ``d`` along the normal, with the energy ``qV(d)`` gained across it, and
+the layer's charge ``I·τ`` -- ``τ = 3d/v(d)``, the Child–Langmuir transit time
+(``2d/v`` where temperature rather than space charge limits a thermionic
+cathode) -- is deposited along it with the Child–Langmuir profile, so Gauss's
+law in front of the cathode is unchanged. Field emission starts on the surface.
 """
 
 from __future__ import annotations
@@ -52,7 +66,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from wavesim_solver.constants import EPS0, Q_E
+from wavesim_solver.constants import C0, EPS0, Q_E
 from wavesim_solver.particles.emission import _spread
 from wavesim_solver.particles.fields import GridField, sample
 from wavesim_solver.particles.selffield import (TrajectoryDeposit,
@@ -132,18 +146,26 @@ class _FieldEmitter:
             return 0.0
         return float((self.current_density * self.areas).sum())
 
-    def _layer(self, walls):
+    #: Start beyond the emission layer, with the energy gained across it, and
+    #: account for the layer's charge analytically (module docstring).
+    starts_beyond_layer = False
+
+    def _layer_voltage(self, solution, species, walls):
+        """Layer thickness ``d`` and the accelerating voltage across it."""
         h = walls.local_width(*self._start.T)
         h = np.where(np.isfinite(h), h, 0.0)
-        return 2.0 * h if self.distance is None else np.full(h.size, self.distance)
-
-    def _scl(self, solution, species, walls):
-        d = self._layer(walls)
+        d = 2.0 * h if self.distance is None else np.full(h.size, self.distance)
         far = self._start + d[:, None] * self.normals
         geo = solution.grid
         dphi = (sample_nodes(geo, solution.phi, far)
                 - sample_nodes(geo, solution.phi, self._start))
-        return child_langmuir(species, -np.sign(species.charge) * dphi, d)
+        self._d = d
+        self._V = np.maximum(-np.sign(species.charge) * dphi, 0.0)
+        return d, self._V
+
+    def _scl(self, solution, species, walls):
+        d, V = self._layer_voltage(solution, species, walls)
+        return child_langmuir(species, V, d)
 
     def _surface_field(self, solution, species):
         """The accelerating normal field at each start point (V/m)."""
@@ -163,12 +185,22 @@ class _FieldEmitter:
         """
         walls = Walls(solution.grid, species)
         self._start, _, _ = walls.walk_out(self.points, self.normals)
+        self._species = species
+        self._d = np.zeros(len(self.areas))
+        self._V = np.zeros(len(self.areas))
+        self._transit = 2.0
         J = np.maximum(self._density(solution, species, walls), 0.0)
+        if self.starts_beyond_layer and not np.any(self._d):
+            self._layer_voltage(solution, species, walls)
         if self.current_density is None:
             self.current_density = J
         else:
             self.current_density = self.current_density + relaxation * (
                 J - self.current_density)
+
+    def _layer_energy_eV(self):
+        """Kinetic energy gained across the layer, per element (eV)."""
+        return self._V * abs(self._species.charge) / Q_E
 
     def beamlets(self):
         if self.current_density is None:
@@ -177,9 +209,37 @@ class _FieldEmitter:
                 f"allows: call update() with an electrostatic solution first "
                 f"(SpaceChargeTracker does this on every iteration)")
         on = self.current_density > 0.0
-        return _spread(self._start[on], self.normals[on],
-                       (self.current_density * self.areas)[on], self.energy_eV,
+        start, energy = self._start, self.energy_eV
+        if self.starts_beyond_layer:
+            start = self._start + self._d[:, None] * self.normals
+            energy = self.energy_eV + self._layer_energy_eV()
+            on &= self._V > 0.0
+        energy = np.broadcast_to(energy, on.shape)
+        return _spread(start[on], self.normals[on],
+                       (self.current_density * self.areas)[on], energy[on],
                        self.half_angle, self.n_cone)
+
+    def layers(self):
+        """The emission layers' charge: ``(start, end, current, transit)``.
+
+        One entry per emitting element: the segment across its layer, the
+        current crossing it and the time a particle takes to cross, so the
+        layer holds the charge ``current * transit``. Empty unless the model
+        starts its particles beyond the layer.
+        """
+        z3 = np.zeros((0, 3))
+        if not self.starts_beyond_layer or self.current_density is None:
+            return z3, z3, np.zeros(0), np.zeros(0)
+        on = (self.current_density > 0.0) & (self._V > 0.0)
+        k = ((self.energy_eV + self._layer_energy_eV()[on])
+             / self._species.rest_energy_eV)
+        speed = C0 * np.sqrt(k * (k + 2.0)) / (1.0 + k)
+        transit = np.asarray(self._transit, dtype=np.float64)
+        transit = np.broadcast_to(transit, on.shape)[on]
+        p0 = self._start[on]
+        return (p0, p0 + self._d[on][:, None] * self.normals[on],
+                (self.current_density * self.areas)[on],
+                transit * self._d[on] / speed)
 
 
 class SpaceChargeLimited(_FieldEmitter):
@@ -189,7 +249,10 @@ class SpaceChargeLimited(_FieldEmitter):
     cells).
     """
 
+    starts_beyond_layer = True
+
     def _density(self, solution, species, walls):
+        self._transit = 3.0            # Child–Langmuir: crossing takes 3d/v
         return self._scl(solution, species, walls)
 
 
@@ -211,12 +274,19 @@ class Thermionic(_FieldEmitter):
         self.schottky = bool(schottky)
         self.space_charge_limited = bool(space_charge_limited)
 
+    starts_beyond_layer = True
+
     def _density(self, solution, species, walls):
         E = self._surface_field(solution, species)
         J = richardson_dushman(self.temperature, self.work_function, E,
                                self.richardson, self.schottky)
         if self.space_charge_limited:
-            J = np.minimum(J, self._scl(solution, species, walls))
+            j_scl = self._scl(solution, species, walls)
+            # Crossing the layer takes 3d/v where space charge limits the
+            # current (Child-Langmuir), 2d/v where temperature does (a uniform
+            # field accelerating from rest).
+            self._transit = np.where(J < j_scl, 2.0, 3.0)
+            J = np.minimum(J, j_scl)
         return J
 
 
@@ -340,6 +410,9 @@ class SpaceChargeTracker:
                               self.monitors, observers=[deposit],
                               **self.tracker_options)
             result = tracker.run()
+            for e in self.emitters:
+                if hasattr(e, "layers"):
+                    deposit.layer(*e.layers())
             rho_new, J_new = deposit.density()
 
             current = result.emitted_current
@@ -353,6 +426,10 @@ class SpaceChargeTracker:
                 progress(it, entry)
             if dq < self.tolerance and di < self.tolerance:
                 converged = True
+                break
+            if it == self.max_iterations:
+                # The result reports this pass, so the field stays the one it
+                # was tracked through.
                 break
 
             if rho is None:

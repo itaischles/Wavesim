@@ -106,16 +106,24 @@ def cone_directions(axis, half_angle: float, n_cone: int, per_ring: int = 6):
 
 
 def _spread(points, normals, current, energy_eV, half_angle, n_cone):
-    """Every start point emits over the same cone around its own normal."""
-    pos, dirs, cur, nrm = [], [], [], []
-    for p, nvec, i in zip(points, normals, current):
+    """Every start point emits over the same cone around its own normal.
+
+    ``energy_eV`` is one start energy for all points, or one per point.
+    """
+    energies = np.broadcast_to(np.asarray(energy_eV, dtype=np.float64),
+                               (len(current),))
+    pos, dirs, cur, nrm, ene = [], [], [], [], []
+    for p, nvec, i, e in zip(points, normals, current, energies):
         d = cone_directions(nvec, half_angle, n_cone)
         pos.append(np.broadcast_to(p, d.shape))
         dirs.append(d)
         nrm.append(np.broadcast_to(nvec, d.shape))
         cur.append(np.full(d.shape[0], i / d.shape[0]))
-    n = sum(c.size for c in cur)
-    return Beamlets(np.vstack(pos), np.vstack(dirs), np.full(n, float(energy_eV)),
+        ene.append(np.full(d.shape[0], e))
+    if not cur:
+        z3 = np.zeros((0, 3))
+        return Beamlets(z3, z3, np.zeros(0), np.zeros(0), z3)
+    return Beamlets(np.vstack(pos), np.vstack(dirs), np.concatenate(ene),
                     np.concatenate(cur), np.vstack(nrm))
 
 
