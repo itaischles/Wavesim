@@ -88,11 +88,29 @@ def _faces(doc, faces):
     return list(out.values())
 
 
-def _apply_source(obj, model, current, temperature, work_function,
-                  field_enhancement, start_energy, subdivisions,
-                  cone_half_angle, cone_rings, reverse):
+def _apply_source(obj, species, ion_charge_state, ion_mass_amu, model,
+                  current, temperature, work_function, field_enhancement,
+                  start_energy, start_points_per_cell, cone_half_angle,
+                  cone_rings, reverse):
     from wavesim_workbench import particles as pm
 
+    if species is not None:
+        obj.Species = c.enum_choice(species, pm.SPECIES_LABELS, "species")
+    if ion_charge_state is not None:
+        obj.IonChargeState = int(ion_charge_state)
+    if ion_mass_amu is not None:
+        if float(ion_mass_amu) <= 0.0:
+            raise ApiError("ion_mass_amu must be positive.")
+        obj.IonMassAmu = float(ion_mass_amu)
+
+    if start_points_per_cell is not None:
+        try:
+            positive = float(start_points_per_cell) > 0.0
+        except (TypeError, ValueError):
+            positive = False
+        if not positive:
+            raise ApiError("start_points_per_cell must be a positive number, "
+                           "got {!r}.".format(start_points_per_cell))
     if model is not None:
         obj.EmissionModel = _model_label(model)
     for prop, value in (("Current", current),
@@ -100,6 +118,7 @@ def _apply_source(obj, model, current, temperature, work_function,
                         ("WorkFunction", work_function),
                         ("FieldEnhancement", field_enhancement),
                         ("StartEnergy", start_energy),
+                        ("StartPointsPerCell", start_points_per_cell),
                         ("ConeHalfAngle", cone_half_angle)):
         if value is None:
             continue
@@ -108,8 +127,6 @@ def _apply_source(obj, model, current, temperature, work_function,
         except (TypeError, ValueError):
             raise ApiError("{} must be a number, got {!r}.".format(
                 prop, value)) from None
-    if subdivisions is not None:
-        obj.Subdivisions = max(int(subdivisions), 1)
     if cone_rings is not None:
         obj.ConeRings = max(int(cone_rings), 0)
     if reverse is not None:
@@ -120,22 +137,27 @@ def _apply_source(obj, model, current, temperature, work_function,
 def _source_result(obj):
     from wavesim_workbench import particles as pm
 
-    _v, tris, area = pm.tessellate_faces(obj, 0.1)
+    nodes = pm.grid_nodes_mm(obj)
     return {
         "source": obj.Label,
         "faces": ["{}:{}".format(b.Label, s) for b, subs in obj.Faces
                   for s in subs],
+        "species": pm.species_spec(obj)["name"],
         "model": pm.emission_model(obj),
-        "area_mm2": area,
-        "triangles": len(tris),
+        "area_mm2": sum(f.Area for _b, _s, f in pm.source_faces(obj)),
+        "start_points_per_cell": float(obj.StartPointsPerCell),
+        "start_points": (None if nodes is None
+                         else pm.estimated_start_points(obj, nodes)),
     }
 
 
 @api_function("particles")
-def add_particle_source(sim=None, *, faces, model="fixed", current=None,
+def add_particle_source(sim=None, *, faces, species="electron",
+                        ion_charge_state=None, ion_mass_amu=None,
+                        model="fixed", current=None,
                         temperature=None, work_function=None,
                         field_enhancement=None, start_energy=None,
-                        subdivisions=None, cone_half_angle=None,
+                        start_points_per_cell=None, cone_half_angle=None,
                         cone_rings=None, reverse=None, label=None):
     """Emit particles from faces of the model (*Add Particle Source*).
 
@@ -145,6 +167,10 @@ def add_particle_source(sim=None, *, faces, model="fixed", current=None,
     :param faces: ``"Body:Face3"`` strings, or ``{"body": "Cathode",
         "select": {"normal": "+z"}}`` dicts using the face selectors of
         :func:`select_subshapes`; a list of either.
+    :param species: ``"electron"``, ``"proton"`` or ``"ion"`` (then
+        ``ion_charge_state`` in elementary charges, default 1, and
+        ``ion_mass_amu``, default 1). Sources of different species can share
+        a run.
     :param model: ``"fixed"`` (the given ``current``), ``"space_charge_limited"``
         (Child-Langmuir: as much as the field in front of the face allows),
         ``"thermionic"`` (Richardson-Dushman with Schottky lowering, capped
@@ -156,11 +182,15 @@ def add_particle_source(sim=None, *, faces, model="fixed", current=None,
     :param work_function: thermionic / field emission -- in eV.
     :param field_enhancement: field emission -- beta.
     :param start_energy: kinetic energy at emission, eV (default 0.1).
-    :param subdivisions: each surface triangle emits subdivisions^2
-        beamlets (default 2).
-    :param cone_half_angle, cone_rings: spread each beamlet over a cone of
-        directions (degrees; rings of directions, 0 = along the normal).
-    :returns: ``{"source", "faces", "model", "area_mm2", "triangles"}``.
+    :param start_points_per_cell: trajectories starting per square of the
+        local grid cell (its smallest side) of emitting surface (default 1),
+        spread evenly over the faces.
+    :param cone_half_angle, cone_rings: spread each start point over a cone
+        of directions (degrees; rings of directions, 0 = along the normal).
+    :returns: ``{"source", "faces", "species", "model", "area_mm2",
+        "start_points_per_cell", "start_points"}``; ``start_points`` is an
+        estimate from the face areas and the grid (``None`` before the grid
+        is sized).
 
     Example::
 
@@ -180,9 +210,10 @@ def add_particle_source(sim=None, *, faces, model="fixed", current=None,
         label = c.check_new_label(doc, label, "particle source")
     with c.transaction(doc, "Wavesim: Add Particle Source"):
         obj = pm.create_source(doc, sim, face_list)
-        _apply_source(obj, model, current, temperature, work_function,
-                      field_enhancement, start_energy, subdivisions,
-                      cone_half_angle, cone_rings, reverse)
+        _apply_source(obj, species, ion_charge_state, ion_mass_amu, model,
+                      current, temperature, work_function, field_enhancement,
+                      start_energy, start_points_per_cell, cone_half_angle,
+                      cone_rings, reverse)
         if label is not None:
             c.set_label(obj, label)
         else:
@@ -192,10 +223,12 @@ def add_particle_source(sim=None, *, faces, model="fixed", current=None,
 
 
 @api_function("particles")
-def set_particle_source(source, *, faces=None, model=None, current=None,
+def set_particle_source(source, *, faces=None, species=None,
+                        ion_charge_state=None, ion_mass_amu=None, model=None,
+                        current=None,
                         temperature=None, work_function=None,
                         field_enhancement=None, start_energy=None,
-                        subdivisions=None, cone_half_angle=None,
+                        start_points_per_cell=None, cone_half_angle=None,
                         cone_rings=None, reverse=None):
     """Change a Particle Source; ``None`` leaves a setting as it is.
 
@@ -213,9 +246,10 @@ def set_particle_source(source, *, faces=None, model=None, current=None,
     with c.transaction(doc, "Wavesim: Edit Particle Source"):
         if face_list is not None:
             obj.Faces = face_list
-        _apply_source(obj, model, current, temperature, work_function,
-                      field_enhancement, start_energy, subdivisions,
-                      cone_half_angle, cone_rings, reverse)
+        _apply_source(obj, species, ion_charge_state, ion_mass_amu, model,
+                      current, temperature, work_function, field_enhancement,
+                      start_energy, start_points_per_cell, cone_half_angle,
+                      cone_rings, reverse)
         labels_mod.retitle(obj, old_auto, pm.auto_source_label(obj))
         doc.recompute()
     return _source_result(obj)
@@ -281,8 +315,7 @@ def set_particle_monitor(monitor, *, center=None, normal=None, radius=None):
 
 
 @api_function("particles")
-def set_particle_settings(sim=None, *, species=None, ion_charge_state=None,
-                          ion_mass_amu=None, space_charge=None,
+def set_particle_settings(sim=None, *, space_charge=None,
                           beam_magnetic_field=None, relaxation=None,
                           tolerance=None, max_iterations=None,
                           step_cell_fraction=None,
@@ -291,8 +324,6 @@ def set_particle_settings(sim=None, *, species=None, ion_charge_state=None,
 
     ``None`` leaves a setting as it is.
 
-    :param species: ``"electron"``, ``"proton"`` or ``"ion"`` (then
-        ``ion_charge_state`` in elementary charges and ``ion_mass_amu``).
     :param space_charge: iterate the beam and its own field to agreement
         (Gun iteration); off tracks once through the electrodes' field.
     :param beam_magnetic_field: with space charge, include the beam
@@ -309,11 +340,6 @@ def set_particle_settings(sim=None, *, species=None, ion_charge_state=None,
     sim = c.get_sim(sim)
     doc = sim.Document
     values = {
-        "ParticleSpecies": None if species is None else c.enum_choice(
-            species, pm.SPECIES_LABELS, "species"),
-        "IonChargeState": None if ion_charge_state is None
-        else int(ion_charge_state),
-        "IonMassAmu": None if ion_mass_amu is None else float(ion_mass_amu),
         "SpaceCharge": None if space_charge is None else bool(space_charge),
         "BeamMagneticField": None if beam_magnetic_field is None
         else bool(beam_magnetic_field),

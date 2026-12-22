@@ -38,6 +38,12 @@ Each trajectory takes the smallest of
 A particle with nothing to set a step (at rest, no field) is stalled: it can
 never move, and is reported as unfinished.
 
+Species
+-------
+Every emitter has its own ``species``. The emitters of one species are tracked
+together, one species after the other, into the same walls, monitors and
+observers, so a run can mix electrons and ions.
+
 Emission points inside metal
 ----------------------------
 An emitter drawn on a CAD face can land inside the voxelised metal, which is a
@@ -59,7 +65,7 @@ from wavesim_solver.particles.diagnostics import TrajectoryRecorder, Trajectorie
 from wavesim_solver.particles.emission import Beamlets
 from wavesim_solver.particles.fields import sample
 from wavesim_solver.particles.push import _boris, drift
-from wavesim_solver.particles.species import ParticleSet
+from wavesim_solver.particles.species import ELECTRON, ParticleSet
 from wavesim_solver.particles.walls import HitLog, Walls, _cell
 
 __all__ = ["Tracker", "TrackingResult"]
@@ -133,11 +139,10 @@ class Tracker:
     ----------
     geometry : FDTDGrid or GridGeometry
         Coordinates, metal and part names (walls and the step size).
-    species : Species
     fields : list of field providers
         The external fields (see :mod:`wavesim_solver.particles.fields`).
     emitters : list
-        Objects with a ``beamlets()`` method
+        Objects with a ``beamlets()`` method and a ``species``
         (:mod:`wavesim_solver.particles.emission`).
     monitors : list of PlaneMonitor, optional
     cell_fraction : float
@@ -161,7 +166,7 @@ class Tracker:
         actually moved and ``moved`` which ones did.
     """
 
-    def __init__(self, geometry, species, fields, emitters, monitors=(), *,
+    def __init__(self, geometry, fields, emitters, monitors=(), *,
                  cell_fraction: float = 0.25, steps_per_turn: int = 40,
                  max_dt: float = None, max_steps: int = 100_000,
                  record_every: int = 1, max_tracks: int = None,
@@ -171,7 +176,6 @@ class Tracker:
         if steps_per_turn < 4:
             raise ValueError("steps_per_turn must be >= 4")
         self.geometry = geometry
-        self.species = species
         self.fields = list(fields)
         self.emitters = list(emitters)
         self.monitors = list(monitors)
@@ -193,6 +197,14 @@ class Tracker:
     def beamlets(self) -> Beamlets:
         return Beamlets.concatenate(e.beamlets() for e in self.emitters)
 
+    def _beams(self):
+        """``[(species, beamlets)]``: the emitters grouped by species."""
+        groups = {}
+        for e in self.emitters:
+            groups.setdefault(getattr(e, "species", ELECTRON), []).append(e)
+        return [(sp, Beamlets.concatenate(e.beamlets() for e in ems))
+                for sp, ems in groups.items()]
+
     # -- run ----------------------------------------------------------------- #
 
     def run(self, extra_fields=()) -> TrackingResult:
@@ -202,19 +214,48 @@ class Tracker:
         planes are reset first, so they report this pass alone.
         """
         fields = self.fields + list(extra_fields)
-        species = self.species
-        walls = Walls(self.geometry, species, metal=self.metal)
+        walls = Walls(self.geometry, metal=self.metal)
         for m in self.monitors:
             m.reset()
-        beam = self.beamlets()
+        beams = self._beams()
+        total = sum(len(b) for _sp, b in beams)
+        tracks = []
+        n = n_unfinished = n_moved = n_blocked = steps = 0
+        unfinished_current = 0.0
+        for species, beam in beams:
+            share = self.max_tracks
+            if share is not None and total:
+                # Each species keeps its share of the recorded tracks.
+                share = max(int(round(self.max_tracks * len(beam) / total)),
+                            min(1, self.max_tracks))
+            out = self._track(species, beam, fields, walls, n, share)
+            tracks.append(out["trajectories"])
+            n += out["n"]
+            n_unfinished += out["n_unfinished"]
+            unfinished_current += out["unfinished_current"]
+            n_moved += out["n_moved"]
+            n_blocked += out["n_blocked"]
+            steps = max(steps, out["steps"])
+        beam = Beamlets.concatenate(b for _sp, b in beams)
+        return TrackingResult(
+            trajectories=Trajectories.concatenate(tracks), hits=walls.hits,
+            monitors={m.name: m for m in self.monitors},
+            emitted_current=float(beam.current.sum()),
+            n_trajectories=n, n_unfinished=n_unfinished,
+            unfinished_current=unfinished_current,
+            n_moved_out=n_moved, n_blocked=n_blocked, steps=steps,
+            beamlets=beam)
+
+    def _track(self, species, beam, fields, walls, first_id, max_tracks):
+        """Push the beamlets of one species to their ends."""
         pos, ok, n_moved = walls.walk_out(beam.positions, beam.normals)
         n_blocked = int(np.count_nonzero(~ok))
 
-        ps = ParticleSet(species)
+        ps = ParticleSet(species, first_id)
         if len(beam):
             ps.add(pos[ok], beam.u(species)[ok], beam.current[ok])
         t = np.zeros(ps.n)
-        recorder = TrajectoryRecorder(self.record_every, self.max_tracks)
+        recorder = TrajectoryRecorder(self.record_every, max_tracks)
         recorder.record(ps, t)
         qm = species.q_over_m
         qm_abs = abs(qm)
@@ -261,12 +302,7 @@ class Tracker:
             steps += 1
 
         unfinished = ps.alive | stalled_all
-        return TrackingResult(
-            trajectories=recorder.result(), hits=walls.hits,
-            monitors={m.name: m for m in self.monitors},
-            emitted_current=float(beam.current.sum()),
-            n_trajectories=ps.n,
-            n_unfinished=int(np.count_nonzero(unfinished)),
-            unfinished_current=float(ps.weight[unfinished].sum()),
-            n_moved_out=n_moved, n_blocked=n_blocked, steps=steps,
-            beamlets=beam)
+        return {"trajectories": recorder.result(), "n": ps.n,
+                "n_unfinished": int(np.count_nonzero(unfinished)),
+                "unfinished_current": float(ps.weight[unfinished].sum()),
+                "n_moved": n_moved, "n_blocked": n_blocked, "steps": steps}

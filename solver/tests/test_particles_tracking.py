@@ -39,7 +39,7 @@ def test_diode_collects_the_emitted_current_at_i_times_v(diode):
     em = wp.DiscEmitter((6e-3, 6e-3, 3e-3), (0, 0, 1), 2e-3, 0.0, 1e-3,
                         n_rings=3)
     mid = wp.PlaneMonitor("mid", (0, 0, 9e-3), (0, 0, 1))
-    r = wp.Tracker(g, wp.ELECTRON, [wp.GridField.from_electrostatic(sol)],
+    r = wp.Tracker(g, [wp.GridField.from_electrostatic(sol)],
                    [em], [mid]).run()
 
     assert r.n_trajectories == 1 + 6 + 12
@@ -57,11 +57,35 @@ def test_diode_collects_the_emitted_current_at_i_times_v(diode):
     assert tr.z[ends] == pytest.approx(np.full(19, 15e-3), rel=1e-9)
 
 
+def test_electrons_and_protons_in_one_run_go_their_own_ways(diode):
+    # Electrons leave the 0 V plate for the 1 kV one; protons the other way.
+    g, sol = diode
+    electrons = wp.DiscEmitter((6e-3, 6e-3, 3e-3), (0, 0, 1), 2e-3, 0.0,
+                               1e-3, n_rings=2)
+    protons = wp.DiscEmitter((6e-3, 6e-3, 15e-3), (0, 0, -1), 2e-3, 0.0,
+                             2e-3, n_rings=2, species=wp.PROTON)
+    mid = wp.PlaneMonitor("mid", (0, 0, 9e-3), (0, 0, 1), both_ways=True)
+    r = wp.Tracker(g, [wp.GridField.from_electrostatic(sol)],
+                   [electrons, protons], [mid], max_tracks=10).run()
+
+    assert r.n_trajectories == 14 and r.n_unfinished == 0
+    assert len(set(r.trajectories.ids)) == len(r.trajectories) == 10
+    assert r.current_by_target() == {"top": pytest.approx(1e-3),
+                                     "bot": pytest.approx(2e-3)}
+    assert r.power_by_target()["top"] == pytest.approx(1.0, rel=1e-4)
+    # The protons start on the plate's face and are walked out of its metal
+    # by a twentieth of a cell, ~4 V below 1 kV.
+    assert r.power_by_target()["bot"] == pytest.approx(2.0, rel=1e-2)
+    a = mid.arrays()
+    assert mid.net_weight() == pytest.approx(1e-3 - 2e-3)
+    assert a["ekin_eV"] == pytest.approx(np.full(14, 500.0), rel=1e-2)
+
+
 def test_start_points_inside_metal_are_walked_out_along_the_normal(diode):
     g, sol = diode
     em = wp.DiscEmitter((6e-3, 6e-3, 2.5e-3), (0, 0, 1), 1e-3, 0.0, 1e-3,
                         n_rings=2)
-    r = wp.Tracker(g, wp.ELECTRON, [wp.GridField.from_electrostatic(sol)],
+    r = wp.Tracker(g, [wp.GridField.from_electrostatic(sol)],
                    [em]).run()
     assert r.n_moved_out == 7 and r.n_blocked == 0
     starts = r.trajectories.z[r.trajectories.offsets[:-1]]
@@ -83,7 +107,7 @@ def _bottle_run(pitch_deg, max_steps):
     th = np.radians(pitch_deg)
     em = wp.PointEmitter((OFF, OFF, ZC), (np.sin(th), 0.0, np.cos(th)), 1e3, 1.0)
     box = ws.create_grid(4, 4, 40, 5e-3)
-    return wp.Tracker(box, wp.ELECTRON, [wp.AnalyticField(B=_bottle)], [em],
+    return wp.Tracker(box, [wp.AnalyticField(B=_bottle)], [em],
                       max_steps=max_steps).run()
 
 
@@ -104,7 +128,7 @@ def test_magnetic_bottle_loses_a_particle_inside_the_loss_cone():
 
 def test_a_particle_with_nothing_to_move_it_is_unfinished():
     em = wp.PointEmitter((1e-3, 1e-3, 1e-3), (0, 0, 1), 0.0, 2.0)
-    r = wp.Tracker(ws.create_grid(4, 4, 4, 1e-3), wp.ELECTRON, [], [em]).run()
+    r = wp.Tracker(ws.create_grid(4, 4, 4, 1e-3), [], [em]).run()
     assert r.n_unfinished == 1 and r.unfinished_current == 2.0
 
 
@@ -117,9 +141,9 @@ def test_field_map_round_trip_tracks_the_same(diode, tmp_path):
     assert fmap.geometry.pec_names == g.pec_names
 
     em = wp.DiscEmitter((6e-3, 6e-3, 3e-3), (0, 0, 1), 2e-3, 0.0, 1e-3)
-    direct = wp.Tracker(g, wp.ELECTRON, [wp.GridField.from_electrostatic(sol)],
+    direct = wp.Tracker(g, [wp.GridField.from_electrostatic(sol)],
                         [em]).run()
-    loaded = wp.Tracker(fmap.geometry, wp.ELECTRON, [fmap.provider()],
+    loaded = wp.Tracker(fmap.geometry, [fmap.provider()],
                         [em]).run()
     # The loaded geometry recomputes cell centres from the node coordinates,
     # which can differ from the grid's own in the last bit.

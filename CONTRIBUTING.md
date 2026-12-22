@@ -75,8 +75,10 @@ the import rules.
   three should change the solver first, then the job schema/runner, then the
   workbench, then the agent.
 - Extend the interfaces above rather than adding new channels between
-  components; keep job and result formats backward compatible, or bump the
-  relevant version and handle old data.
+  components.
+- No backward compatibility unless it is asked for: change job, result and
+  document formats, properties and API signatures directly, and do not add
+  migration code, compatibility shims or tests for old data.
 - Do not duplicate logic across components. Where a FreeCAD-side copy is
   unavoidable (for example `wavesim_workbench/subpixel.py`,
   `wavesim_workbench/spectrum.py`), keep both in step and add a check that

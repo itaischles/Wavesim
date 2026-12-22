@@ -58,6 +58,16 @@ def _arrays():
     return grid, arrays, dict(g.pec_names)
 
 
+def _cathode_points(n=12):
+    """A 3 x 3 mm patch of the cathode face at z = 1 mm, as n x n start
+    points at the centres of equal squares."""
+    c = (np.arange(n) + 0.5) * 3e-3 / n
+    xs, ys = np.meshgrid(c, c)
+    pts = np.column_stack([xs.ravel(), ys.ravel(), np.full(n * n, 1e-3)])
+    return {"points": pts.tolist(), "normals": [[0, 0, 1]] * (n * n),
+            "areas": [AREA / (n * n)] * (n * n)}
+
+
 def _job(grid, names, emitter, space_charge, loops=()):
     job = {
         "backend": "numba", "mode": "particles", "steps": 0, "grid": grid,
@@ -67,13 +77,11 @@ def _job(grid, names, emitter, space_charge, loops=()):
                           "slices": [{"name": "phi", "field": "phi",
                                       "normal": "x", "position": 1.5e-3}]},
         "particles": {
-            "species": {"name": "electron", "charge": wp.ELECTRON.charge,
-                        "mass": wp.ELECTRON.mass},
-            "emitters": [dict(name="cathode face",
-                              vertices=[[0, 0, 1e-3], [3e-3, 0, 1e-3],
-                                        [3e-3, 3e-3, 1e-3], [0, 3e-3, 1e-3]],
-                              triangles=[[0, 1, 2], [0, 2, 3]],
-                              subdivisions=6, **emitter)],
+            "emitters": [dict(name="cathode face", species={
+                                  "name": "electron",
+                                  "charge": wp.ELECTRON.charge,
+                                  "mass": wp.ELECTRON.mass},
+                              **_cathode_points(), **emitter)],
             "monitors": [{"name": "mid", "origin": [0, 0, 7e-3],
                           "normal": [0, 0, 1], "radius": None}],
             "space_charge": space_charge, "self_magnetic": False,

@@ -175,7 +175,7 @@ def test_electron_crossing_a_solved_gap_gains_q_delta_phi():
         warnings.simplefilter("ignore")
         sol = es.solve(boundary="neumann", method="direct")
     fields = [wp.GridField.from_electrostatic(sol)]
-    walls = wp.Walls(g, wp.ELECTRON)
+    walls = wp.Walls(g)
 
     # The gap field holds its value up to the metal: no fade from buried edges.
     zs = np.array([3.05e-3, 9e-3, 14.95e-3])
@@ -207,7 +207,7 @@ def test_electron_crossing_a_solved_gap_gains_q_delta_phi():
 
 def test_leaving_the_box_stops_on_the_face_at_the_right_time():
     g = ws.create_grid(10, 4, 4, 1e-3)
-    walls = wp.Walls(g, wp.ELECTRON)
+    walls = wp.Walls(g)
     ps = _electron([2.2e-3, 1.5e-3, 1.5e-3], 100.0, weight=3.0)
     v = ps.velocity()[0][0]
     dt = 0.3e-3 / v
@@ -234,7 +234,7 @@ def test_leaving_the_box_stops_on_the_face_at_the_right_time():
 def test_a_metal_hit_lands_on_the_staircase_surface():
     g = ws.set_vacuum(ws.create_grid(10, 4, 4, 1e-3))
     ws.set_box(g, 6e-3, 8e-3, 0, 4e-3, 0, 4e-3, 1.0, pec=True, name="block")
-    walls = wp.Walls(g, wp.ELECTRON)
+    walls = wp.Walls(g)
     ps = _electron([[1.2e-3, 1.5e-3, 1.5e-3], [1.2e-3, 2.5e-3, 1.5e-3]], 50.0)
     dt = 0.25e-3 / ps.velocity()[0][0]
     for k in range(100):

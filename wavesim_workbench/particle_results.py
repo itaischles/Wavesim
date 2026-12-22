@@ -9,12 +9,11 @@ itself, exactly as for an electrostatic run.
 * **Trajectories** -- drawn in the 3D view, over the model, as lines coloured by
   kinetic energy; double-click for the energy along each trajectory with its
   colour scale. ``EnergyMin``/``EnergyMax`` on the leaf rescale the colours.
-* **Collected current** -- what each electrode (or domain face) collects:
-  current and beam power.
-* **Space-charge iteration** -- how the emitted current and the beam's charge
-  settled from one pass to the next.
-* one leaf per **Particle Monitor** -- where the beam crosses the plane,
-  coloured by energy, and its energy spectrum weighted by current.
+* **Particle report** -- double-click for one window with a tab each: the
+  run in numbers (every source's species and current, what each electrode or
+  domain face collects, convergence, the monitors), the collected current and
+  beam power, the space-charge iteration, and per Particle Monitor where the
+  beam crosses its plane and its energy spectrum.
 
 Positions in results.npz are in the solver frame (metres from the domain's low
 corner); the summary's ``origin_m`` turns them back into the model's world
@@ -39,15 +38,11 @@ _TYPE_PROP = "WavesimType"
 _RESULT_TYPE = "ParticleResult"
 
 KIND_TRAJECTORIES = "particle_trajectories"
-KIND_COLLECTED = "particle_collected"
-KIND_ITERATION = "particle_iteration"
-KIND_MONITOR = "particle_monitor"
+KIND_REPORT = "particle_report"
 
 _ICONS = {
     KIND_TRAJECTORIES: os.path.join(ICONS_DIR, "trajectories.svg"),
-    KIND_COLLECTED: os.path.join(ICONS_DIR, "particle_hits.svg"),
-    KIND_ITERATION: os.path.join(ICONS_DIR, "result.svg"),
-    KIND_MONITOR: os.path.join(ICONS_DIR, "particle_monitor.svg"),
+    KIND_REPORT: os.path.join(ICONS_DIR, "particle_hits.svg"),
 }
 _COLORMAP = "turbo"
 
@@ -78,8 +73,6 @@ class ParticleResultObject:
         obj.addProperty("App::PropertyVector", "OriginMm", "Result",
                         "World position (mm) of the solver frame's zero")
         obj.setEditorMode("OriginMm", 2)
-        obj.addProperty("App::PropertyInteger", "MonitorIndex", "Result", "")
-        obj.setEditorMode("MonitorIndex", 2)
         if kind == KIND_TRAJECTORIES:
             obj.addProperty("App::PropertyFloat", "EnergyMin", "Display",
                             "Kinetic energy (eV) at the bottom of the colour "
@@ -148,14 +141,13 @@ def add_results(doc, grp, workdir, summary):
     origin_mm = FreeCAD.Vector(*(1000.0 * float(v) for v in origin))
     text = json.dumps(pt)
 
-    def leaf(label, kind, index=0):
+    def leaf(label, kind):
         obj = doc.addObject("App::FeaturePython", "ParticleResult")
         ParticleResultObject(obj, kind)
         obj.Label = label
         obj.ResultsDir = workdir
         obj.Summary = text
         obj.OriginMm = origin_mm
-        obj.MonitorIndex = index
         grp.addObject(obj)
         return obj
 
@@ -170,22 +162,72 @@ def add_results(doc, grp, workdir, summary):
     if _GUI_AVAILABLE and traj.ViewObject is not None:
         TrajectoryViewProvider(traj.ViewObject)
 
-    leaves = [leaf("Collected current ({})".format(
-        _fmt_si(pt.get("emitted_current", 0.0), "A")), KIND_COLLECTED)]
-    if pt.get("space_charge"):
-        leaves.append(leaf("Space-charge iteration ({}{})".format(
-            pt.get("iterations", 0),
-            "" if pt.get("converged") else ", not converged"),
-            KIND_ITERATION))
-    for i, meta in enumerate(pt.get("monitors") or []):
-        leaves.append(leaf("{} ({})".format(
-            meta.get("name", "Particle Monitor"),
-            _fmt_si(meta.get("net_current", 0.0), "A")), KIND_MONITOR, i))
-    if _GUI_AVAILABLE:
-        for obj in leaves:
-            if obj.ViewObject is not None:
-                ParticleResultViewProvider(obj.ViewObject)
+    report = leaf("Particle report ({} emitted{})".format(
+        _fmt_si(pt.get("emitted_current", 0.0), "A"),
+        ", not converged" if pt.get("space_charge")
+        and not pt.get("converged") else ""), KIND_REPORT)
+    if _GUI_AVAILABLE and report.ViewObject is not None:
+        ParticleResultViewProvider(report.ViewObject)
     return traj
+
+
+def report_html(pt):
+    """The run in numbers, as HTML: sources, targets, convergence, monitors."""
+    from html import escape
+
+    def table(head, rows):
+        out = ["<table cellspacing='0' cellpadding='3' border='1'>",
+               "<tr>" + "".join("<th>{}</th>".format(h) for h in head)
+               + "</tr>"]
+        for row in rows:
+            out.append("<tr>" + "".join("<td>{}</td>".format(c) for c in row)
+                       + "</tr>")
+        out.append("</table>")
+        return "".join(out)
+
+    parts = ["<h3>Sources</h3>", table(
+        ("Source", "Species", "Emission", "Start points", "Current"),
+        [(escape(str(e.get("name", "?"))),
+          escape(str((e.get("species") or {}).get("name", "?"))),
+          escape(str(e.get("model", "?")).replace("_", " ")),
+          e.get("start_points", "?"), _fmt_si(e.get("current", 0.0), "A"))
+         for e in pt.get("emitters") or []])]
+    parts.append("<p>Emitted {} in {} trajectories ({} drawn).</p>".format(
+        _fmt_si(pt.get("emitted_current", 0.0), "A"),
+        pt.get("n_trajectories", 0), pt.get("n_recorded", 0)))
+    current = pt.get("current_by_target") or {}
+    power = pt.get("power_by_target") or {}
+    parts += ["<h3>Collected</h3>", table(
+        ("Target", "Current", "Beam power"),
+        [(escape(name), _fmt_si(current[name], "A"),
+          _fmt_si(power.get(name, 0.0), "W"))
+         for name in sorted(current, key=lambda n: -abs(current[n]))])]
+    if pt.get("n_unfinished"):
+        parts.append("<p>Unfinished (trapped or stalled): {} trajectories, "
+                     "{}.</p>".format(pt["n_unfinished"], _fmt_si(
+                         pt.get("unfinished_current", 0.0), "A")))
+    if pt.get("n_moved_out") or pt.get("n_blocked"):
+        parts.append("<p>Start points moved out of the voxelised metal: {}; "
+                     "dropped (still inside): {}.</p>".format(
+                         pt.get("n_moved_out", 0), pt.get("n_blocked", 0)))
+    if pt.get("space_charge"):
+        parts.append("<h3>Space charge</h3><p>{} after {} iterations{}.</p>"
+                     .format("Converged" if pt.get("converged")
+                             else "<b>Not converged</b>",
+                             pt.get("iterations", 0),
+                             ", with the beam's own magnetic field"
+                             if pt.get("self_magnetic") else ""))
+    monitors = pt.get("monitors") or []
+    if monitors:
+        parts += ["<h3>Monitors</h3>", table(
+            ("Monitor", "Crossings", "Net current", "Mean energy",
+             "Max energy"),
+            [(escape(str(m.get("name", "?"))), m.get("crossings", 0),
+              _fmt_si(m.get("net_current", 0.0), "A"),
+              "{:.4g} eV".format(float(m.get("mean_ekin_eV", 0.0))),
+              "{:.4g} eV".format(float(m.get("max_ekin_eV", 0.0))))
+             for m in monitors])]
+    return "".join(parts)
 
 
 if _GUI_AVAILABLE:
@@ -314,7 +356,7 @@ if _GUI_AVAILABLE:
 
         def getIcon(self):
             kind = str(getattr(getattr(self, "Object", None), "ResultKind", ""))
-            return _ICONS.get(kind, _ICONS[KIND_ITERATION])
+            return _ICONS.get(kind, _ICONS[KIND_REPORT])
 
         def setEdit(self, vobj, mode=0):
             open_result(vobj.Object)
@@ -339,22 +381,32 @@ if _GUI_AVAILABLE:
 
     _WINDOWS = []
 
+    def _keep(dialog):
+        """Hold a reference to an open plot window. Closed ones delete
+        themselves (WA_DeleteOnClose), so the list drops them by catching
+        the deleted object rather than asking it anything."""
+        def is_open(w):
+            try:
+                return w.isVisible()
+            except RuntimeError:
+                return False
+
+        _WINDOWS[:] = [w for w in _WINDOWS if is_open(w)]
+        _WINDOWS.append(dialog)
+
     def _window(title, obj):
         from wavesim_workbench import results as results_mod
 
         made = results_mod._make_window(title, obj)
         if made is None:
             return None
-        _WINDOWS[:] = [w for w in _WINDOWS if w.isVisible()]
-        _WINDOWS.append(made[0])
+        _keep(made[0])
         return made
 
     def open_result(obj):
         kind = str(getattr(obj, "ResultKind", ""))
         plot = {KIND_TRAJECTORIES: _plot_trajectories,
-                KIND_COLLECTED: _plot_collected,
-                KIND_ITERATION: _plot_iteration,
-                KIND_MONITOR: _plot_monitor}.get(kind)
+                KIND_REPORT: _open_report}.get(kind)
         if plot is None:
             return
         try:
@@ -415,12 +467,51 @@ if _GUI_AVAILABLE:
         dialog._canvas.draw()
         dialog.show()
 
-    def _plot_collected(obj):
+    def _open_report(obj):
+        """One window, a tab each: the numbers, then the plots."""
+        from wavesim_workbench import results as results_mod
+
+        QtCore, QtWidgets = results_mod._qt()
+        try:
+            FigureCanvas, NavToolbar, Figure = results_mod._mpl()
+        except Exception:                                  # noqa: BLE001
+            FigureCanvas = None
         pt = _summary(obj)
-        made = _window("Collected current - " + obj.Label, obj)
-        if made is None:
-            return
-        dialog, figure, _layout = made
+        dialog = QtWidgets.QDialog(Gui.getMainWindow())
+        dialog.setWindowTitle("Particle report - " + obj.Label)
+        dialog.setWindowFlags(QtCore.Qt.Window)
+        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
+        layout = QtWidgets.QVBoxLayout(dialog)
+        tabs = QtWidgets.QTabWidget()
+        layout.addWidget(tabs)
+        text = QtWidgets.QTextBrowser()
+        text.setHtml(report_html(pt))
+        tabs.addTab(text, "Summary")
+
+        def figure_tab(name, draw):
+            page = QtWidgets.QWidget()
+            box = QtWidgets.QVBoxLayout(page)
+            figure = Figure(figsize=(9, 4.2), tight_layout=True)
+            canvas = FigureCanvas(figure)
+            box.addWidget(NavToolbar(canvas, page))
+            box.addWidget(canvas)
+            draw(figure)
+            canvas.draw()
+            tabs.addTab(page, name)
+
+        if FigureCanvas is not None:
+            figure_tab("Collected current", lambda f: _draw_collected(f, pt))
+            if pt.get("space_charge"):
+                figure_tab("Space-charge iteration",
+                           lambda f: _draw_iteration(f, pt))
+            for i, meta in enumerate(pt.get("monitors") or []):
+                figure_tab(str(meta.get("name", "Monitor")),
+                           lambda f, i=i: _draw_monitor(f, obj, pt, i))
+        dialog.resize(1000, 560)
+        _keep(dialog)
+        dialog.show()
+
+    def _draw_collected(figure, pt):
         current = pt.get("current_by_target") or {}
         power = pt.get("power_by_target") or {}
         names = sorted(current, key=lambda n: -abs(current[n]))
@@ -443,17 +534,9 @@ if _GUI_AVAILABLE:
         for ax in (ax_i, ax_p):
             ax.tick_params(axis="x", rotation=30)
             ax.grid(True, axis="y", alpha=0.3)
-        dialog.resize(900, 460)
-        dialog._canvas.draw()
-        dialog.show()
 
-    def _plot_iteration(obj):
-        pt = _summary(obj)
+    def _draw_iteration(figure, pt):
         history = pt.get("history") or []
-        made = _window("Space-charge iteration - " + obj.Label, obj)
-        if made is None:
-            return
-        dialog, figure, _layout = made
         it = [h["iteration"] for h in history]
         ax_i = figure.add_subplot(1, 2, 1)
         ax_i.plot(it, [h["emitted_current"] for h in history], "o-",
@@ -472,20 +555,11 @@ if _GUI_AVAILABLE:
         ax_c.set_ylabel("Relative change")
         ax_c.set_title("Converged" if pt.get("converged") else "Not converged")
         ax_c.grid(True, which="both", alpha=0.3)
-        dialog.resize(900, 420)
-        dialog._canvas.draw()
-        dialog.show()
 
-    def _plot_monitor(obj):
+    def _draw_monitor(figure, obj, pt, i):
         import numpy as np
 
-        pt = _summary(obj)
-        i = int(obj.MonitorIndex)
         meta = (pt.get("monitors") or [{}])[i]
-        made = _window("{} - crossings".format(meta.get("name", "Monitor")), obj)
-        if made is None:
-            return
-        dialog, figure, _layout = made
         x, y, z, w, e = _load(obj, *("pmon_{}_{}".format(i, k) for k in
                                      ("x", "y", "z", "weight", "ekin_eV")))
         ax_map = figure.add_subplot(1, 2, 1)
@@ -520,6 +594,3 @@ if _GUI_AVAILABLE:
                 _fmt_si(meta.get("net_current", 0.0), "A"),
                 float(meta.get("mean_ekin_eV", 0.0))))
             ax_spec.grid(True, alpha=0.3)
-        dialog.resize(1000, 460)
-        dialog._canvas.draw()
-        dialog.show()

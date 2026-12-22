@@ -42,6 +42,23 @@ class Trajectories:
         return {name: getattr(self, name)[sl]
                 for name in ("x", "y", "z", "t", "ekin_eV")}
 
+    @staticmethod
+    def concatenate(parts) -> "Trajectories":
+        """One set of the tracks of several (ids must not collide)."""
+        parts = [p for p in parts if len(p)]
+        if not parts:
+            return TrajectoryRecorder().result()
+        if len(parts) == 1:
+            return parts[0]
+        offsets, base = [np.zeros(1, np.int64)], 0
+        for p in parts:
+            offsets.append(p.offsets[1:] + base)
+            base += int(p.offsets[-1])
+        return Trajectories(
+            np.concatenate([p.ids for p in parts]), np.concatenate(offsets),
+            *(np.concatenate([getattr(p, name) for p in parts])
+              for name in ("x", "y", "z", "t", "ekin_eV")))
+
 
 class TrajectoryRecorder:
     """Record positions of (a subset of) particles every few steps.
@@ -66,7 +83,6 @@ class TrajectoryRecorder:
         self.max_tracks = max_tracks
         self._calls = 0
         self._chunks = []
-        self._species = None
         self._selected = None
 
     def _select(self, particles, idx):
@@ -88,7 +104,6 @@ class TrajectoryRecorder:
 
         ``t`` is a scalar or one time per particle (steady-state tracking).
         """
-        self._species = particles.species
         take = particles.alive.copy() if self._calls % self.every == 0 \
             else np.zeros(particles.n, dtype=np.bool_)
         if stopped is not None and len(stopped):
@@ -135,7 +150,8 @@ class PlaneMonitor:
     along the step.
     """
 
-    _FIELDS = ("id", "x", "y", "z", "ux", "uy", "uz", "weight", "t")
+    _FIELDS = ("id", "x", "y", "z", "ux", "uy", "uz", "weight", "t",
+               "ekin_eV")
 
     def __init__(self, name: str, origin, normal, radius: float = None,
                  both_ways: bool = False):
@@ -146,7 +162,6 @@ class PlaneMonitor:
         self.radius = radius
         self.both_ways = bool(both_ways)
         self._chunks = []
-        self._species = None
 
     def reset(self) -> None:
         """Forget every crossing recorded so far."""
@@ -158,7 +173,6 @@ class PlaneMonitor:
         ``start`` is ``(x0, y0, z0, ux0, uy0, uz0)``, the state at the start of
         the step; the particle arrays hold its end.
         """
-        self._species = particles.species
         x0, y0, z0, ux0, uy0, uz0 = start
         o, nv = self.origin, self.normal
         d0 = (x0 - o[0]) * nv[0] + (y0 - o[1]) * nv[1] + (z0 - o[2]) * nv[2]
@@ -189,22 +203,21 @@ class PlaneMonitor:
         def at_plane(a0, a1):
             return a0[idx] + s * (a1[idx] - a0[idx])
 
+        ux = at_plane(ux0, particles.ux)
+        uy = at_plane(uy0, particles.uy)
+        uz = at_plane(uz0, particles.uz)
         self._chunks.append(dict(
-            id=particles.id[idx], x=px, y=py, z=pz,
-            ux=at_plane(ux0, particles.ux), uy=at_plane(uy0, particles.uy),
-            uz=at_plane(uz0, particles.uz),
-            weight=sign * particles.weight[idx], t=tt + s * dd))
+            id=particles.id[idx], x=px, y=py, z=pz, ux=ux, uy=uy, uz=uz,
+            weight=sign * particles.weight[idx], t=tt + s * dd,
+            ekin_eV=kinetic_energy_from_u(particles.species, ux, uy, uz)))
 
     def arrays(self) -> dict:
-        """All crossings as equal-length arrays (plus ``ekin_eV``)."""
+        """All crossings as equal-length arrays."""
         out = {}
         for name in self._FIELDS:
             parts = [c[name] for c in self._chunks]
             out[name] = (np.concatenate(parts) if parts else
                          np.zeros(0, dtype=np.int64 if name == "id" else np.float64))
-        out["ekin_eV"] = (kinetic_energy_from_u(self._species, out["ux"],
-                                                out["uy"], out["uz"])
-                          if self._species is not None else np.zeros(0))
         return out
 
     def net_weight(self) -> float:

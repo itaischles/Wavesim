@@ -49,7 +49,7 @@ def _cathode_face(subdivisions=6):
 def _run(es, emitter, **kw):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return wp.SpaceChargeTracker(es, wp.ELECTRON, [emitter],
+        return wp.SpaceChargeTracker(es, [emitter],
                                      boundary="neumann", **kw).run()
 
 
@@ -111,8 +111,8 @@ def test_round_beam_self_fields_are_gauss_and_ampere():
     g = ws.set_vacuum(ws.create_grid_rectilinear(
         np.arange(n + 1) * h, np.arange(n + 1) * h, np.arange(nz + 1) * hz))
     c, a, current, ekin = 11.5 * h, 2e-3, 1.0, 1e5
-    dep = wp.TrajectoryDeposit(g, wp.ELECTRON)
-    wp.Tracker(g, wp.ELECTRON, [],
+    dep = wp.TrajectoryDeposit(g)
+    wp.Tracker(g, [],
                [wp.DiscEmitter((c, c, 0.0), (0, 0, 1), a, ekin, current,
                                n_rings=12)], observers=[dep]).run()
     rho, J = dep.density()

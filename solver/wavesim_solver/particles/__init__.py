@@ -42,7 +42,8 @@ from wavesim_solver.particles.diagnostics import (
     TrajectoryRecorder, Trajectories, PlaneMonitor,
 )
 from wavesim_solver.particles.emission import (
-    Beamlets, PointEmitter, DiscEmitter, SurfaceEmitter, cone_directions,
+    Beamlets, PointEmitter, DiscEmitter, SurfaceEmitter, SampledEmitter,
+    cone_directions,
 )
 from wavesim_solver.particles.field_map import (
     GridGeometry, FieldMap, save_field_map, load_field_map,
@@ -65,7 +66,7 @@ __all__ = [
     "Walls", "HitLog", "FACE_CODES",
     "TrajectoryRecorder", "Trajectories", "PlaneMonitor",
     "Beamlets", "PointEmitter", "DiscEmitter", "SurfaceEmitter",
-    "cone_directions",
+    "SampledEmitter", "cone_directions",
     "GridGeometry", "FieldMap", "save_field_map", "load_field_map",
     "Tracker", "TrackingResult",
     "TrajectoryDeposit", "node_volume", "self_magnetic_field", "sample_nodes",

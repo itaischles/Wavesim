@@ -42,8 +42,10 @@ are used) and computes a current density per element from the solved field:
   ``v = 1 − f + (f/6)·ln f``, ``t = 1 + f/9 − (f/18)·ln f``), or the elementary
   form ``v = t = 1`` with ``image_charge=False``.
 
-These are electron emission laws (``W`` the work function). The field is read
-at the start point, which is placed just outside the voxelised metal.
+These are electron emission laws (``W`` the work function); the
+Child-Langmuir limit holds for any ``species``, which each emitter is given
+(default: electrons). The field is read at the start point, which is placed
+just outside the voxelised metal.
 
 The emission layer
 ------------------
@@ -69,6 +71,7 @@ import numpy as np
 from wavesim_solver.constants import C0, EPS0, Q_E
 from wavesim_solver.particles.emission import _spread
 from wavesim_solver.particles.fields import GridField, sample
+from wavesim_solver.particles.species import ELECTRON
 from wavesim_solver.particles.selffield import (TrajectoryDeposit,
                                                 sample_nodes,
                                                 self_magnetic_field)
@@ -127,7 +130,8 @@ class _FieldEmitter:
     """Common part: a surface whose current density the field decides."""
 
     def __init__(self, surface, energy_eV=0.0, half_angle=0.0, n_cone=0,
-                 distance=None):
+                 distance=None, *, species=ELECTRON):
+        self.species = species
         pts, nrm, areas = surface.elements()
         self.points = np.asarray(pts, dtype=np.float64)
         self.normals = np.asarray(nrm, dtype=np.float64)
@@ -177,13 +181,14 @@ class _FieldEmitter:
     def _density(self, solution, species, walls):
         raise NotImplementedError
 
-    def update(self, solution, species, relaxation: float = 1.0) -> None:
+    def update(self, solution, relaxation: float = 1.0) -> None:
         """Set the current density from an electrostatic solution.
 
         The first call takes the model's value; later calls move a fraction
         ``relaxation`` of the way to it.
         """
-        walls = Walls(solution.grid, species)
+        species = self.species
+        walls = Walls(solution.grid)
         self._start, _, _ = walls.walk_out(self.points, self.normals)
         self._species = species
         self._d = np.zeros(len(self.areas))
@@ -333,10 +338,10 @@ class SpaceChargeTracker:
     electrostatics : Electrostatics
         The electrode potentials, set up as for an ordinary solve. The beam's
         charge is added to it on every iteration.
-    species : Species
     emitters : list
         Fixed-current emitters and field-dependent ones (:class:`SpaceChargeLimited`,
-        :class:`Thermionic`, :class:`FowlerNordheim`).
+        :class:`Thermionic`, :class:`FowlerNordheim`), each of its own
+        ``species``; the charges of all of them add up.
     fields : list, optional
         Other field providers — typically an external magnetic field.
     monitors : list of PlaneMonitor, optional
@@ -359,7 +364,7 @@ class SpaceChargeTracker:
         Passed to :class:`~wavesim_solver.particles.tracking.Tracker`.
     """
 
-    def __init__(self, electrostatics, species, emitters, fields=(),
+    def __init__(self, electrostatics, emitters, fields=(),
                  monitors=(), *, boundary="ground", self_magnetic=True,
                  magnetic_boundary="dirichlet", relaxation=0.3,
                  tolerance=1e-3, max_iterations=50, es_rtol=1e-10,
@@ -368,7 +373,6 @@ class SpaceChargeTracker:
             raise ValueError("relaxation must be in (0, 1]")
         self.es = electrostatics
         self.grid = electrostatics.grid
-        self.species = species
         self.emitters = list(emitters)
         self.fields = list(fields)
         self.monitors = list(monitors)
@@ -401,18 +405,18 @@ class SpaceChargeTracker:
         for it in range(1, self.max_iterations + 1):
             for e in self.emitters:
                 if hasattr(e, "update"):
-                    e.update(sol, self.species, alpha)
-            deposit = TrajectoryDeposit(self.grid, self.species)
+                    e.update(sol, alpha)
+            deposit = TrajectoryDeposit(self.grid)
             providers = [GridField.from_electrostatic(sol)] + self.fields
             if B_self is not None:
                 providers.append(GridField(self.grid, B=B_self))
-            tracker = Tracker(self.grid, self.species, providers, self.emitters,
+            tracker = Tracker(self.grid, providers, self.emitters,
                               self.monitors, observers=[deposit],
                               **self.tracker_options)
             result = tracker.run()
             for e in self.emitters:
                 if hasattr(e, "layers"):
-                    deposit.layer(*e.layers())
+                    deposit.layer(*e.layers(), np.sign(e.species.charge))
             rho_new, J_new = deposit.density()
 
             current = result.emitted_current

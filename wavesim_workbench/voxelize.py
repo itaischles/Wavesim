@@ -2685,8 +2685,7 @@ def build_job_from_document(doc, steps=None, fmax=30.0e9, progress=None,
             # The same field, then a beam through it: the capacitance matrix
             # is not what this run is for.
             spec["electrostatic"]["capacitance"] = False
-            cell_mm = min(float(dx), float(dy), float(dz)) * _MM_PER_M
-            spec.update(particles_mod.job_spec(sim, vox, cell_mm))
+            spec.update(particles_mod.job_spec(sim, vox, _node_axes_mm(vox)))
     elif static:
         spec.update(_magnetostatic_spec(sim, dom, vox, monitors))
     return spec, vox["arrays"]

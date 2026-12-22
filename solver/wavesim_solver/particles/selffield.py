@@ -127,9 +127,8 @@ class TrajectoryDeposit:
     observer. Particle weights must be currents (A).
     """
 
-    def __init__(self, geometry, species):
+    def __init__(self, geometry):
         self.geometry = geometry
-        self.sign = float(np.sign(species.charge))
         shape = (geometry.Nx, geometry.Ny, geometry.Nz)
         self.charge = np.zeros(shape)
         self.current = tuple(np.zeros(shape) for _ in range(3))
@@ -140,7 +139,7 @@ class TrajectoryDeposit:
         mx = 0.5 * (x0 + particles.x)
         my = 0.5 * (y0 + particles.y)
         mz = 0.5 * (z0 + particles.z)
-        I = self.sign * particles.weight
+        I = float(np.sign(particles.species.charge)) * particles.weight
         (cx, cy, cz) = self._coords
         args = (cx, cx.size, cy, cy.size, cz, cz.size, mx, my, mz)
         _deposit(*args, I * dt, moved, self.charge)
@@ -156,19 +155,20 @@ class TrajectoryDeposit:
     #: Sub-segments an emission layer's charge is spread over.
     LAYER_SAMPLES = 8
 
-    def layer(self, start, end, current, transit) -> None:
+    def layer(self, start, end, current, transit, sign) -> None:
         """Deposit emission layers: segments crossed in ``transit`` seconds.
 
-        Each carries the charge ``current·transit``, spread along the segment
-        as in a Child-Langmuir layer, where the charge between the surface and
-        a fraction ``s`` of the way across is ``s^(1/3)`` of the whole; and the
-        current element ``current·(end − start)``.
+        Each carries the charge ``sign·current·transit`` (``sign`` that of
+        the species' charge), spread along the segment as in a Child-Langmuir
+        layer, where the charge between the surface and a fraction ``s`` of
+        the way across is ``s^(1/3)`` of the whole; and the current element
+        ``sign·current·(end − start)``.
         """
         start = np.asarray(start, dtype=np.float64).reshape(-1, 3)
         if start.shape[0] == 0:
             return
         end = np.asarray(end, dtype=np.float64).reshape(-1, 3)
-        current = self.sign * np.asarray(current, dtype=np.float64)
+        current = float(sign) * np.asarray(current, dtype=np.float64)
         q = current * np.asarray(transit, dtype=np.float64)
         n = self.LAYER_SAMPLES
         edges = np.linspace(0.0, 1.0, n + 1)

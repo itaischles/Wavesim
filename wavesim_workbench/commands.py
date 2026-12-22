@@ -1153,8 +1153,9 @@ if _GUI_AVAILABLE:
         pt = summary.get("particles")
         if pt:
             lines = [grid_line,
-                     "Species: {}".format((pt.get("species") or {}).get(
-                         "name", "?")),
+                     "Species: {}".format(", ".join(sorted({
+                         (e.get("species") or {}).get("name", "?")
+                         for e in pt.get("emitters") or []})) or "?"),
                      "Emitted: {:.6g} A in {} trajectories".format(
                          float(pt.get("emitted_current", 0.0)),
                          pt.get("n_trajectories", 0))]

@@ -133,12 +133,14 @@ class HitLog:
 
     ``part`` is the ``grid.pec_id`` of the metal hit (``0`` for unnamed metal),
     or a negative :data:`FACE_CODES` entry for a particle that left the box.
+    The kinetic energy and the charge magnitude ``abs_q`` are taken when the
+    hit is logged, so one log holds hits of several species.
     """
 
-    _FIELDS = ("id", "part", "x", "y", "z", "ux", "uy", "uz", "weight", "t")
+    _FIELDS = ("id", "part", "x", "y", "z", "ux", "uy", "uz", "weight", "t",
+               "ekin_eV", "abs_q")
 
-    def __init__(self, species, part_names):
-        self.species = species
+    def __init__(self, part_names):
         self.part_names = dict(part_names)
         self._chunks = []
 
@@ -149,15 +151,13 @@ class HitLog:
         return sum(c["id"].size for c in self._chunks)
 
     def arrays(self) -> dict:
-        """All hits as one dict of equal-length arrays (plus ``ekin_eV``)."""
+        """All hits as one dict of equal-length arrays."""
         out = {}
         for name in self._FIELDS:
             parts = [c[name] for c in self._chunks]
             out[name] = (np.concatenate(parts) if parts
                          else np.zeros(0, dtype=np.int64 if name in ("id", "part")
                                        else np.float64))
-        out["ekin_eV"] = kinetic_energy_from_u(
-            self.species, out["ux"], out["uy"], out["uz"])
         return out
 
     def name_of(self, part: int) -> str:
@@ -180,7 +180,7 @@ class HitLog:
         second, each with its kinetic energy: ``P = I·E_kin[eV]·e/|q|``.
         """
         a = self.arrays()
-        per_hit = a["weight"] * a["ekin_eV"] * Q_E / abs(self.species.charge)
+        per_hit = a["weight"] * a["ekin_eV"] * Q_E / a["abs_q"]
         return {self.name_of(int(part)): float(per_hit[a["part"] == part].sum())
                 for part in np.unique(a["part"])}
 
@@ -188,7 +188,7 @@ class HitLog:
 class Walls:
     """Stops particles at the field box and in metal, and logs the hits."""
 
-    def __init__(self, grid, species, metal: bool = True):
+    def __init__(self, grid, metal: bool = True):
         self.grid = grid
         box = field_box(grid)
         self._lo = np.array([b[0] for b in box])
@@ -205,7 +205,7 @@ class Walls:
                         if pec_id is not None else np.zeros(shape if self._has_metal
                                                             else (1, 1, 1), np.int32))
         names = {pid: name for name, pid in (grid.pec_names or {}).items()}
-        self.hits = HitLog(species, names)
+        self.hits = HitLog(names)
 
     def in_metal(self, x, y, z) -> np.ndarray:
         """Whether each point lies in a metal cell."""
@@ -269,13 +269,16 @@ class Walls:
         """Record the stopped particles ``idx`` in :attr:`hits`, as they are now."""
         if len(idx) == 0:
             return
+        ux, uy, uz = (particles.ux[idx].copy(), particles.uy[idx].copy(),
+                      particles.uz[idx].copy())
         self.hits._append(
             id=particles.id[idx], part=np.asarray(target, dtype=np.int64),
             x=particles.x[idx].copy(), y=particles.y[idx].copy(),
-            z=particles.z[idx].copy(), ux=particles.ux[idx].copy(),
-            uy=particles.uy[idx].copy(), uz=particles.uz[idx].copy(),
+            z=particles.z[idx].copy(), ux=ux, uy=uy, uz=uz,
             weight=particles.weight[idx].copy(),
-            t=np.asarray(t_hit, dtype=np.float64).copy())
+            t=np.asarray(t_hit, dtype=np.float64).copy(),
+            ekin_eV=kinetic_energy_from_u(particles.species, ux, uy, uz),
+            abs_q=np.full(ux.size, abs(particles.species.charge)))
 
     def stop(self, particles, x0, y0, z0, t, dt) -> np.ndarray:
         """:meth:`find` then :meth:`log`, the hit time interpolated along the step.

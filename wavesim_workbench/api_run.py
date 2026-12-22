@@ -152,7 +152,7 @@ def load_results(doc=None, workdir=None):
     pt = summary.get("particles")
     if pt:
         brief["particles"] = {k: pt.get(k) for k in (
-            "species", "emitted_current", "current_by_target",
+            "emitters", "emitted_current", "current_by_target",
             "power_by_target", "n_trajectories", "n_unfinished",
             "unfinished_current", "space_charge", "converged", "iterations")}
         brief["particles"]["monitors"] = [

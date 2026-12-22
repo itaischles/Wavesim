@@ -99,13 +99,13 @@ class ParticleSet:
 
     _ARRAYS = ("x", "y", "z", "ux", "uy", "uz", "weight", "alive", "id")
 
-    def __init__(self, species: Species):
+    def __init__(self, species: Species, first_id: int = 0):
         self.species = species
         for name in self._ARRAYS[:7]:
             setattr(self, name, np.zeros(0))
         self.alive = np.zeros(0, dtype=np.bool_)
         self.id = np.zeros(0, dtype=np.int64)
-        self._next_id = 0
+        self._next_id = int(first_id)
 
     @property
     def n(self) -> int:

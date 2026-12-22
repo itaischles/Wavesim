@@ -7,14 +7,15 @@ adds the magnetic field of any Set Current loops, and tracks a steady beam
 through them, iterated to self-consistency with its own space charge. This
 module holds what that mode adds to the document:
 
-* **Particle Source** -- one or more faces of the model that emit, with an
-  emission model: a fixed current, the space-charge limit (Child-Langmuir),
-  thermionic emission or field emission. A face of a PEC body emits along its
-  outward normal; ``Reverse`` turns it round.
+* **Particle Source** -- one or more faces of the model that emit a species
+  (electrons, protons or ions; sources of different species share a run),
+  with an emission model: a fixed current, the space-charge limit
+  (Child-Langmuir), thermionic emission or field emission. A face of a PEC
+  body emits along its outward normal; ``Reverse`` turns it round.
 * **Particle Monitor** -- a plane, or a disc of it, recording every particle
   that crosses it (where, with what energy, carrying what current).
-* The **settings** on the Simulation (group *Particle tracking*): the species,
-  whether space charge and the beam's own magnetic field are included, and how
+* The **settings** on the Simulation (group *Particle tracking*): whether
+  space charge and the beam's own magnetic field are included, and how
   the self-consistent iteration converges. The Simulation panel edits them.
 
 Importing this module registers ``Wavesim_AddParticleSource`` and
@@ -50,8 +51,10 @@ _M_E = 9.1093837015e-31
 _M_P = 1.67262192369e-27
 _AMU = 1.66053906660e-27
 
-# Colours: the source amber of the sources group, the monitor teal.
+# Colours: the source amber of the sources group (its start points darker so
+# they show on a grey face), the monitor teal.
 _SOURCE_COLOR = (0.878, 0.569, 0.184)
+_START_POINT_COLOR = (0.55, 0.25, 0.02)
 _MONITOR_COLOR = (0.310, 0.725, 0.647)
 
 
@@ -59,18 +62,10 @@ _MONITOR_COLOR = (0.310, 0.725, 0.647)
 # Run settings on the Simulation
 # --------------------------------------------------------------------------- #
 
-SPECIES_LABELS = ["Electron", "Proton", "Ion"]
 _SETTINGS_GROUP = "Particle tracking"
 
 # name: (type, default, doc)
 _SETTINGS = (
-    ("ParticleSpecies", "App::PropertyEnumeration", SPECIES_LABELS,
-     "What is tracked. 'Ion' uses IonChargeState and IonMassAmu."),
-    ("IonChargeState", "App::PropertyInteger", 1,
-     "Ion species only: the charge in elementary charges (negative for a "
-     "negative ion)."),
-    ("IonMassAmu", "App::PropertyFloat", 1.0,
-     "Ion species only: the mass in atomic mass units."),
     ("SpaceCharge", "App::PropertyBool", True,
      "Include the beam's own space charge: the beam and the field are "
      "iterated until they agree (Gun iteration). Off, the beam is tracked "
@@ -124,22 +119,6 @@ def write_settings(sim, **values):
             setattr(sim, name, value)
 
 
-def species_spec(sim):
-    """``{"name", "charge", "mass"}`` (C, kg) of the species *sim* tracks."""
-    ensure_settings(sim)
-    label = str(sim.ParticleSpecies)
-    if label == "Proton":
-        return {"name": "proton", "charge": _Q_E, "mass": _M_P}
-    if label == "Ion":
-        z = int(sim.IonChargeState)
-        if z == 0:
-            raise ValueError("an ion with charge state 0 is not deflected by "
-                             "any field; set IonChargeState on the Simulation")
-        return {"name": "ion {:+d}".format(z), "charge": z * _Q_E,
-                "mass": float(sim.IonMassAmu) * _AMU}
-    return {"name": "electron", "charge": -_Q_E, "mass": _M_E}
-
-
 def settings_spec(sim):
     """The run settings of the ``particles`` block of job.json."""
     ensure_settings(sim)
@@ -157,6 +136,9 @@ def settings_spec(sim):
 # --------------------------------------------------------------------------- #
 # Particle Source
 # --------------------------------------------------------------------------- #
+
+SPECIES_LABELS = ["Electron", "Proton", "Ion"]
+_ION_PROPS = ("IonChargeState", "IonMassAmu")
 
 MODEL_LABELS = ["Fixed current", "Space-charge limited", "Thermionic",
                 "Field emission (Fowler-Nordheim)"]
@@ -177,15 +159,18 @@ class ParticleSourceObject:
 
     Properties (group *Particle Source*):
         ``Faces``            -- the emitting faces (links to body sub-elements).
+        ``Species``          -- one of :data:`SPECIES_LABELS`; an ``Ion`` has
+                                ``IonChargeState`` (e) and ``IonMassAmu``.
         ``EmissionModel``    -- one of :data:`MODEL_LABELS`.
         ``Current``          -- A, the fixed-current model's total.
         ``Temperature``      -- K, thermionic.
         ``WorkFunction``     -- eV, thermionic and field emission.
         ``FieldEnhancement`` -- the field emitter's beta.
         ``StartEnergy``      -- eV, the kinetic energy particles start with.
-        ``Subdivisions``     -- each surface triangle splits into n^2 beamlets.
-        ``ConeHalfAngle``    -- deg; with ``ConeRings`` > 0 every beamlet
-                                spreads over a cone of directions.
+        ``StartPointsPerCell`` -- start points per square of the local grid
+                                cell, spread evenly over the faces.
+        ``ConeHalfAngle``    -- deg; with ``ConeRings`` > 0 every start
+                                point emits over a cone of directions.
         ``ConeRings``        -- rings of directions in that cone (0: none).
         ``Reverse``          -- emit against the face's outward normal.
     """
@@ -211,6 +196,16 @@ class ParticleSourceObject:
             obj.setEditorMode(_TYPE_PROP, 1)
         add("App::PropertyLinkSubList", "Faces",
             "The faces particles are emitted from")
+        if add("App::PropertyEnumeration", "Species",
+               "What the source emits. 'Ion' uses IonChargeState and "
+               "IonMassAmu."):
+            obj.Species = SPECIES_LABELS
+            obj.Species = SPECIES_LABELS[0]
+        add("App::PropertyInteger", "IonChargeState",
+            "Ion only: the charge in elementary charges (negative for a "
+            "negative ion)", 1)
+        add("App::PropertyFloat", "IonMassAmu",
+            "Ion only: the mass in atomic mass units", 1.0)
         if add("App::PropertyEnumeration", "EmissionModel",
                "How the emitted current is set"):
             obj.EmissionModel = MODEL_LABELS
@@ -227,9 +222,10 @@ class ParticleSourceObject:
             "exceeds the macroscopic one (tips, roughness)", 1.0)
         add("App::PropertyFloat", "StartEnergy",
             "Kinetic energy particles start with, in eV", 0.1)
-        add("App::PropertyInteger", "Subdivisions",
-            "Each surface triangle is split into Subdivisions^2 beamlets",
-            2)
+        add("App::PropertyFloat", "StartPointsPerCell",
+            "How many trajectories start per square of the local grid cell "
+            "(its smallest side) of emitting surface, spread evenly over it",
+            1.0)
         add("App::PropertyFloat", "ConeHalfAngle",
             "Half-angle in degrees of a cone of emission directions around "
             "the normal (used when ConeRings > 0)", 0.0)
@@ -245,7 +241,7 @@ class ParticleSourceObject:
         self._ensure(obj)
 
     def onChanged(self, obj, prop):
-        if prop == "EmissionModel":
+        if prop in ("EmissionModel", "Species"):
             sync_model_editor_modes(obj)
 
     def execute(self, obj):
@@ -268,11 +264,31 @@ def emission_model(obj):
 
 
 def sync_model_editor_modes(obj):
-    """Hide the model parameters the chosen emission model does not read."""
+    """Hide the parameters the chosen emission model and species do not read."""
     used = _MODEL_PROPS.get(emission_model(obj), ())
     for name in _MODEL_ONLY:
         if hasattr(obj, name):
             obj.setEditorMode(name, 0 if name in used else 2)
+    ion = str(getattr(obj, "Species", "")) == "Ion"
+    for name in _ION_PROPS:
+        if hasattr(obj, name):
+            obj.setEditorMode(name, 0 if ion else 2)
+
+
+def species_spec(obj):
+    """``{"name", "charge", "mass"}`` (C, kg) of what source *obj* emits."""
+    label = str(getattr(obj, "Species", "Electron"))
+    if label == "Proton":
+        return {"name": "proton", "charge": _Q_E, "mass": _M_P}
+    if label == "Ion":
+        z = int(obj.IonChargeState)
+        if z == 0:
+            raise ValueError("particle source '{}': an ion with charge state 0 "
+                             "is not deflected by any field; set its "
+                             "IonChargeState".format(obj.Label))
+        return {"name": "ion {:+d} ({:g} u)".format(z, float(obj.IonMassAmu)),
+                "charge": z * _Q_E, "mass": float(obj.IonMassAmu) * _AMU}
+    return {"name": "electron", "charge": -_Q_E, "mass": _M_E}
 
 
 def is_particle_source(obj):
@@ -321,56 +337,269 @@ def source_faces(obj):
     return out
 
 
-def tessellate_faces(obj, tolerance_mm):
-    """``(vertices_mm, triangles, area_mm2)`` of *obj*'s faces.
+# Start points are a blue-noise sample of the faces: candidates covering a
+# face densely are taken in a fixed shuffled order, each kept only if no kept
+# point lies within the spacing r. That leaves about this many points per r²
+# on flat and curved faces alike, which sets r from the density asked for.
+_POINTS_PER_R2 = 0.62
+# Candidates: a mesh with edges of _CANDIDATE_EDGE·r, each triangle split
+# into _CANDIDATE_SPLIT² similar ones whose centres are the candidates.
+_CANDIDATE_EDGE = 2.0
+_CANDIDATE_SPLIT = 4
+# Above this many start points per source, the export warns that tracking
+# will be slow.
+_MANY_START_POINTS = 20000
+# The source panel redraws as values change only below this many start
+# points; sampling takes about 0.15 s per 1000.
+_LIVE_PREVIEW_POINTS = 10000
 
-    Each triangle is wound so its right-hand normal is the face's outward
-    normal (or the inward one with ``Reverse``): a tessellation follows the
-    surface's own parametrisation, which need not agree with the solid's
-    orientation, so the winding is checked triangle by triangle against the
-    face's normal at the triangle's centre.
+
+def start_points_per_cell(obj):
+    return max(float(getattr(obj, "StartPointsPerCell", 1.0)), 1.0e-3)
+
+
+def spacing_for_density(cell_mm, per_cell):
+    """Spacing (mm) of start points that gives *per_cell* per *cell_mm*²."""
+    return float(cell_mm) * math.sqrt(_POINTS_PER_R2
+                                      / max(float(per_cell), 1.0e-6))
+
+
+def local_cell_mm(nodes_mm, box):
+    """The smallest grid spacing (mm) at a face with bounding box *box* (mm).
+
+    *nodes_mm* is ``(x, y, z)``: the grid's node coordinates in world mm.
+    Only the axes the face extends along count, and only the cells its box
+    overlaps: a flat cathode in z is sampled by its cells' x and y sides, not
+    by a z spacing refined to resolve the gap in front of it.
     """
-    verts, tris = [], []
-    area = 0.0
-    sign = -1.0 if bool(getattr(obj, "Reverse", False)) else 1.0
-    for _body, _sub, face in source_faces(obj):
-        points, triangles = face.tessellate(max(tolerance_mm, 1.0e-4))
-        if not triangles:
+    spans = ((box.XMin, box.XMax), (box.YMin, box.YMax), (box.ZMin, box.ZMax))
+    along = [i for i, (lo, hi) in enumerate(spans) if hi - lo > 1.0e-6]
+    best = None
+    for i in along or range(3):
+        lo, hi = spans[i]
+        nodes = [float(v) for v in nodes_mm[i]]
+        cells = list(zip(nodes, nodes[1:]))
+        if not cells:
             continue
-        base = len(verts)
-        verts.extend((p.x, p.y, p.z) for p in points)
-        for i, j, k in triangles:
-            a, b, c = points[i], points[j], points[k]
-            n_tri = (b - a).cross(c - a)
-            if n_tri.Length <= 0.0:
-                continue
-            centre = (a + b + c) * (1.0 / 3.0)
+        widths = ([b - a for a, b in cells if b >= lo and a <= hi]
+                  or [b - a for a, b in cells])
+        width = min(widths)
+        best = width if best is None else min(best, width)
+    return best
+
+
+def _mesh_face(face, edge_mm):
+    """``(points, triangles)`` of *face* with edges of about *edge_mm*.
+
+    Netgen meshes the face, curved or trimmed, with points inside it; Mefisto
+    is the fallback, then the face's own tessellation.
+    """
+    edge = max(float(edge_mm), 1.0e-4)
+    try:
+        import MeshPart
+    except ImportError:
+        MeshPart = None
+    if MeshPart is not None:
+        netgen = {"Fineness": 2, "SecondOrder": 0, "Optimize": 1,
+                  "AllowQuad": 0}
+        for options in (netgen, {}):
             try:
-                u, v = face.Surface.parameter(centre)
-                n_face = face.normalAt(u, v)
+                mesh = MeshPart.meshFromShape(Shape=face, MaxLength=edge,
+                                              **options)
             except Exception:                              # noqa: BLE001
-                n_face = n_tri
-            if n_tri.dot(n_face) * sign < 0.0:
-                j, k = k, j
-            tris.append((base + i, base + j, base + k))
-            area += 0.5 * n_tri.Length
-    return verts, tris, area
+                continue
+            if mesh.CountFacets:
+                return mesh.Topology
+    return face.tessellate(0.05 * edge)
 
 
-def emitter_spec(obj, origin_m, tolerance_mm):
-    """The job.json ``particles.emitters`` entry for *obj*, or ``None``."""
-    verts, tris, _area = tessellate_faces(obj, tolerance_mm)
-    if not tris:
+def _candidates(face, spacing):
+    """Points covering *face* densely: the centres of the sub-triangles of a
+    mesh of it. They lie on the mesh's flat triangles; a kept point is moved
+    onto the surface afterwards."""
+    import numpy as np
+
+    points, triangles = _mesh_face(face, _CANDIDATE_EDGE * spacing)
+    if not triangles:
+        return []
+    v = np.array([(p.x, p.y, p.z) for p in points])[np.asarray(triangles)]
+    m = _CANDIDATE_SPLIT
+    bary = []
+    for i in range(m):
+        for j in range(m - i):
+            bary.append(((i + 1 / 3) / m, (j + 1 / 3) / m))
+            if i + j < m - 1:
+                bary.append(((i + 2 / 3) / m, (j + 2 / 3) / m))
+    s, w = np.array(bary).T
+    a, b, c = v[:, 0, None, :], v[:, 1, None, :], v[:, 2, None, :]
+    pts = (a * (1.0 - s - w)[None, :, None] + b * s[None, :, None]
+           + c * w[None, :, None]).reshape(-1, 3)
+    return [tuple(p) for p in pts.tolist()]
+
+
+def _sample_face(face, spacing):
+    """Points on *face* no two closer than *spacing* (mm), spread evenly.
+
+    The candidates are taken in a fixed shuffled order: the same face gives
+    the same points every time.
+    """
+    import random
+
+    cands = _candidates(face, spacing)
+    random.Random(0).shuffle(cands)
+    r2 = spacing * spacing
+    inv = 1.0 / spacing
+    floor = math.floor
+    cells = {}
+    kept = []
+    for p in cands:
+        i, j, k = floor(p[0] * inv), floor(p[1] * inv), floor(p[2] * inv)
+        near = False
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                for dk in (-1, 0, 1):
+                    for q in cells.get((i + di, j + dj, k + dk), ()):
+                        dx, dy, dz = p[0] - q[0], p[1] - q[1], p[2] - q[2]
+                        if dx * dx + dy * dy + dz * dz < r2:
+                            near = True
+                            break
+                    if near:
+                        break
+                if near:
+                    break
+            if near:
+                break
+        if not near:
+            cells.setdefault((i, j, k), []).append(p)
+            kept.append(p)
+    return kept
+
+
+def sample_faces(obj, spacing_mm):
+    """``(points_mm, normals, areas_mm2)``: where *obj*'s trajectories start.
+
+    *spacing_mm* is the spacing, or a function of the face giving it. Each
+    point lies on its face, with the face's outward normal there (inward with
+    ``Reverse``), and stands for an equal share of its face's area.
+    """
+    sign = -1.0 if bool(getattr(obj, "Reverse", False)) else 1.0
+    pts, nrm, areas = [], [], []
+    for _body, _sub, face in source_faces(obj):
+        spacing = spacing_mm(face) if callable(spacing_mm) else spacing_mm
+        kept = _sample_face(face, max(float(spacing), 1.0e-4))
+        if not kept:
+            continue
+        share = face.Area / len(kept)
+        for x, y, z in kept:
+            p = FreeCAD.Vector(x, y, z)
+            try:
+                u, v = face.Surface.parameter(p)
+                n = face.normalAt(u, v)
+                p = face.valueAt(u, v)
+            except Exception:                              # noqa: BLE001
+                continue
+            pts.append((p.x, p.y, p.z))
+            nrm.append((sign * n.x, sign * n.y, sign * n.z))
+            areas.append(share)
+    return pts, nrm, areas
+
+
+def owner_simulation(obj):
+    """The Simulation holding *obj* (in its Sources group), or ``None``."""
+    from wavesim_workbench import domain as domain_mod
+
+    level = [obj]
+    for _depth in range(3):
+        level = [p for o in level for p in getattr(o, "InList", [])]
+        for parent in level:
+            if (hasattr(parent, "Group")
+                    and domain_mod.find_domain(parent) is not None):
+                return parent
+    return None
+
+
+def grid_nodes_mm(obj, source=None):
+    """World-mm grid nodes per axis of *obj*'s simulation, from its Domain.
+
+    Before the Domain is sized (no body has a material yet) the nodes are a
+    uniform lattice of the Domain's cell size over the faces of *source*
+    (default *obj*), so the start points can be previewed anyway. ``None``
+    without a Domain.
+    """
+    from wavesim_workbench import domain as domain_mod
+
+    dom = domain_mod.find_domain(owner_simulation(obj))
+    if dom is None:
+        return None
+    nodes = domain_mod.node_coords_mm(dom)
+    if all(len(axis) >= 2 for axis in nodes):
+        return nodes
+    box = FreeCAD.BoundBox()
+    for _body, _sub, face in source_faces(source if source is not None
+                                          else obj):
+        box.add(face.BoundBox)
+    if not box.isValid():
+        return None
+    out = []
+    for lo, hi, d in zip((box.XMin, box.YMin, box.ZMin),
+                         (box.XMax, box.YMax, box.ZMax),
+                         domain_mod.cell_sizes_m(dom)):
+        d *= _MM_PER_M
+        if d <= 0.0:
+            return None
+        n = int(math.ceil((hi - lo) / d)) + 1
+        out.append([lo + i * d for i in range(n + 1)])
+    return tuple(out)
+
+
+def start_points(obj, nodes_mm):
+    """``(points_mm, normals, areas_mm2)``: the start points of *obj*.
+
+    ``StartPointsPerCell`` points per square of each face's local cell
+    (*nodes_mm*: the grid's world-mm node coordinates per axis), spread
+    evenly. The job and the 3D view use the same points.
+    """
+    per_cell = start_points_per_cell(obj)
+
+    def spacing(face):
+        cell = local_cell_mm(nodes_mm, face.BoundBox)
+        if cell is None:
+            cell = math.sqrt(face.Area)
+        return spacing_for_density(cell, per_cell)
+
+    return sample_faces(obj, spacing)
+
+
+def estimated_start_points(obj, nodes_mm):
+    """About how many start points :func:`start_points` gives, without
+    sampling."""
+    per_cell = start_points_per_cell(obj)
+    total = 0.0
+    for _body, _sub, face in source_faces(obj):
+        cell = local_cell_mm(nodes_mm, face.BoundBox)
+        if cell:
+            total += per_cell * face.Area / cell ** 2
+    return int(round(total))
+
+
+def emitter_spec(obj, origin_m, nodes_mm):
+    """The job.json ``particles.emitters`` entry for *obj*, or ``None``.
+
+    *nodes_mm* are the job grid's node coordinates per axis, in world mm.
+    """
+    pts, nrm, areas = start_points(obj, nodes_mm)
+    if not pts:
         return None
     model = emission_model(obj)
     spec = {
         "name": str(obj.Label),
         "model": model,
-        "vertices": [[x / _MM_PER_M - origin_m[0], y / _MM_PER_M - origin_m[1],
-                      z / _MM_PER_M - origin_m[2]] for x, y, z in verts],
-        "triangles": [list(t) for t in tris],
+        "species": species_spec(obj),
+        "points": [[x / _MM_PER_M - origin_m[0], y / _MM_PER_M - origin_m[1],
+                    z / _MM_PER_M - origin_m[2]] for x, y, z in pts],
+        "normals": [list(n) for n in nrm],
+        "areas": [a / _MM_PER_M ** 2 for a in areas],
         "energy_eV": max(float(obj.StartEnergy), 0.0),
-        "subdivisions": max(int(obj.Subdivisions), 1),
         "half_angle_deg": max(float(obj.ConeHalfAngle), 0.0),
         "n_cone": max(int(obj.ConeRings), 0),
     }
@@ -386,15 +615,18 @@ def emitter_spec(obj, origin_m, tolerance_mm):
 
 
 def describe_source(obj):
-    """Short text for the tree label: model and its main number."""
+    """Short text for the tree label: species, model and its main number."""
+    species = str(getattr(obj, "Species", "Electron")).lower() + "s"
     model = emission_model(obj)
     if model == "fixed":
-        return "{:g} A".format(float(obj.Current))
-    if model == "thermionic":
-        return "thermionic, {:g} K".format(float(obj.Temperature))
-    if model == "fowler_nordheim":
-        return "field emission"
-    return "space-charge limited"
+        what = "{:g} A".format(float(obj.Current))
+    elif model == "thermionic":
+        what = "thermionic, {:g} K".format(float(obj.Temperature))
+    elif model == "fowler_nordheim":
+        what = "field emission"
+    else:
+        what = "space-charge limited"
+    return "{}, {}".format(species, what)
 
 
 def auto_source_label(obj):
@@ -524,13 +756,14 @@ def create_monitor(doc, sim):
 # job.json
 # --------------------------------------------------------------------------- #
 
-def job_spec(sim, vox, cell_mm):
+def job_spec(sim, vox, nodes_mm):
     """The job.json keys that turn an electrostatic spec into particle tracking.
 
     Layered on top of the electrostatic keys (the field is the same field):
     ``mode``, the ``particles`` block and, when the document has Set Current
     loops, a ``magnetostatic`` block carrying them for the external magnetic
-    field. *cell_mm* sets the tessellation tolerance of the emitting faces.
+    field. *nodes_mm* are the grid's node coordinates per axis (world mm),
+    which set the density of the emitting faces' start points.
     """
     from wavesim_workbench import current_loop as loop_mod
     from wavesim_workbench import current_port as port_mod
@@ -539,23 +772,30 @@ def job_spec(sim, vox, cell_mm):
     from wavesim_workbench.commands import MODE_PARTICLES
 
     origin_m = vox["origin_m"]
-    tol = max(0.05 * float(cell_mm), 1.0e-3)
     emitters = []
     for src in find_sources(sim):
-        spec = emitter_spec(src, origin_m, tol)
+        spec = emitter_spec(src, origin_m, nodes_mm)
         if spec is None:
             FreeCAD.Console.PrintWarning(
                 "Wavesim: particle source '{}' has no face to emit from; it is "
                 "skipped. Select faces in the 3D view and use Add Particle "
                 "Source, or edit its Faces.\n".format(src.Label))
             continue
+        n = len(spec["points"])
+        FreeCAD.Console.PrintMessage(
+            "Wavesim: particle source '{}' starts {} trajectories.\n".format(
+                src.Label, n))
+        if n > _MANY_START_POINTS:
+            FreeCAD.Console.PrintWarning(
+                "Wavesim: particle source '{}' has {} start points; tracking "
+                "will be slow. Lower its StartPointsPerCell.\n".format(
+                    src.Label, n))
         emitters.append(spec)
     if not emitters:
         FreeCAD.Console.PrintWarning(
             "Wavesim: no particle source with a face to emit from: the run "
             "has nothing to track.\n")
     particles = {
-        "species": species_spec(sim),
         "emitters": emitters,
         "monitors": [monitor_spec(m, origin_m) for m in find_monitors(sim)],
     }
@@ -642,22 +882,6 @@ if _GUI_AVAILABLE:
             box = QtWidgets.QGroupBox("Particle tracking")
             form = QtWidgets.QFormLayout(box)
 
-            self._species = QtWidgets.QComboBox()
-            self._species.addItems(SPECIES_LABELS)
-            self._species.setCurrentText(str(sim.ParticleSpecies))
-            form.addRow("Species:", self._species)
-            self._charge = QtWidgets.QSpinBox()
-            self._charge.setRange(-100, 100)
-            self._charge.setValue(int(sim.IonChargeState))
-            self._charge.setToolTip("Ion charge in elementary charges")
-            form.addRow("Ion charge state:", self._charge)
-            self._mass = QtWidgets.QDoubleSpinBox()
-            self._mass.setRange(1.0e-3, 1.0e6)
-            self._mass.setDecimals(4)
-            self._mass.setSuffix(" amu")
-            self._mass.setValue(float(sim.IonMassAmu))
-            form.addRow("Ion mass:", self._mass)
-
             self._space_charge = QtWidgets.QCheckBox(
                 "Space charge (iterate beam and field to agreement)")
             self._space_charge.setChecked(bool(sim.SpaceCharge))
@@ -704,21 +928,9 @@ if _GUI_AVAILABLE:
             form.addRow("Trajectories shown:", self._tracks)
 
             self._form = form
-            self._species.currentTextChanged.connect(self._on_species)
             self._space_charge.toggled.connect(self._on_space_charge)
-            self._on_species(self._species.currentText())
             self._on_space_charge(self._space_charge.isChecked())
             self.widget = box
-
-        def _row(self, widget, visible):
-            widget.setVisible(visible)
-            label = self._form.labelForField(widget)
-            if label is not None:
-                label.setVisible(visible)
-
-        def _on_species(self, label):
-            self._row(self._charge, label == "Ion")
-            self._row(self._mass, label == "Ion")
 
         def _on_space_charge(self, on):
             for w in (self._self_b, self._relax, self._tol, self._iters):
@@ -726,9 +938,6 @@ if _GUI_AVAILABLE:
 
         def values(self):
             return {
-                "ParticleSpecies": self._species.currentText(),
-                "IonChargeState": self._charge.value(),
-                "IonMassAmu": self._mass.value(),
                 "SpaceCharge": self._space_charge.isChecked(),
                 "BeamMagneticField": self._self_b.isChecked(),
                 "Relaxation": self._relax.value(),
@@ -743,7 +952,19 @@ if _GUI_AVAILABLE:
     # ----------------------------------------------------------------- #
 
     class ParticleSourceViewProvider:
-        """Draws a Particle Source as short arrows along its emission normals."""
+        """Draws what a Particle Source emits.
+
+        Arrows show the initial direction of motion at a sample of the start
+        points (about 60): along the emission normal, and, with a cone
+        (``ConeRings`` > 0), the cone's edge as a fan of rays. Their length is
+        only a drawing scale. Display mode *Start points* adds a dot at every
+        point a trajectory starts from.
+        """
+
+        #: Arrows drawn, at most.
+        ARROWS = 60
+        #: Rays drawing a cone's edge.
+        CONE_RAYS = 8
 
         def __init__(self, vobj):
             vobj.Proxy = self
@@ -752,67 +973,138 @@ if _GUI_AVAILABLE:
             from pivy import coin
 
             self.Object = vobj.Object
-            root = coin.SoSeparator()
+            self._preview = None
+
+            arrows = coin.SoSeparator()
             color = coin.SoBaseColor()
             color.rgb.setValue(*_SOURCE_COLOR)
-            root.addChild(color)
+            arrows.addChild(color)
             style = coin.SoDrawStyle()
             style.lineWidth = 2
-            root.addChild(style)
+            arrows.addChild(style)
             self._coords = coin.SoCoordinate3()
-            root.addChild(self._coords)
+            arrows.addChild(self._coords)
             self._lines = coin.SoIndexedLineSet()
-            root.addChild(self._lines)
-            vobj.addDisplayMode(root, "Arrows")
+            arrows.addChild(self._lines)
+
+            dots = coin.SoSeparator()
+            dot_color = coin.SoBaseColor()
+            dot_color.rgb.setValue(*_START_POINT_COLOR)
+            dots.addChild(dot_color)
+            dot_style = coin.SoDrawStyle()
+            dot_style.pointSize = 4
+            dots.addChild(dot_style)
+            self._start_coords = coin.SoCoordinate3()
+            dots.addChild(self._start_coords)
+            dots.addChild(coin.SoPointSet())
+
+            with_dots = coin.SoSeparator()
+            with_dots.addChild(dots)
+            with_dots.addChild(arrows)
+            vobj.addDisplayMode(arrows, "Arrows")
+            vobj.addDisplayMode(with_dots, "Start points")
             self._rebuild()
 
+        def _source(self):
+            """What is drawn: the panel's unapplied values while it previews
+            them, else the object."""
+            preview = getattr(self, "_preview", None)
+            return preview if preview is not None else self.Object
+
+        def preview(self, source, redraw=True):
+            """Draw *source* (the panel's values: ``Faces``, ``Reverse``,
+            ``StartPointsPerCell``, ``ConeHalfAngle``, ``ConeRings``) instead
+            of the object; ``None`` goes back to the object."""
+            self._preview = source
+            if redraw:
+                self._rebuild()
+
+        def _points(self, source):
+            """``(points, normals, exact)``: the start points the job will
+            use when the grid is known (``exact``), else an even sample of
+            about :attr:`ARROWS` points for the arrows alone."""
+            nodes = grid_nodes_mm(self.Object, source)
+            if nodes is not None:
+                pts, nrm, _a = start_points(source, nodes)
+                return pts, nrm, True
+            area = sum(f.Area for _b, _s, f in source_faces(source))
+            if area <= 0.0:
+                return [], [], False
+            spacing = math.sqrt(_POINTS_PER_R2 * area / self.ARROWS)
+            pts, nrm, _a = sample_faces(source, spacing)
+            return pts, nrm, False
+
         def _rebuild(self):
-            obj = getattr(self, "Object", None)
-            if obj is None:
+            if getattr(self, "Object", None) is None:
                 return
+            source = self._source()
             try:
-                verts, tris, _area = tessellate_faces(obj, 0.5)
-            except Exception:                               # noqa: BLE001
-                verts, tris = [], []
-            pts, idx = [], []
-            if tris:
-                vs = [FreeCAD.Vector(*v) for v in verts]
+                pts, nrm, exact = self._points(source)
+            except Exception as exc:                        # noqa: BLE001
+                FreeCAD.Console.PrintWarning(
+                    "Wavesim: could not place the start points of '{}': "
+                    "{}\n".format(self.Object.Label, exc))
+                pts, nrm, exact = [], [], False
+            self._draw_arrows(source, pts, nrm)
+            self._start_coords.point.setNum(0)
+            if exact and pts:
+                self._start_coords.point.setValues(0, len(pts), pts)
+
+        def _draw_arrows(self, source, pts, nrm):
+            out, idx = [], []
+            if pts:
                 box = FreeCAD.BoundBox()
-                for v in vs:
-                    box.add(v)
+                for p in pts:
+                    box.add(FreeCAD.Vector(*p))
                 length = max(0.15 * box.DiagonalLength, 0.5)
-                step = max(1, len(tris) // 60)
-                for t in tris[::step]:
-                    a, b, c = (vs[i] for i in t)
-                    centre = (a + b + c) * (1.0 / 3.0)
-                    n = (b - a).cross(c - a)
+                head = 0.25 * length
+                half = math.radians(float(getattr(source, "ConeHalfAngle",
+                                                  0.0)))
+                cone = int(getattr(source, "ConeRings", 0)) > 0 and half > 0.0
+                step = max(1, -(-len(pts) // self.ARROWS))
+                for p, n in list(zip(pts, nrm))[::step]:
+                    c = FreeCAD.Vector(*p)
+                    n = FreeCAD.Vector(*n)
                     if n.Length <= 0.0:
                         continue
                     n.normalize()
-                    tip = centre + n * length
                     side = n.cross(FreeCAD.Vector(1, 0, 0))
                     if side.Length < 1e-6:
                         side = n.cross(FreeCAD.Vector(0, 1, 0))
                     side.normalize()
-                    head = 0.25 * length
-                    base = len(pts)
-                    pts.extend([centre, tip, tip - n * head + side * head * 0.5,
+                    other = n.cross(side)
+                    tip = c + n * length
+                    base = len(out)
+                    out.extend([c, tip, tip - n * head + side * head * 0.5,
                                 tip - n * head - side * head * 0.5])
                     idx.extend([base, base + 1, -1, base + 2, base + 1,
                                 base + 3, -1])
+                    if not cone:
+                        continue
+                    ring = []
+                    for k in range(self.CONE_RAYS):
+                        phi = 2.0 * math.pi * k / self.CONE_RAYS
+                        d = (n * math.cos(half)
+                             + (side * math.cos(phi) + other * math.sin(phi))
+                             * math.sin(half))
+                        out.append(c + d * (0.8 * length))
+                        ring.append(len(out) - 1)
+                        idx.extend([base, ring[-1], -1])
+                    idx.extend(ring + [ring[0], -1])
             self._coords.point.setNum(0)
             self._lines.coordIndex.setNum(0)
-            if pts:
-                self._coords.point.setValues(0, len(pts),
-                                             [(p.x, p.y, p.z) for p in pts])
+            if out:
+                self._coords.point.setValues(0, len(out),
+                                             [(p.x, p.y, p.z) for p in out])
                 self._lines.coordIndex.setValues(0, len(idx), idx)
 
         def updateData(self, obj, prop):
-            if prop in ("Faces", "Reverse"):
+            if prop in ("Faces", "Reverse", "StartPointsPerCell",
+                        "ConeHalfAngle", "ConeRings"):
                 self._rebuild()
 
         def getDisplayModes(self, vobj):
-            return ["Arrows"]
+            return ["Arrows", "Start points"]
 
         def getDefaultDisplayMode(self):
             return "Arrows"
@@ -882,7 +1174,13 @@ if _GUI_AVAILABLE:
             self._rebuild()
 
         def _outline(self, obj):
-            n = FreeCAD.Vector(obj.Normal)
+            preview = getattr(self, "_preview", None)
+            if preview is not None:
+                center, normal, radius = preview
+            else:
+                center, normal = obj.Center, obj.Normal
+                radius = float(obj.Radius.Value)
+            n = FreeCAD.Vector(normal)
             if n.Length <= 0.0:
                 n = FreeCAD.Vector(0, 0, 1)
             n.normalize()
@@ -891,14 +1189,19 @@ if _GUI_AVAILABLE:
                 u = n.cross(FreeCAD.Vector(0, 1, 0))
             u.normalize()
             v = n.cross(u)
-            c = obj.Center
-            radius = float(obj.Radius.Value)
+            c = FreeCAD.Vector(center)
             if radius > 0.0:
                 return [c + (u * math.cos(t) + v * math.sin(t)) * radius
                         for t in (2 * math.pi * k / 48 for k in range(48))]
             h = 0.5 * float(obj.DisplaySize.Value)
             return [c + u * a * h + v * b * h
                     for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+        def preview(self, values):
+            """Draw ``(center, normal, radius)`` -- the panel's values --
+            instead of the object's; ``None`` goes back to the object."""
+            self._preview = values
+            self._rebuild()
 
         def _rebuild(self):
             obj = getattr(self, "Object", None)
@@ -950,6 +1253,12 @@ if _GUI_AVAILABLE:
     # Task panels
     # ----------------------------------------------------------------- #
 
+    def _view_proxy(obj):
+        """*obj*'s view provider, if it can draw previews."""
+        vobj = getattr(obj, "ViewObject", None)
+        proxy = getattr(vobj, "Proxy", None) if vobj is not None else None
+        return proxy if hasattr(proxy, "preview") else None
+
     class TaskParticleSourcePanel:
         """Edit a Particle Source: its faces and its emission model."""
 
@@ -973,6 +1282,25 @@ if _GUI_AVAILABLE:
             row.addWidget(self._face_label, 1)
             row.addWidget(use)
             layout.addRow("Faces:", row)
+
+            self._species = QtWidgets.QComboBox()
+            self._species.addItems(SPECIES_LABELS)
+            self._species.setCurrentText(str(obj.Species))
+            self._species.setToolTip("What this source emits; sources of "
+                                     "different species can share a run")
+            layout.addRow("Species:", self._species)
+            self._charge = QtWidgets.QSpinBox()
+            self._charge.setRange(-100, 100)
+            self._charge.setValue(int(obj.IonChargeState))
+            self._charge.setToolTip("Ion charge in elementary charges "
+                                    "(negative for a negative ion)")
+            layout.addRow("Ion charge state:", self._charge)
+            self._mass = QtWidgets.QDoubleSpinBox()
+            self._mass.setRange(1.0e-3, 1.0e6)
+            self._mass.setDecimals(4)
+            self._mass.setSuffix(" u")
+            self._mass.setValue(float(obj.IonMassAmu))
+            layout.addRow("Ion mass:", self._mass)
 
             self._model = QtWidgets.QComboBox()
             self._model.addItems(MODEL_LABELS)
@@ -1001,12 +1329,25 @@ if _GUI_AVAILABLE:
                                        "Kinetic energy at emission, eV")
             layout.addRow("Start energy (eV):", self._energy)
 
-            self._subdiv = QtWidgets.QSpinBox()
-            self._subdiv.setRange(1, 20)
-            self._subdiv.setValue(int(obj.Subdivisions))
-            self._subdiv.setToolTip("Each surface triangle emits "
-                                    "Subdivisions^2 beamlets")
-            layout.addRow("Subdivisions:", self._subdiv)
+            self._per_cell = QtWidgets.QDoubleSpinBox()
+            self._per_cell.setRange(0.01, 100.0)
+            self._per_cell.setDecimals(2)
+            self._per_cell.setSingleStep(0.25)
+            self._per_cell.setValue(start_points_per_cell(obj))
+            self._per_cell.setToolTip(
+                "Trajectories that start per square of the local grid cell "
+                "(its smallest side) of emitting surface, spread evenly "
+                "over the faces")
+            layout.addRow("Start points per cell:", self._per_cell)
+            self._estimate = QtWidgets.QLabel()
+            layout.addRow("", self._estimate)
+            self._show_points = QtWidgets.QCheckBox("Show start points")
+            self._show_points.setToolTip(
+                "Draw a dot at every point a trajectory starts from")
+            vobj = getattr(obj, "ViewObject", None)
+            self._show_points.setChecked(
+                vobj is not None and vobj.DisplayMode == "Start points")
+            layout.addRow(self._show_points)
             self._cone = QtWidgets.QDoubleSpinBox()
             self._cone.setRange(0.0, 89.0)
             self._cone.setSuffix(" deg")
@@ -1026,10 +1367,74 @@ if _GUI_AVAILABLE:
             self._layout = layout
             self._model.currentTextChanged.connect(self._on_model)
             self._on_model(self._model.currentText())
+            self._species.currentTextChanged.connect(self._on_species)
+            self._on_species(self._species.currentText())
+            vobj = getattr(obj, "ViewObject", None)
+            self._initial_mode = vobj.DisplayMode if vobj is not None else None
+            # Placing the start points waits for a pause in typing.
+            self._timer = _QtCore.QTimer()
+            self._timer.setSingleShot(True)
+            self._timer.setInterval(250)
+            self._timer.timeout.connect(self._update_preview)
+            for signal in (self._per_cell.valueChanged,
+                           self._cone.valueChanged, self._rings.valueChanged,
+                           self._reverse.toggled, self._show_points.toggled):
+                signal.connect(self._schedule_preview)
             self._show_faces()
             self.form = form
 
+        def _probe(self):
+            """The panel's values, in the shape the sampling and drawing
+            functions read."""
+            from types import SimpleNamespace
+
+            return SimpleNamespace(Faces=self._faces,
+                                   Reverse=self._reverse.isChecked(),
+                                   StartPointsPerCell=self._per_cell.value(),
+                                   ConeHalfAngle=self._cone.value(),
+                                   ConeRings=self._rings.value())
+
+        def _show_estimate(self):
+            """About how many trajectories the faces start, from their areas
+            and the grid (no sampling). Returns the number, or ``None``."""
+            probe = self._probe()
+            nodes = grid_nodes_mm(self.obj, probe)
+            if nodes is None or not self._faces:
+                self._estimate.setText("")
+                return None
+            n = estimated_start_points(probe, nodes)
+            self._estimate.setText("<i>about {} start points</i>".format(n))
+            return n
+
+        def _schedule_preview(self, *_args):
+            self._show_estimate()
+            self._timer.start()
+
+        def _update_preview(self):
+            """Draw the panel's values in the 3D view, when there are few
+            enough start points to place at once."""
+            n = self._show_estimate()
+            proxy = _view_proxy(self.obj)
+            if proxy is None:
+                return
+            if n is not None and n > _LIVE_PREVIEW_POINTS:
+                self._estimate.setText(self._estimate.text() + (
+                    "<br><i>too many to place while editing: they are "
+                    "drawn on OK</i>"))
+                return
+            proxy.preview(self._probe())
+            mode = "Start points" if self._show_points.isChecked() else "Arrows"
+            if self.obj.ViewObject.DisplayMode != mode:
+                self.obj.ViewObject.DisplayMode = mode
+
+        def _end_preview(self, redraw=True):
+            self._timer.stop()
+            proxy = _view_proxy(self.obj)
+            if proxy is not None:
+                proxy.preview(None, redraw)
+
         def _show_faces(self):
+            self._show_estimate()
             n = sum(len(subs) for _b, subs in self._faces)
             if n == 0:
                 self._face_label.setText(
@@ -1045,6 +1450,14 @@ if _GUI_AVAILABLE:
             if faces:
                 self._faces = faces
                 self._show_faces()
+                self._schedule_preview()
+
+        def _on_species(self, label):
+            for widget in (self._charge, self._mass):
+                widget.setVisible(label == "Ion")
+                lab = self._layout.labelForField(widget)
+                if lab is not None:
+                    lab.setVisible(label == "Ion")
 
         def _on_model(self, label):
             used = _MODEL_PROPS.get(MODEL_TOKENS.get(label, "fixed"), ())
@@ -1060,8 +1473,14 @@ if _GUI_AVAILABLE:
         def accept(self):
             doc = self.obj.Document
             old_auto = auto_source_label(self.obj)
+            # The drawing already shows these values; the property changes
+            # below redraw whatever differs.
+            self._end_preview(redraw=False)
             doc.openTransaction("Wavesim: Edit Particle Source")
             self.obj.Faces = self._faces
+            self.obj.Species = self._species.currentText()
+            self.obj.IonChargeState = self._charge.value()
+            self.obj.IonMassAmu = self._mass.value()
             self.obj.EmissionModel = self._model.currentText()
             self.obj.Current = _read_float(self._current, self.obj.Current)
             self.obj.Temperature = _read_float(self._temperature,
@@ -1072,17 +1491,27 @@ if _GUI_AVAILABLE:
                                                     self.obj.FieldEnhancement)
             self.obj.StartEnergy = _read_float(self._energy,
                                                self.obj.StartEnergy)
-            self.obj.Subdivisions = self._subdiv.value()
+            self.obj.StartPointsPerCell = self._per_cell.value()
             self.obj.ConeHalfAngle = self._cone.value()
             self.obj.ConeRings = self._rings.value()
             self.obj.Reverse = self._reverse.isChecked()
             labels_mod.retitle(self.obj, old_auto, auto_source_label(self.obj))
             doc.commitTransaction()
             doc.recompute()
+            vobj = getattr(self.obj, "ViewObject", None)
+            if vobj is not None:
+                vobj.DisplayMode = ("Start points"
+                                    if self._show_points.isChecked()
+                                    else "Arrows")
             Gui.Control.closeDialog()
             return True
 
         def reject(self):
+            self._end_preview()
+            vobj = getattr(self.obj, "ViewObject", None)
+            if (vobj is not None and self._initial_mode
+                    and vobj.DisplayMode != self._initial_mode):
+                vobj.DisplayMode = self._initial_mode
             if self.created:
                 doc = self.obj.Document
                 doc.openTransaction("Wavesim: Cancel Particle Source")
@@ -1150,19 +1579,41 @@ if _GUI_AVAILABLE:
             info.setWordWrap(True)
             layout.addRow(info)
             self.form = form
+            self._normal.currentTextChanged.connect(self._preview)
+            for box in self._center + [self._radius]:
+                box.valueChanged.connect(self._preview)
+
+        def _values(self):
+            return (FreeCAD.Vector(*(b.value() for b in self._center)),
+                    FreeCAD.Vector(*_AXES[self._normal.currentText()]),
+                    self._radius.value())
+
+        def _preview(self, *_args):
+            """Move the plane in the 3D view as the values change."""
+            proxy = _view_proxy(self.obj)
+            if proxy is not None:
+                proxy.preview(self._values())
+
+        def _end_preview(self):
+            proxy = _view_proxy(self.obj)
+            if proxy is not None:
+                proxy.preview(None)
 
         def accept(self):
+            center, normal, radius = self._values()
+            self._end_preview()
             doc = self.obj.Document
             doc.openTransaction("Wavesim: Edit Particle Monitor")
-            self.obj.Normal = FreeCAD.Vector(*_AXES[self._normal.currentText()])
-            self.obj.Center = FreeCAD.Vector(*(b.value() for b in self._center))
-            self.obj.Radius = self._radius.value()
+            self.obj.Normal = normal
+            self.obj.Center = center
+            self.obj.Radius = radius
             doc.commitTransaction()
             doc.recompute()
             Gui.Control.closeDialog()
             return True
 
         def reject(self):
+            self._end_preview()
             if self.created:
                 doc = self.obj.Document
                 doc.openTransaction("Wavesim: Cancel Particle Monitor")

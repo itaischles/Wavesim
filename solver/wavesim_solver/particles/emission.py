@@ -13,14 +13,19 @@ Geometries:
 * :class:`SurfaceEmitter` — a triangle mesh (a CAD face, tessellated), each
   triangle split into ``n²`` sub-triangles that emit from their centroids along
   the triangle normal.
+* :class:`SampledEmitter` — start points given with their normals and the
+  area each owns (a CAD face sampled by the workbench).
+
+Every emitter emits one ``species`` (default: electrons); a run may mix
+emitters of different species.
 
 Each takes ``half_angle`` (radians) and ``n_cone`` to spread every start point
 over a cone of directions with equal solid angle per direction; ``n_cone = 0``
 (the default) emits along the axis only.
 
 Every emitter here emits a fixed current. Currents set by the field at the
-surface (space-charge-limited, thermionic, Fowler–Nordheim) are not
-implemented.
+surface (space-charge-limited, thermionic, Fowler–Nordheim) are in
+:mod:`wavesim_solver.particles.spacecharge`, built on these geometries.
 """
 
 from __future__ import annotations
@@ -29,10 +34,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from wavesim_solver.particles.species import u_from_kinetic_energy
+from wavesim_solver.particles.species import ELECTRON, u_from_kinetic_energy
 
 __all__ = ["Beamlets", "PointEmitter", "DiscEmitter", "SurfaceEmitter",
-           "cone_directions", "orthonormal_frame"]
+           "SampledEmitter", "cone_directions", "orthonormal_frame"]
 
 
 @dataclass
@@ -131,7 +136,9 @@ class PointEmitter:
     """``current`` (A) from one point along ``direction`` at ``energy_eV``."""
 
     def __init__(self, position, direction, energy_eV: float, current: float,
-                 half_angle: float = 0.0, n_cone: int = 0):
+                 half_angle: float = 0.0, n_cone: int = 0, *,
+                 species=ELECTRON):
+        self.species = species
         self.position = np.asarray(position, dtype=np.float64).reshape(3)
         d = np.asarray(direction, dtype=np.float64).reshape(3)
         self.direction = d / np.linalg.norm(d)
@@ -155,7 +162,8 @@ class DiscEmitter:
 
     def __init__(self, centre, normal, radius: float, energy_eV: float,
                  current: float, n_rings: int = 4, half_angle: float = 0.0,
-                 n_cone: int = 0):
+                 n_cone: int = 0, *, species=ELECTRON):
+        self.species = species
         self.centre = np.asarray(centre, dtype=np.float64).reshape(3)
         nvec = np.asarray(normal, dtype=np.float64).reshape(3)
         self.normal = nvec / np.linalg.norm(nvec)
@@ -218,9 +226,11 @@ class SurfaceEmitter:
     def __init__(self, vertices, triangles, energy_eV: float,
                  current: float = None, current_density: float = None,
                  subdivisions: int = 1, flip: bool = False,
-                 half_angle: float = 0.0, n_cone: int = 0):
+                 half_angle: float = 0.0, n_cone: int = 0, *,
+                 species=ELECTRON):
         if (current is None) == (current_density is None):
             raise ValueError("give exactly one of current and current_density")
+        self.species = species
         self.vertices = np.asarray(vertices, dtype=np.float64).reshape(-1, 3)
         self.triangles = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
         self.energy_eV = float(energy_eV)
@@ -270,3 +280,48 @@ class SurfaceEmitter:
             cur = self.current * areas / areas.sum()
         return _spread(cents, nrm, cur, self.energy_eV, self.half_angle,
                        self.n_cone)
+
+
+class SampledEmitter:
+    """Start points given directly: ``points`` and unit ``normals`` ``(n, 3)``
+    and the area (m²) each owns, ``(n,)``.
+
+    Give exactly one of the total ``current`` (A, shared by area) and a
+    uniform ``current_density`` (A/m²).
+    """
+
+    def __init__(self, points, normals, areas, energy_eV: float,
+                 current: float = None, current_density: float = None,
+                 half_angle: float = 0.0, n_cone: int = 0, *,
+                 species=ELECTRON):
+        if (current is None) == (current_density is None):
+            raise ValueError("give exactly one of current and current_density")
+        self.species = species
+        self.points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+        nrm = np.asarray(normals, dtype=np.float64).reshape(-1, 3)
+        self.normals = nrm / np.linalg.norm(nrm, axis=1)[:, None]
+        self.areas = np.asarray(areas, dtype=np.float64).reshape(-1)
+        if not (self.points.shape[0] == self.normals.shape[0]
+                == self.areas.size):
+            raise ValueError("points, normals and areas differ in length")
+        self.energy_eV = float(energy_eV)
+        self.current = current
+        self.current_density = current_density
+        self.half_angle = float(half_angle)
+        self.n_cone = int(n_cone)
+
+    def elements(self):
+        """``(points, normals, areas)``."""
+        return self.points, self.normals, self.areas
+
+    @property
+    def area(self) -> float:
+        return float(self.areas.sum())
+
+    def beamlets(self) -> Beamlets:
+        if self.current_density is not None:
+            cur = self.current_density * self.areas
+        else:
+            cur = self.current * self.areas / self.areas.sum()
+        return _spread(self.points, self.normals, cur, self.energy_eV,
+                       self.half_angle, self.n_cone)

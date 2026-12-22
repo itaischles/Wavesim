@@ -195,10 +195,12 @@ job.json schema
                       # the capacitance is not extracted). An external
                       # magnetic field comes from the "magnetostatic" block's
                       # "loops" (and "boundary"), when it has any.
-        "species": {"name": "electron", "charge": -1.602e-19, "mass": 9.109e-31},
-        "emitters": [{"name":.., "vertices": [[x,y,z], ...],  # solver metres
-                      "triangles": [[i,j,k], ...],  # emit along the right-hand
-                                                    # normal of (i, j, k)
+        "emitters": [{"name":..,
+                      "points": [[x,y,z], ...],   # start points, solver metres
+                      "normals": [[nx,ny,nz], ...],  # unit emission normals
+                      "areas": [a, ...],          # m² each point stands for
+                      "species": {"name": "electron", "charge": -1.602e-19,
+                                  "mass": 9.109e-31},   # C, kg; per emitter
                       "model": "fixed"|"space_charge_limited"|"thermionic"|
                                "fowler_nordheim",
                       "current": 1e-3,        # A, model "fixed"
@@ -207,7 +209,6 @@ job.json schema
                                               # "fowler_nordheim"
                       "beta": 1.0,            # field enhancement, FN
                       "energy_eV": 0.0,       # start energy
-                      "subdivisions": 2,      # each triangle -> n^2 beamlets
                       "half_angle_deg": 0.0, "n_cone": 0}, ...],  # cone spread
         "monitors": [{"name":.., "origin": [x,y,z], "normal": [nx,ny,nz],
                       "radius": null}, ...],  # planes recording crossings
@@ -1826,22 +1827,30 @@ def _run_electrostatic(ws, np, grid, job, workdir, voxel_summary):
 # Magnetostatics
 # --------------------------------------------------------------------------- #
 
+def _particle_species(wp, spec):
+    """The solver species of one ``particles.emitters`` entry."""
+    sp = spec.get("species") or {}
+    return wp.Species(str(sp.get("name", "electron")),
+                      float(sp.get("charge", wp.ELECTRON.charge)),
+                      float(sp.get("mass", wp.ELECTRON.mass)))
+
+
 def _particle_emitter(wp, np, spec):
     """A solver emitter from one ``particles.emitters`` entry of job.json."""
-    surface = wp.SurfaceEmitter(
-        np.asarray(spec["vertices"], dtype=np.float64),
-        np.asarray(spec["triangles"], dtype=np.int64),
-        float(spec.get("energy_eV", 0.0)), current=1.0,
-        subdivisions=int(spec.get("subdivisions", 1)))
+    species = _particle_species(wp, spec)
+    geometry = (np.asarray(spec["points"], dtype=np.float64),
+                np.asarray(spec["normals"], dtype=np.float64),
+                np.asarray(spec["areas"], dtype=np.float64))
+    energy = float(spec.get("energy_eV", 0.0))
     model = str(spec.get("model", "fixed"))
     cone = dict(half_angle=math.radians(float(spec.get("half_angle_deg", 0.0))),
                 n_cone=int(spec.get("n_cone", 0)))
     if model == "fixed":
-        return wp.SurfaceEmitter(
-            surface.vertices, surface.triangles, surface.energy_eV,
-            current=float(spec.get("current", 0.0)),
-            subdivisions=surface.subdivisions, **cone)
-    common = dict(energy_eV=surface.energy_eV, **cone)
+        return wp.SampledEmitter(*geometry, energy,
+                                 current=float(spec.get("current", 0.0)),
+                                 species=species, **cone)
+    surface = wp.SampledEmitter(*geometry, energy, current=1.0)
+    common = dict(energy_eV=energy, species=species, **cone)
     if model == "space_charge_limited":
         return wp.SpaceChargeLimited(surface, **common)
     if model == "thermionic":
@@ -1869,10 +1878,6 @@ def _run_particles(ws, np, grid, job, workdir, voxel_summary):
     escfg = job.get("electrostatic") or {}
     mscfg = job.get("magnetostatic") or {}
     boundary = escfg.get("boundary") or "ground"
-    sp = pcfg.get("species") or {}
-    species = wp.Species(str(sp.get("name", "electron")),
-                         float(sp.get("charge", wp.ELECTRON.charge)),
-                         float(sp.get("mass", wp.ELECTRON.mass)))
     emitter_specs = list(pcfg.get("emitters") or [])
     if not emitter_specs:
         raise ValueError("particle tracking run with no particle source: add "
@@ -1908,8 +1913,9 @@ def _run_particles(ws, np, grid, job, workdir, voxel_summary):
                       "energy": float(ms_sol.energy)}
 
     es, potentials, floating, known = _build_electrostatics(ws, grid, escfg)
+    names = sorted({e.species.name for e in emitters})
     _emit_status("Tracking {} through {:,} nodes{}...".format(
-        species.name, grid.Nx * grid.Ny * grid.Nz,
+        ", ".join(names), grid.Nx * grid.Ny * grid.Nz,
         " with space charge" if space_charge else ""))
     _emit_progress(0, ES_PROGRESS_STEPS)
 
@@ -1921,7 +1927,7 @@ def _run_particles(ws, np, grid, job, workdir, voxel_summary):
                        // max_iterations, ES_PROGRESS_STEPS)
 
     run = wp.SpaceChargeTracker(
-        es, species, emitters, fields, monitors, boundary=boundary,
+        es, emitters, fields, monitors, boundary=boundary,
         self_magnetic=bool(pcfg.get("self_magnetic", True)) and space_charge,
         relaxation=float(pcfg.get("relaxation", 0.3)),
         tolerance=float(pcfg.get("tolerance", 1e-3)),
@@ -1959,10 +1965,12 @@ def _run_particles(ws, np, grid, job, workdir, voxel_summary):
     np.savez(os.path.join(workdir, "results.npz"), **arrays)
 
     particle_summary = {
-        "species": {"name": species.name, "charge": species.charge,
-                    "mass": species.mass},
         "emitted_current": result.emitted_current,
         "emitters": [{"name": s.get("name"), "model": s.get("model", "fixed"),
+                      "species": {"name": e.species.name,
+                                  "charge": e.species.charge,
+                                  "mass": e.species.mass},
+                      "start_points": int(len(s["areas"])),
                       "current": float(getattr(e, "current", 0.0))}
                      for s, e in zip(emitter_specs, emitters)],
         "current_by_target": result.current_by_target(),
