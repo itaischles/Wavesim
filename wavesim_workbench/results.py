@@ -375,6 +375,13 @@ def _remove_results(doc, sim):
     def _purge(node):
         for child in list(getattr(node, "Group", []) or []):
             _purge(child)
+        # Free the label first: a deleted object lives on in the undo stack
+        # and keeps its label taken, so the rebuilt tree would otherwise come
+        # back as "Results001", "Electrostatic solution001", ...
+        try:
+            node.Label = "{} (replaced)".format(node.Name)
+        except Exception:                                  # noqa: BLE001
+            pass
         doc.removeObject(node.Name)
 
     _purge(grp)

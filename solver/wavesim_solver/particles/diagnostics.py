@@ -52,8 +52,11 @@ class TrajectoryRecorder:
         Record on every ``every``-th call of :meth:`record`. Points where a
         particle stopped are always recorded, so each track ends on its wall.
     max_tracks : int, optional
-        Record only the first ``max_tracks`` particle ids seen. ``None`` records
-        all.
+        Record at most ``max_tracks`` particles. When the particles first seen
+        number more, an evenly spaced sample of them is taken, so the recorded
+        tracks cover the whole beam rather than whichever emitter elements came
+        first. Particles appearing later fill whatever room is left. ``None``
+        records all.
     """
 
     def __init__(self, every: int = 1, max_tracks: int = None):
@@ -73,7 +76,10 @@ class TrajectoryRecorder:
             self._selected = np.zeros(0, dtype=np.int64)
         room = self.max_tracks - self._selected.size
         if room > 0:
-            fresh = np.setdiff1d(particles.id[idx], self._selected)[:room]
+            fresh = np.setdiff1d(particles.id[idx], self._selected)
+            if fresh.size > room:
+                pick = np.round(np.linspace(0, fresh.size - 1, room)).astype(int)
+                fresh = fresh[np.unique(pick)]
             self._selected = np.union1d(self._selected, fresh)
         return idx[np.isin(particles.id[idx], self._selected)]
 

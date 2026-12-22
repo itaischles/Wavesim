@@ -245,16 +245,17 @@ def test_a_metal_hit_lands_on_the_staircase_surface():
     assert {walls.hits.name_of(int(p)) for p in hits["part"]} == {"block"}
 
 
-def test_trajectory_recorder_keeps_tracks_separate_and_limited():
+def test_trajectory_recorder_keeps_tracks_separate_and_spread():
     ps = _electron([[0, 0, 0], [0, 1e-3, 0], [0, 2e-3, 0]], 10.0)
     rec = wp.TrajectoryRecorder(every=2, max_tracks=2)
     for k in range(6):
         wp.drift(ps, 1e-12)
         rec.record(ps, (k + 1) * 1e-12)
     tr = rec.result()
-    assert list(tr.ids) == [0, 1]
+    # An even sample of the beam, not its first ids: both edges.
+    assert list(tr.ids) == [0, 2]
     assert list(np.diff(tr.offsets)) == [3, 3]
-    assert np.all(tr.track(1)["y"] == 1e-3)
+    assert np.all(tr.track(1)["y"] == 2e-3)
     assert list(tr.track(0)["t"]) == pytest.approx([1e-12, 3e-12, 5e-12])
 
 
