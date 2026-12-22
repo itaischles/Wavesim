@@ -8,6 +8,9 @@ fields particles feel and their interpolation from the Yee grid
 
 Steady-state tracking (:mod:`.tracking`) builds on it with emitters
 (:mod:`.emission`) and fields saved by earlier runs (:mod:`.field_map`).
+:mod:`.spacecharge` makes the beam self-consistent with its own electric and
+magnetic fields (:mod:`.selffield`) and adds emission set by the field at the
+cathode.
 
 Requires numba. It is imported on demand (``import wavesim_solver.particles``
 or ``ws.particles``), so ``import wavesim_solver`` stays numpy-only.
@@ -45,6 +48,14 @@ from wavesim_solver.particles.field_map import (
     GridGeometry, FieldMap, save_field_map, load_field_map,
 )
 from wavesim_solver.particles.tracking import Tracker, TrackingResult
+from wavesim_solver.particles.selffield import (
+    TrajectoryDeposit, node_volume, self_magnetic_field, sample_nodes,
+)
+from wavesim_solver.particles.spacecharge import (
+    SpaceChargeLimited, Thermionic, FowlerNordheim,
+    child_langmuir, richardson_dushman, fowler_nordheim,
+    SpaceChargeTracker, SpaceChargeResult,
+)
 
 __all__ = [
     "Species", "ELECTRON", "PROTON", "ion", "ParticleSet",
@@ -57,4 +68,8 @@ __all__ = [
     "cone_directions",
     "GridGeometry", "FieldMap", "save_field_map", "load_field_map",
     "Tracker", "TrackingResult",
+    "TrajectoryDeposit", "node_volume", "self_magnetic_field", "sample_nodes",
+    "SpaceChargeLimited", "Thermionic", "FowlerNordheim",
+    "child_langmuir", "richardson_dushman", "fowler_nordheim",
+    "SpaceChargeTracker", "SpaceChargeResult",
 ]

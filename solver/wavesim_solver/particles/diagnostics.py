@@ -142,6 +142,10 @@ class PlaneMonitor:
         self._chunks = []
         self._species = None
 
+    def reset(self) -> None:
+        """Forget every crossing recorded so far."""
+        self._chunks = []
+
     def observe(self, particles, start, t0, dt, moved) -> None:
         """Check the steps of particles ``moved`` for a crossing.
 

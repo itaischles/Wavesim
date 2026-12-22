@@ -99,17 +99,6 @@ def _choose_dt(x, y, z, ux, uy, uz, E, B, alive, qm_abs, xn, yn, zn,
         out[p] = dt
 
 
-def _local_width(geometry, x, y, z):
-    """Smallest width of the cell each point is in (non-degenerate axes)."""
-    h = np.full(np.size(x), np.inf)
-    for nodes, p in ((geometry.x, x), (geometry.y, y), (geometry.z, z)):
-        if nodes.size > 2:
-            i = np.clip(np.searchsorted(nodes, p, side="right") - 1, 0,
-                        nodes.size - 2)
-            h = np.minimum(h, np.diff(nodes)[i])
-    return h
-
-
 @dataclass
 class TrackingResult:
     """What one tracking pass produced.
@@ -204,33 +193,21 @@ class Tracker:
     def beamlets(self) -> Beamlets:
         return Beamlets.concatenate(e.beamlets() for e in self.emitters)
 
-    def _place(self, beam: Beamlets, walls: Walls):
-        """Walk start points out of metal along their normals."""
-        pos = beam.positions.copy()
-        inside = walls.in_metal(*pos.T)
-        moved = int(np.count_nonzero(inside))
-        if moved:
-            for _ in range(60):
-                if not inside.any():
-                    break
-                h = _local_width(self.geometry, *pos[inside].T)
-                h = np.where(np.isfinite(h), h, 0.0)
-                pos[inside] += (0.05 * h)[:, None] * beam.normals[inside]
-                inside[inside] = walls.in_metal(*pos[inside].T)
-        return pos, ~inside, moved
-
     # -- run ----------------------------------------------------------------- #
 
     def run(self, extra_fields=()) -> TrackingResult:
         """One pass: emit, push every trajectory to its end, report.
 
-        ``extra_fields`` are added to :attr:`fields` for this pass only.
+        ``extra_fields`` are added to :attr:`fields` for this pass only. Monitor
+        planes are reset first, so they report this pass alone.
         """
         fields = self.fields + list(extra_fields)
         species = self.species
         walls = Walls(self.geometry, species, metal=self.metal)
+        for m in self.monitors:
+            m.reset()
         beam = self.beamlets()
-        pos, ok, n_moved = self._place(beam, walls)
+        pos, ok, n_moved = walls.walk_out(beam.positions, beam.normals)
         n_blocked = int(np.count_nonzero(~ok))
 
         ps = ParticleSet(species)

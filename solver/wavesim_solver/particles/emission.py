@@ -172,6 +172,13 @@ class DiscEmitter:
                                           + np.sin(phi)[:, None] * e2))
         return np.vstack(pts)
 
+    def elements(self):
+        """``(points, normals, areas)``: the start points, each owning an equal area."""
+        pts = self.points()
+        n = pts.shape[0]
+        return (pts, np.broadcast_to(self.normal, pts.shape).copy(),
+                np.full(n, np.pi * self.radius ** 2 / n))
+
     def beamlets(self) -> Beamlets:
         pts = self.points()
         n = pts.shape[0]

@@ -215,6 +215,36 @@ class Walls:
             _in_metal(x, y, z, *self._nodes, self._metal, out)
         return out
 
+    def local_width(self, x, y, z) -> np.ndarray:
+        """Smallest width of the cell each point is in (non-degenerate axes)."""
+        h = np.full(np.size(x), np.inf)
+        for nodes, p in zip(self._nodes, (x, y, z)):
+            if nodes.size > 2:
+                i = np.clip(np.searchsorted(nodes, p, side="right") - 1, 0,
+                            nodes.size - 2)
+                h = np.minimum(h, np.diff(nodes)[i])
+        return h
+
+    def walk_out(self, positions, normals, max_cells: float = 3.0):
+        """Move points that lie in metal along their normals until they are out.
+
+        Steps of a twentieth of the local cell, up to ``max_cells`` cells.
+        Returns ``(positions, outside, n_moved)``: the new points, which of them
+        ended outside, and how many had to move.
+        """
+        pos = np.array(positions, dtype=np.float64, copy=True).reshape(-1, 3)
+        normals = np.asarray(normals, dtype=np.float64).reshape(-1, 3)
+        inside = self.in_metal(*pos.T)
+        n_moved = int(np.count_nonzero(inside))
+        for _ in range(int(20 * max_cells)):
+            if not inside.any():
+                break
+            h = self.local_width(*pos[inside].T)
+            h = np.where(np.isfinite(h), h, 0.0)
+            pos[inside] += (0.05 * h)[:, None] * normals[inside]
+            inside[inside] = self.in_metal(*pos[inside].T)
+        return pos, ~inside, n_moved
+
     def find(self, particles, x0, y0, z0):
         """Stop particles whose step ``(x0,y0,z0) → (x,y,z)`` met a wall.
 
