@@ -112,9 +112,9 @@ _LAZY = {
 
 
 def __getattr__(name):
-    """Lazily resolve viz helpers (and the ``viz`` submodule) on first use."""
-    if name == "viz":
-        return import_module("wavesim_solver.viz")
+    """Lazily resolve viz helpers (and the ``viz``/``particles`` submodules)."""
+    if name in ("viz", "particles"):
+        return import_module(f"wavesim_solver.{name}")
     module = _LAZY.get(name)
     if module is not None:
         return getattr(import_module(module), name)
@@ -122,7 +122,7 @@ def __getattr__(name):
 
 
 def __dir__():
-    return sorted(list(globals()) + list(_LAZY) + ["viz"])
+    return sorted(list(globals()) + list(_LAZY) + ["viz", "particles"])
 
 
 __all__ = [
