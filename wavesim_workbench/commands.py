@@ -247,6 +247,7 @@ def conformal_pec(sim):
 MODE_FDTD = "fdtd"
 MODE_ELECTROSTATIC = "electrostatic"
 MODE_MAGNETOSTATIC = "magnetostatic"
+MODE_PARTICLES = "particles"
 
 # Units an electrostatic run's PROGRESS lines count in: thousandths of the run.
 # Must match ``ES_PROGRESS_STEPS`` in runner.py.
@@ -255,9 +256,10 @@ ES_PROGRESS_STEPS = 1000
 # What the property editor and the panel show, in enumeration order. The stored
 # value is the label -- a plain string a user can read in the property editor --
 # and :func:`solver_mode` is the one place it becomes a job token.
-MODE_LABELS = ["Full wave (FDTD)", "Electrostatic", "Magnetostatic"]
+MODE_LABELS = ["Full wave (FDTD)", "Electrostatic", "Magnetostatic",
+               "Particle tracking"]
 _MODE_TOKENS = dict(zip(MODE_LABELS, (MODE_FDTD, MODE_ELECTROSTATIC,
-                                      MODE_MAGNETOSTATIC)))
+                                      MODE_MAGNETOSTATIC, MODE_PARTICLES)))
 
 
 _SOLVER_MODE_DOC = (
@@ -266,7 +268,11 @@ _SOLVER_MODE_DOC = (
     "at the potential set on it, and reports the fields, the conductor charges "
     "and the capacitance matrix; 'Magnetostatic' solves curl(nu curl A) = J "
     "once, driven by Set Current loops and DC Current Ports, and reports the "
-    "fields, the port resistances and the inductance matrix."
+    "fields, the port resistances and the inductance matrix; 'Particle "
+    "tracking' solves the electrostatic field (and the magnetic field of any "
+    "Set Current loops) and tracks a steady beam from the Particle Sources "
+    "through it, with its own space charge, reporting the trajectories and the "
+    "current and power each electrode collects."
 )
 
 
@@ -353,7 +359,7 @@ def unset_conductor_mode(sim):
 
 
 def solver_mode(sim):
-    """``MODE_FDTD``, ``MODE_ELECTROSTATIC`` or ``MODE_MAGNETOSTATIC`` for *sim*.
+    """The job ``mode`` token (``MODE_FDTD``, ``MODE_ELECTROSTATIC``, ...) of *sim*.
 
     A document with no ``SolverMode`` (or an unrecognised one) is full-wave:
     that is what every simulation was before the property existed.
@@ -364,8 +370,14 @@ def solver_mode(sim):
 
 
 def is_electrostatic(sim):
-    """True when *sim* is set to solve electrostatics rather than time-step."""
-    return solver_mode(sim) == MODE_ELECTROSTATIC
+    """True when *sim* solves the electrostatic problem.
+
+    Particle tracking counts: it solves the same electrostatic field first, so
+    potentials, the electrostatic boundary conditions and the phi/E/D snapshots
+    all apply to it unchanged. Use :func:`is_particle_tracking` where the two
+    differ.
+    """
+    return solver_mode(sim) in (MODE_ELECTROSTATIC, MODE_PARTICLES)
 
 
 def is_magnetostatic(sim):
@@ -373,10 +385,24 @@ def is_magnetostatic(sim):
     return solver_mode(sim) == MODE_MAGNETOSTATIC
 
 
+def is_particle_tracking(sim):
+    """True when *sim* tracks a steady particle beam through static fields."""
+    return solver_mode(sim) == MODE_PARTICLES
+
+
+def takes_current_loops(sim):
+    """True when *sim*'s run uses Set Current loops.
+
+    Magnetostatics, which they drive, and particle tracking, which takes their
+    magnetic field as an external field on the beam.
+    """
+    return solver_mode(sim) in (MODE_MAGNETOSTATIC, MODE_PARTICLES)
+
+
 def is_static(sim):
     """True when *sim* solves a static problem: there is no time axis.
 
-    The question most mode checks actually ask. A static run of either kind has
+    The question most mode checks actually ask. A static run of any kind has
     no absorber, sizes its cells from the geometry rather than a wavelength,
     hides the max frequency, and has nothing for a source, port or beam to
     drive. Use :func:`is_electrostatic` / :func:`is_magnetostatic` only where the
@@ -384,7 +410,8 @@ def is_static(sim):
     one side, currents and A/B/H/J on the other, each with its own boundary
     set and its own matrix.
     """
-    return solver_mode(sim) in (MODE_ELECTROSTATIC, MODE_MAGNETOSTATIC)
+    return solver_mode(sim) in (MODE_ELECTROSTATIC, MODE_MAGNETOSTATIC,
+                                MODE_PARTICLES)
 
 
 def fdtd_only_active(doc=None):
@@ -624,7 +651,11 @@ if _GUI_AVAILABLE:
                 "Magnetostatic: solve for the magnetic field once, driven by "
                 "Set Current loops and DC Current Ports. PEC expels the flux; a "
                 "conductor with a conductivity carries DC current. A snapshot "
-                "monitor draws A, B, H or J on its plane."
+                "monitor draws A, B, H or J on its plane.\n"
+                "Particle tracking: solve the electrostatic field (and the "
+                "magnetic field of Set Current loops), then track a steady "
+                "beam from the Particle Sources through it, with its own "
+                "space charge."
             )
 
             self._capacitance = QtWidgets.QCheckBox(
@@ -704,6 +735,9 @@ if _GUI_AVAILABLE:
             layout.addRow("Time steps:", self._steps)
             layout.addRow(self._capacitance)
             layout.addRow(self._inductance)
+            from wavesim_workbench import particles as particles_mod
+            self._particles = particles_mod.SettingsBox(obj)
+            layout.addRow(self._particles.widget)
             layout.addRow(self._subpixel)
             layout.addRow(self._conformal)
 
@@ -742,14 +776,30 @@ if _GUI_AVAILABLE:
             """
             token = _MODE_TOKENS.get(str(label))
             electrostatic = token == MODE_ELECTROSTATIC
-            static = token in (MODE_ELECTROSTATIC, MODE_MAGNETOSTATIC)
+            static = token in (MODE_ELECTROSTATIC, MODE_MAGNETOSTATIC,
+                               MODE_PARTICLES)
             for widget in (self._time, self._max_time, self._steps,
                            self._freq, self._max_freq):
                 self._set_row_visible(widget, not static)
             self._set_row_visible(self._capacitance, electrostatic)
             self._set_row_visible(self._inductance,
                                   token == MODE_MAGNETOSTATIC)
-            if token == MODE_MAGNETOSTATIC:
+            self._set_row_visible(self._particles.widget,
+                                  token == MODE_PARTICLES)
+            if token == MODE_PARTICLES:
+                self._info.setText(
+                    "Particle tracking: solves the electrostatic field of the "
+                    "PEC bodies at their potentials (Set Potential), adds the "
+                    "magnetic field of any Set Current loops, and tracks a "
+                    "steady beam from the Particle Sources through it until it "
+                    "hits an electrode or leaves the domain. With space charge "
+                    "the beam and the field are iterated until they agree. The "
+                    "results are the trajectories (drawn in the 3D view, "
+                    "coloured by energy), the current and power each electrode "
+                    "collects, and the crossings of each Particle Monitor. "
+                    "Boundary conditions are the electrostatic ones on the "
+                    "Domain.")
+            elif token == MODE_MAGNETOSTATIC:
                 self._info.setText(
                     "Magnetostatic: solves curl(nu curl A) = J once on the "
                     "same grid, driven by Set Current loops and DC Current Ports. "
@@ -833,6 +883,8 @@ if _GUI_AVAILABLE:
                 extract_cap=self._capacitance.isChecked(),
                 extract_ind=self._inductance.isChecked(),
             )
+            from wavesim_workbench import particles as particles_mod
+            particles_mod.write_settings(self.obj, **self._particles.values())
             doc.commitTransaction()
             doc.recompute()
             Gui.Control.closeDialog()
@@ -969,9 +1021,9 @@ if _GUI_AVAILABLE:
             FreeCAD.Console.PrintMessage(
                 "Wavesim: running job in {}\n".format(workdir)
             )
-            # Either static mode: one solve, no time steps, no partial results.
+            # A static mode: one solve, no time steps, no partial results.
             static = spec.get("mode") in (MODE_ELECTROSTATIC,
-                                          MODE_MAGNETOSTATIC)
+                                          MODE_MAGNETOSTATIC, MODE_PARTICLES)
 
             # The default: the solver in its own console window, FreeCAD free
             # meanwhile. The Results tree is built when the run ends -- unless
@@ -1022,7 +1074,9 @@ if _GUI_AVAILABLE:
             if static:
                 summary = run_mod.run_job(
                     workdir, ES_PROGRESS_STEPS, parent=Gui.getMainWindow(),
-                    message="Solving electrostatics...", percent=True,
+                    message=("Tracking particles..."
+                             if spec.get("mode") == MODE_PARTICLES
+                             else "Solving electrostatics..."), percent=True,
                 )
             else:
                 summary = run_mod.run_job(
@@ -1096,7 +1150,32 @@ if _GUI_AVAILABLE:
         )
         es = summary.get("electrostatic")
         ms = summary.get("magnetostatic")
-        if ms:
+        pt = summary.get("particles")
+        if pt:
+            lines = [grid_line,
+                     "Species: {}".format(", ".join(sorted({
+                         (e.get("species") or {}).get("name", "?")
+                         for e in pt.get("emitters") or []})) or "?"),
+                     "Emitted: {:.6g} A in {} trajectories".format(
+                         float(pt.get("emitted_current", 0.0)),
+                         pt.get("n_trajectories", 0))]
+            power = pt.get("power_by_target") or {}
+            for name, amps in sorted((pt.get("current_by_target") or {})
+                                     .items()):
+                lines.append("  {}: {:.6g} A, {:.6g} W".format(
+                    name, float(amps), float(power.get(name, 0.0))))
+            if pt.get("n_unfinished"):
+                lines.append("Unfinished (trapped or stalled): {} "
+                             "trajectories, {:.4g} A".format(
+                                 pt["n_unfinished"],
+                                 float(pt.get("unfinished_current", 0.0))))
+            if pt.get("space_charge"):
+                lines.append("Space charge: {} after {} iterations".format(
+                    "converged" if pt.get("converged") else "NOT converged",
+                    pt.get("iterations", 0)))
+            lines.append("Wall time: {:.2f} s".format(
+                summary.get("wall_time_s", 0.0)))
+        elif ms:
             lines = [grid_line]
             for name, src in sorted((ms.get("sources") or {}).items()):
                 text = "  {}: {:.4g} A".format(
@@ -1172,5 +1251,6 @@ if _GUI_AVAILABLE:
     from wavesim_workbench import gaussian_beam  # noqa: F401  (registers Wavesim_AddGaussianBeam)
     from wavesim_workbench import lumped_port  # noqa: F401  (registers Wavesim_AddLumpedPort)
     from wavesim_workbench import monitors  # noqa: F401  (registers the monitor commands)
+    from wavesim_workbench import particles  # noqa: F401  (registers the particle commands)
     from wavesim_workbench import results  # noqa: F401  (registers result proxies/VPs)
     from wavesim_workbench import crosssection  # noqa: F401  (registers the cross-section commands)

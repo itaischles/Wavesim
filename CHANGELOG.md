@@ -17,6 +17,11 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 
 ### Added
 
+- Particle tracking: a fourth solver mode that traces steady beams through the
+  electrostatic field and the field of current loops, with space charge, four
+  emission models, particle monitors and trajectory results
+  ([manual chapter 11](docs/manual/11-particle-tracking.md)). The later manual
+  chapters are renumbered.
 - Tilted snapshot planes. A snapshot's Plane can now be **Custom**: a plane
   through a centre point with any normal, plus an optional "up" direction for
   the plot. It is sampled by interpolation on a square lattice of about the
@@ -37,7 +42,7 @@ GitHub release tags use the short form: v0.2 corresponds to version 0.2.0.
 - Chained simulations: a **Chain** document runs several simulation documents
   together, in one solver process and on one time step, joined at their ports
   through a circuit of wires, resistors, inductors and capacitors written as a
-  SPICE netlist ([manual chapter 13](docs/manual/13-chaining.md)). Lumped and
+  SPICE netlist ([manual chapter 14](docs/manual/14-chaining.md)). Lumped and
   Waveguide Ports gain a *Chain interface* drive, the workbench a Wavesim Chain
   toolbar and menu, and the solver `Chain`, `LinearNetwork` and a netlist
   parser, with `runner.py --chain`. The scripting API (version 4) and the AI

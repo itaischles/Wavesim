@@ -1,4 +1,4 @@
-[Contents](README.md) · Previous: [13 Chaining simulations](13-chaining.md) · Next: [Appendix B: Files a run writes](b-run-files.md)
+[Contents](README.md) · Previous: [14 Chaining simulations](14-chaining.md) · Next: [Appendix B: Files a run writes](b-run-files.md)
 
 # Appendix A: Advanced features
 
@@ -126,7 +126,7 @@ D1  port1p  0       DLIM
 Node `port1p` and ground exist, and `port1p` reaches ground through `R1` and
 `V1`. The `.tran` and `.end` lines are removed at run time, so the same file
 still runs on its own in ngspice. Each SPICE-driven port records its voltage and
-current ([Section 11.1](11-results.md#111-the-results-tree)). Two properties appear only in the property editor, both
+current ([Section 12.1](12-results.md#121-the-results-tree)). Two properties appear only in the property editor, both
 **off**: `UseInitialConditions` starts the transient from the netlist's initial
 conditions instead of its DC solution, and `InvertPortCurrent` reverses the
 sign of the port current.
@@ -162,7 +162,7 @@ with its load, which at zero amplitude leaves the load unchanged. All runs use
 one waveform, that of the first selected port that carries one.
 
 The result is a **Port Matrix** group beside Results, written to the `matrix`
-folder ([Section 12.2](12-workbench-and-solver.md#122-what-is-written-to-disk)). It holds `Z matrix (N×N)` and one group per run,
+folder ([Section 13.2](13-workbench-and-solver.md#132-what-is-written-to-disk)). It holds `Z matrix (N×N)` and one group per run,
 `Drive k: …`, with every port's voltage and current in that run. The matrix
 window draws each entry in an $N \times N$ grid on one shared scale, with these
 controls:
@@ -173,7 +173,7 @@ controls:
 - **Quantity** — `Z (impedance)` or `Y = Z⁻¹ (admittance)`, the same
   measurement inverted frequency by frequency. A shunt element is easier to
   read in $\boldsymbol{Y}$.
-- **Window** — the tapers of [Section 11.3](11-results.md#113-time-series-windows), applied to every record of the
+- **Window** — the tapers of [Section 12.3](12-results.md#123-time-series-windows), applied to every record of the
   sweep.
 - **Read at** — a frequency slider, marked on every plot, with the matrix at
   that frequency in a table beneath.
@@ -197,4 +197,4 @@ linear network, and the matrix there is not to be trusted.
 > ([Section C.3](c-scripting-and-agent-bridge.md#c3-the-results-exporter)). A document that contains a SPICE-driven port is refused, because a
 > circuit-driven source cannot be silenced between runs.
 
-[Contents](README.md) · Previous: [13 Chaining simulations](13-chaining.md) · Next: [Appendix B: Files a run writes](b-run-files.md)
+[Contents](README.md) · Previous: [14 Chaining simulations](14-chaining.md) · Next: [Appendix B: Files a run writes](b-run-files.md)

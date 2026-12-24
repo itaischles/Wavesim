@@ -1,6 +1,6 @@
-[Contents](README.md) · Previous: [12 How the workbench uses the solver](12-workbench-and-solver.md) · Next: [Appendix A: Advanced features](a-advanced-features.md)
+[Contents](README.md) · Previous: [13 How the workbench uses the solver](13-workbench-and-solver.md) · Next: [Appendix A: Advanced features](a-advanced-features.md)
 
-# 13 Chaining simulations
+# 14 Chaining simulations
 
 A **chain** runs several simulations together. Each one is an ordinary
 Wavesim document with its own geometry, materials, mesh and monitors; the
@@ -10,7 +10,7 @@ and the cable behind it, a filter and its feed network, or a junction and the
 lines on each arm can be modelled separately, each with the mesh it needs, and
 still interact exactly as they would in one model.
 
-## 13.1 Chain interfaces
+## 14.1 Chain interfaces
 
 A simulation joins a chain through its **chain interfaces**: Lumped Ports or
 Waveguide Ports whose drive is <kbd>Chain interface</kbd>. Pick it in the
@@ -32,7 +32,7 @@ interface is left open (it records its voltage, with zero current), and a
 waveguide interface is a matched absorber. The port matrix ([Section 5.4](05-command-reference.md#54-solving))
 leaves interfaces out and treats them as those terminations in every run.
 
-## 13.2 The chain document
+## 14.2 The chain document
 
 <kbd>New Chain</kbd> creates a new document holding one **Chain** and opens its
 panel. A chain document holds no Simulation of its own. Its tree is:
@@ -69,7 +69,7 @@ undo step, so the panel only has a Close button.
 - **Run** — the simulated time (`0` = the longest of the members' own
   `Max time`), the nodes whose voltage to record, and <kbd>Validate</kbd>.
 
-## 13.3 The circuit
+## 14.3 The circuit
 
 The circuit is a SPICE netlist. With **Generated from wiring** (the default)
 the panel writes it: a comment naming each interface's two nodes, then the
@@ -106,7 +106,7 @@ and the solver needs nothing more; node `0` is an ordinary node name.
 > adds a delay: a pulse crossing a wire between two equal waveguide ports
 > arrives exactly when it would in one long line.
 
-## 13.4 Running a chain
+## 14.4 Running a chain
 
 <kbd>Validate</kbd> (or <kbd>Run Chain</kbd>, which validates first) checks
 that every member exists, is a full-wave simulation and has a mesh; that
@@ -146,7 +146,7 @@ are in its own Results group, as after a normal run.
 > lumped interface in one member and a waveguide interface in another may be
 > joined freely. Validate names the conflict if there is one.
 
-## 13.5 Scripting and the agent
+## 14.5 Scripting and the agent
 
 Every panel action has a scripting function — `new_chain`,
 `add_chain_member`, `connect_interfaces`, `add_chain_element`,
@@ -157,4 +157,4 @@ name. A chain job folder can be run without FreeCAD:
 `<solver-python> solver\runner.py --chain <folder>` ([Appendix B](b-run-files.md)).
 The AI agent runs chains with its `chain-simulations` skill.
 
-[Contents](README.md) · Previous: [12 How the workbench uses the solver](12-workbench-and-solver.md) · Next: [Appendix A: Advanced features](a-advanced-features.md)
+[Contents](README.md) · Previous: [13 How the workbench uses the solver](13-workbench-and-solver.md) · Next: [Appendix A: Advanced features](a-advanced-features.md)

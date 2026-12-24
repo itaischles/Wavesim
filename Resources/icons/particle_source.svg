@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="cathode" x1="0" y1="16" x2="0" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f7cf9a"/><stop offset="1" stop-color="#c9741a"/>
+    </linearGradient>
+  </defs>
+  <path d="M6.2 15.6 C6.6 10 5 6 2.4 2.2" fill="none" stroke="#f0b46b"
+        stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M12 15.6 V1.6" fill="none" stroke="#e0912f" stroke-width="1.8"
+        stroke-linecap="round"/>
+  <path d="M17.8 15.6 C17.4 10 19 6 21.6 2.2" fill="none" stroke="#f0b46b"
+        stroke-width="1.6" stroke-linecap="round"/>
+  <g fill="#a75f13">
+    <circle cx="4.4" cy="6.8" r="1.5"/><circle cx="12" cy="5.2" r="1.5"/>
+    <circle cx="19.6" cy="6.8" r="1.5"/>
+  </g>
+  <rect x="1.6" y="16" width="20.8" height="6.4" rx="1.6" fill="url(#cathode)"
+        stroke="#a75f13" stroke-width="1.4"/>
+</svg>

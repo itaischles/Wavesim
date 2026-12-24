@@ -167,10 +167,13 @@ def capture_window(doc=None, *, obj=None, path=None, options=None,
         FreeCAD.setActiveDocument(doc.Name)
 
     if getattr(target, "ResultKind", ""):
+        from wavesim_workbench import particle_results
         from wavesim_workbench import results as results_mod
 
+        opener = (particle_results if target.ResultKind.startswith("particle_")
+                  else results_mod)
         before = set(id(w) for w in results_mod._OPEN_WINDOWS)
-        results_mod.open_result(target)
+        opener.open_result(target)
         _pump(10)
         opened = [w for w in results_mod._OPEN_WINDOWS if id(w) not in before]
         if not opened:

@@ -1,8 +1,8 @@
-[Contents](README.md) · Previous: [11 Results and post-processing](11-results.md) · Next: [13 Chaining simulations](13-chaining.md)
+[Contents](README.md) · Previous: [12 Results and post-processing](12-results.md) · Next: [14 Chaining simulations](14-chaining.md)
 
-# 12 How the workbench uses the solver
+# 13 How the workbench uses the solver
 
-## 12.1 Two programs, one document
+## 13.1 Two programs, one document
 
 The workbench and the Wavesim solver are separate programs, running in separate
 Pythons ([Section 2.1](02-installation-and-setup.md#21-requirements)). They share files on disk and nothing else. When
@@ -20,7 +20,7 @@ Pythons ([Section 2.1](02-installation-and-setup.md#21-requirements)). They shar
    back into it.
 4. The workbench reads the results and builds the Results group in the tree.
 
-<a id="figure-12-1"></a>
+<a id="figure-13-1"></a>
 
 ```mermaid
 flowchart LR
@@ -32,7 +32,7 @@ flowchart LR
     style S fill:#f3f4f6,stroke:#c9741a,color:#1c1f23
 ```
 
-<p align="center"><em>Figure 12.1: The front end and the back end, two separate programs. Only the four files cross between them.</em></p>
+<p align="center"><em>Figure 13.1: The front end and the back end, two separate programs. Only the four files cross between them.</em></p>
 
 FreeCAD stays usable while the solver runs, and checks the run folder for the
 end of the run ([Section 8.6](08-full-wave.md#86-running-a-simulation)). The console window reports the solver's stages;
@@ -43,7 +43,7 @@ instead, FreeCAD waits for the run, and <kbd>Cancel</kbd> stops it.
 If the run fails, an error box shows `The solver run failed:` followed by the
 solver's own message, and the Report view repeats it.
 
-## 12.2 What is written to disk
+## 13.2 What is written to disk
 
 Each document has its own folder inside the results folder set in Settings
 ([Section 2.3](02-installation-and-setup.md#23-the-settings-dialog)):
@@ -52,8 +52,8 @@ Each document has its own folder inside the results folder set in Settings
 <results folder>\<document name>\run\
 ```
 
-<a id="table-12-1"></a>
-*Table 12.1: The files of a run folder.*
+<a id="table-13-1"></a>
+*Table 13.1: The files of a run folder.*
 
 | File | Written by | Contents |
 |---|---|---|
@@ -71,7 +71,7 @@ Two consequences follow.
   asking, if results exist ([Section 5.4](05-command-reference.md#54-solving)). To compare two variants, save each as
   its own document, or copy the run folder aside first. A cancelled run has
   already deleted the old results. The Results group still lists them, but its
-  entries no longer open ([Section 11.1](11-results.md#111-the-results-tree)).
+  entries no longer open ([Section 12.1](12-results.md#121-the-results-tree)).
 - **The folder is named after the file, not its location.** A saved document
   uses its file name without the extension, so two documents with the same
   file name in different folders share one run folder. An unsaved document
@@ -86,7 +86,7 @@ the last full-wave, electrostatic and magnetostatic voxelisation, one of each,
 for reuse ([Section 8.6](08-full-wave.md#86-running-a-simulation)). No run clears it, and deleting it only means that the
 next run voxelises again.
 
-## 12.3 Compute backends
+## 13.3 Compute backends
 
 > [!CAUTION]
 > **Wavesim has no GPU support yet**
@@ -98,8 +98,8 @@ next run voxelises again.
 
 The Settings dialog lists four backends. They behave as follows:
 
-<a id="table-12-2"></a>
-*Table 12.2: The solver backends offered in Settings.*
+<a id="table-13-2"></a>
+*Table 13.2: The solver backends offered in Settings.*
 
 | Setting | What happens |
 |---|---|
@@ -108,8 +108,8 @@ The Settings dialog lists four backends. They behave as follows:
 | Numba | The supported backend. |
 | NumPy | Much slower; kept as a reference implementation. |
 
-Electrostatic and magnetostatic runs, and the mode solve behind
-<kbd>Compute Mode</kbd>, always run on the CPU, whatever the setting.
+Electrostatic, magnetostatic and particle tracking runs, and the mode solve
+behind <kbd>Compute Mode</kbd>, always run on the CPU, whatever the setting.
 
 The `Voxelisation:` setting controls something else: the number of processes
 the workbench uses to cut the geometry into cells before the solver starts. The
@@ -117,7 +117,7 @@ default is one per core, less one. `Serial (one process)` produces exactly the
 same cells, more slowly. The `Voxelisation reuse:` setting decides whether an
 unchanged model is voxelised again.
 
-## 12.4 Re-running a stored job
+## 13.4 Re-running a stored job
 
 A run folder holds everything the solver needs, so a run can be repeated from a
 terminal, without FreeCAD:
@@ -139,10 +139,10 @@ changed before re-running. The only path `job.json` holds is
 ports on another machine, update it to match.
 
 <kbd>Run Simulation</kbd> does not rebuild the Results group after a re-run.
-Most entries read `results.npz` when they open ([Section 11.1](11-results.md#111-the-results-tree)), so they show the
-re-run's data; the electrostatic and magnetostatic summaries are stored on
-their entries and keep the old numbers. The scripting function `load_results`
+Most entries read `results.npz` when they open ([Section 12.1](12-results.md#121-the-results-tree)), so they show the
+re-run's data; the electrostatic, magnetostatic and particle report summaries
+are stored on their entries and keep the old numbers. The scripting function `load_results`
 rebuilds the whole group from any finished run folder ([Section C.1](c-scripting-and-agent-bridge.md#c1-the-scripting-api)). Anything
 else is read in Python ([Appendix B](b-run-files.md)).
 
-[Contents](README.md) · Previous: [11 Results and post-processing](11-results.md) · Next: [13 Chaining simulations](13-chaining.md)
+[Contents](README.md) · Previous: [12 Results and post-processing](12-results.md) · Next: [14 Chaining simulations](14-chaining.md)

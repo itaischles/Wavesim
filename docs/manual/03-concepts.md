@@ -24,9 +24,10 @@ Simulation
   exists, created with the Simulation and always listed first.
 - **Materials** — one entry per material, with the bodies made of it nested
   beneath.
-- **Sources** — point sources, waveguide and lumped ports, Gaussian beams, and
-  the magnetostatic Set Current loops and DC Current Ports.
-- **Monitors** — everything that records during a run.
+- **Sources** — point sources, waveguide and lumped ports, Gaussian beams, the
+  magnetostatic Set Current loops and DC Current Ports, and Particle Sources.
+- **Monitors** — everything that records during a run, Particle Monitors
+  included.
 - **Results** — what the last run produced.
 - **Port Matrix** — the output of a <kbd>Port Matrix (Z / Y)</kbd> sweep.
 
@@ -37,8 +38,9 @@ fills — set to Vacuum.
 
 Double-clicking **Simulation** opens its panel, which holds the settings that
 apply to the whole run: the solver (`Full wave (FDTD)` by default,
-`Electrostatic` or `Magnetostatic`), the display units, the maximum simulation
-time (default **2 ns**) and the maximum frequency (default **1 GHz**).
+`Electrostatic`, `Magnetostatic` or `Particle tracking`), the display units, the
+maximum simulation time (default **2 ns**) and the maximum frequency (default
+**1 GHz**).
 
 Each run replaces the results of the previous one: <kbd>Run Simulation</kbd>
 deletes the Results group and builds a new one. The Port Matrix group sits
@@ -114,7 +116,7 @@ value typed into the panel would be discarded. A bound row is therefore
 Driven by the expression '…'. Edit it in the property editor (the f(x) button); a value typed here would be overwritten on the next recompute.
 ```
 
-Each run replaces the results of the previous one ([Chapter 12](12-workbench-and-solver.md)). Keeping the
+Each run replaces the results of the previous one ([Chapter 13](13-workbench-and-solver.md)). Keeping the
 results of two parameter values side by side therefore requires a saved copy
 of the document for each.
 

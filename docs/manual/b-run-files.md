@@ -2,7 +2,7 @@
 
 # Appendix B: Files a run writes
 
-A run folder ([Section 12.2](12-workbench-and-solver.md#122-what-is-written-to-disk)) holds two JSON files, readable in any text editor,
+A run folder ([Section 13.2](13-workbench-and-solver.md#132-what-is-written-to-disk)) holds two JSON files, readable in any text editor,
 and two NumPy archives. All four are in SI units — metres, seconds, volts,
 amperes, joules — and every coordinate is measured in metres from the minimum
 corner of the domain, not from FreeCAD's origin. They open in the solver's
@@ -26,7 +26,10 @@ count, with an `electrostatic` block for an electrostatic run and a
 for a magnetostatic one. `origin_m` gives the world position of the domain's
 minimum corner, in metres, so that a solver coordinate plus `origin_m` is a
 FreeCAD coordinate; the solver does not read it. `backend` is the
-entry worth editing by hand ([Section 12.4](12-workbench-and-solver.md#124-re-running-a-stored-job)).
+entry worth editing by hand ([Section 13.4](13-workbench-and-solver.md#134-re-running-a-stored-job)). A particle
+tracking job is an electrostatic one with a `particles` block — the emitters'
+start points, normals, areas and species, the monitor planes and the run
+settings — and, with Set Current loops, a `magnetostatic` block carrying them.
 
 **`materials.npz`** holds one $N_x \times N_y \times N_z$ array per quantity
 and field component: `eps_x`, `eps_y`, `eps_z`, `mu_x`, `mu_y`, `mu_z` and
@@ -59,6 +62,7 @@ and `…_values`. The index $k$ counts objects of one kind in the order of
 | Field Along Curve | `line_k_<comp>` per recorded component; `line_k_s`, the distance along the path; `line_k_points`, `line_k_tangents` and `line_k_vertex_s` |
 | Electrostatic run | the slices, stored as one-frame snapshots; `capacitance_maxwell` |
 | Magnetostatic run | the slices, stored as one-frame snapshots; `inductance_matrix` |
+| Particle tracking run | the slices, as for an electrostatic run; trajectories `traj_x/y/z`, `traj_t`, `traj_ekin` (eV), end to end, track `k` being `traj_offsets[k]` to `traj_offsets[k+1]`, with `traj_ids`; end points `hit_id/part/x/y/z/weight/t/ekin_eV`; crossings of monitor `k`, `pmon_k_x/y/z/ux/uy/uz/weight/t/ekin_eV`. Weights are currents in A; `u` is $\gamma v/c$ |
 
 **`summary.json`** opens with `ok`. A failed run holds only `ok: false` and the
 `error`. A completed run adds `dt`, `steps`, `sim_time_s`, `wall_time_s`, `Nx`,
@@ -73,7 +77,11 @@ source in `sources`, its `current`, `voltage`, `resistance` and
 `flux_linkage`; the `energy`; the Current Monitors' loop integrals in
 `currents`; and an `inductance` block with the source `names`, the `matrix` in
 henries and the `filaments`, the Set Current loops whose diagonal entry depends
-on the mesh.
+on the mesh. A particle tracking run carries the `electrostatic` block and a
+`particles` block: the `emitted_current`, per-source `emitters`,
+`current_by_target` and `power_by_target`, trajectory counts, the iteration
+`history` with `iterations` and `converged`, the `monitors`, and `part_names`,
+which names the numbers in `hit_part`.
 
 While a console run is going, the run folder also holds an `exit.json` and,
 after <kbd>Refresh Results</kbd>, a `partial` folder. Both are deleted when the
@@ -81,7 +89,7 @@ finished run's results have been loaded; after a cancelled or failed run, the
 last `partial` folder stays, for the tree that still shows it.
 
 **Ports in a chain.** A port whose drive is <kbd>Chain interface</kbd>
-([Chapter 13](13-chaining.md)) is written to `job.json` with
+([Chapter 14](14-chaining.md)) is written to `job.json` with
 `drive: "chain"` and its `interface` name, in its `lumped_ports` or
 `waveguide_ports` entry; its `summary.json` entry repeats both and adds
 `chained`, true when the run was a chain run.

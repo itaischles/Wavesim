@@ -354,11 +354,53 @@ def test_setting_a_potential_on_an_unknown_part_fails_immediately():
         Electrostatics(g).set_potential("bott", 1.0)
 
 
-def test_space_charge_is_explicitly_not_implemented():
+def test_uniform_space_charge_between_grounded_plates_is_an_exact_parabola():
+    """φ = ρ/(2ε₀)·s·(d − s) in the gap; the stencil is exact on a quadratic."""
+    g = _plates(_grid())
+    rho = 1e-6
+    density = np.zeros((12, 12, 20))
+    density[:, :, 3:16] = rho                  # the gap, plate nodes included
+    phi = _solve(g, {"bot": 0.0, "top": 0.0}, rho=density).phi
+    s = np.clip((np.arange(20) - 3) * DS, 0.0, 12 * DS)
+    expected = rho / (2 * EPS0) * s * (12 * DS - s)
+    assert phi[6, 6, :] == pytest.approx(expected, rel=1e-10, abs=1e-12)
+
+
+def test_space_charge_is_the_charge_free_nodes_report():
+    g = _plates(_grid())
+    rho = np.zeros((12, 12, 20))
+    rho[6, 6, 9] = 2e-3
+    sol = _solve(g, {"bot": 0.0, "top": 0.0}, rho=rho)
+    vol = ws.electrostatics.node_dual_volume(g)
+    assert sol.node_charge[6, 6, 9] == pytest.approx(2e-3 * vol[6, 6, 9],
+                                                     rel=1e-8)
+    # All of it is imaged on the two grounded plates.
+    assert sol.charge("bot") + sol.charge("top") == pytest.approx(
+        -2e-3 * vol[6, 6, 9], rel=1e-8)
+
+
+def test_a_warm_start_reaches_the_same_answer():
     g = _plates(_grid())
     es = Electrostatics(g).set_potential("bot", 0.0).set_potential("top", 1.0)
-    with pytest.raises(NotImplementedError, match="rho"):
-        es.solve(rho=np.zeros((12, 12, 20)))
+    rho = np.full((12, 12, 20), 1e-9)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        cold = es.solve(boundary="neumann", method="cg", rho=rho)
+        again = es.solve(boundary="neumann", method="cg", rho=rho,
+                         initial=cold.phi)
+        warm = es.solve(boundary="neumann", method="cg", rho=1.01 * rho,
+                        initial=cold.phi)
+        ref = es.solve(boundary="neumann", method="direct", rho=1.01 * rho)
+    # Started on the answer, CG has nothing to do; the guess is mapped right.
+    assert again.iterations == 0
+    assert warm.phi == pytest.approx(ref.phi, abs=1e-8)
+
+
+def test_space_charge_of_the_wrong_shape_is_refused():
+    g = _plates(_grid())
+    es = Electrostatics(g).set_potential("bot", 0.0).set_potential("top", 1.0)
+    with pytest.raises(ValueError, match="rho has shape"):
+        es.solve(rho=np.zeros((12, 12, 19)))
 
 
 def test_unknown_method_is_refused():

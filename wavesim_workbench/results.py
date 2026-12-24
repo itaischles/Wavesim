@@ -375,6 +375,13 @@ def _remove_results(doc, sim):
     def _purge(node):
         for child in list(getattr(node, "Group", []) or []):
             _purge(child)
+        # Free the label first: a deleted object lives on in the undo stack
+        # and keeps its label taken, so the rebuilt tree would otherwise come
+        # back as "Results001", "Electrostatic solution001", ...
+        try:
+            node.Label = "{} (replaced)".format(node.Name)
+        except Exception:                                  # noqa: BLE001
+            pass
         doc.removeObject(node.Name)
 
     _purge(grp)
@@ -1130,6 +1137,12 @@ def build_results(doc, sim, workdir, summary):
                              else "Magnetostatic solution",
                              _KIND_INDUCTANCE, "inductance")
             _store_magnetostatic_meta(leaf, ms_meta)
+
+        # Particle tracking: the trajectories (drawn in the 3D view), the
+        # current each electrode collects, the iteration and the monitors.
+        if summary.get("particles"):
+            from wavesim_workbench import particle_results
+            particle_results.add_results(doc, grp, workdir, summary)
 
         # The solver frame's zero on each axis, in world mm: every mode's
         # coordinates are shifted by it on the way in, so the plot's axes are

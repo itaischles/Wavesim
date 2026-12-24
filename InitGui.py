@@ -90,10 +90,12 @@ class WavesimWorkbench(Gui.Workbench):
                 "Wavesim_SetPotential",
                 "Wavesim_SetCurrent",
                 "Wavesim_AddCurrentPort",
+                "Wavesim_AddParticleSource",
             )
             # Monitors: everything that records, point to whole-domain. The
             # field-along-curve monitor is electrostatic-only and greys out in
-            # full-wave mode, the way Set Potential does.
+            # full-wave mode, the way Set Potential does; the particle monitor
+            # records only in particle tracking.
             add_group(
                 "Wavesim_AddProbe",
                 "Wavesim_AddSnapshot",
@@ -102,6 +104,7 @@ class WavesimWorkbench(Gui.Workbench):
                 "Wavesim_AddVoltageMonitor",
                 "Wavesim_AddCurrentMonitor",
                 "Wavesim_AddFieldLineMonitor",
+                "Wavesim_AddParticleMonitor",
             )
             # The solves, together: the two buttons that cost minutes. The port
             # matrix is the same run repeated once per port with the drive

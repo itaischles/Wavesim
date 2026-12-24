@@ -17,7 +17,7 @@ solver's numerical stack, while the solver's interpreter cannot open a FreeCAD
 document. The workbench is therefore given the path of the solver's interpreter
 ([Section 2.3](#23-the-settings-dialog)). The two processes share no memory and no imports: the workbench
 writes the job to a folder and launches the solver as a separate process, which
-writes its results back to the same folder ([Figure 2.1](#figure-2-1); [Chapter 12](12-workbench-and-solver.md)).
+writes its results back to the same folder ([Figure 2.1](#figure-2-1); [Chapter 13](13-workbench-and-solver.md)).
 
 <a id="figure-2-1"></a>
 
@@ -77,10 +77,10 @@ toolbar, or from the Wavesim menu ([Figure 2.2](#figure-2-2)). Its eight rows ar
 - **Solver Python interpreter:** the `python.exe` of the solver environment.
 - **Results output folder:** the runs of each document are written to a
   subfolder named after the document; by default beside FreeCAD's user data.
-  [Chapter 12](12-workbench-and-solver.md) lists its contents.
+  [Chapter 13](13-workbench-and-solver.md) lists its contents.
 - **ngspice.dll:** required only for a port with a SPICE drive.
 - **Solver backend:** leave on Automatic. The CUDA GPU option is listed, but
-  **Wavesim has no GPU support yet** ([Section 12.3](12-workbench-and-solver.md#123-compute-backends)).
+  **Wavesim has no GPU support yet** ([Section 13.3](13-workbench-and-solver.md#133-compute-backends)).
 - **Voxelisation:** the number of processes used to slice the geometry before
   the solver starts. `Serial (one process)` gives the same result, more slowly.
 - **Voxelisation reuse:** **Reuse the last one when the model is unchanged**,
@@ -89,7 +89,7 @@ toolbar, or from the Wavesim menu ([Figure 2.2](#figure-2-2)). Its eight rows ar
   `In a progress dialog (FreeCAD waits)` ([Section 8.6](08-full-wave.md#86-running-a-simulation)). The console window is
   available on Windows only; elsewhere the progress dialog is always used.
 - **Colour map bands:** the number of flat colours a snapshot is cut into when
-  its **Banding** box is ticked (default **12**; [Section 11.5](11-results.md#115-the-snapshot-viewer)).
+  its **Banding** box is ticked (default **12**; [Section 12.5](12-results.md#125-the-snapshot-viewer)).
 
 Below the rows, the **Agent bridge (AI agent access)** group sets whether the
 Agent bridge starts with FreeCAD, its port and its token ([Section C.2](c-scripting-and-agent-bridge.md#c2-the-agent-bridge)).

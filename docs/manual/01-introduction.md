@@ -15,7 +15,8 @@ Maxwell's equations, complex impedance and Fourier transforms, and explains the
 numerical methods as far as is required to judge a result. Boxes marked **The
 physics (skippable)** can be skipped without losing the thread. **Caution**
 boxes mark common mistakes that give a wrong answer without an error. [Chapter 4](04-quick-start.md)
-works through three complete examples step by step, one for each solver. A
+works through three complete examples step by step, one for each field solver,
+and [Chapter 11](11-particle-tracking.md) a fourth, for particle tracking. A
 model can also be built from FreeCAD's Python console, or by an AI agent,
 through the scripting API of [Appendix C](c-scripting-and-agent-bridge.md).
 
@@ -36,13 +37,13 @@ arrays and a list of what to record, and it solves Maxwell's equations on that
 grid.
 
 Each runs in its own Python; hence the two Python installations
-([Chapter 2](02-installation-and-setup.md)) and the run folder left on disk ([Chapter 12](12-workbench-and-solver.md)). This manual is about
+([Chapter 2](02-installation-and-setup.md)) and the run folder left on disk ([Chapter 13](13-workbench-and-solver.md)). This manual is about
 the front end: what you do in FreeCAD and how to use the workbench.
 
 ## 1.3 The solvers
 
-The workbench currently offers three solvers, selected with `Solve:` in the
-Simulation panel. All three act on the same geometry, materials and mesh.
+The workbench currently offers four solver modes, selected with `Solve:` in the
+Simulation panel. All four act on the same geometry, materials and mesh.
 
 **Full wave (FDTD)**, the default, solves Maxwell's equations in the time
 domain ([Chapter 8](08-full-wave.md)). Excitation by a short pulse yields the response over a
@@ -57,6 +58,12 @@ $\nabla\times(\mu^{-1}\nabla\times\boldsymbol{A})=\boldsymbol{J}$ for DC
 currents set around curves or driven through conductors, and returns the
 magnetic field, the circuits' resistances and the inductance matrix
 ([Chapter 10](10-magnetostatic.md)).
+
+**Particle tracking** follows steady beams of electrons, protons or ions
+through the electrostatic field of the conductors and the magnetic field of
+current loops, including the beam's own space charge, and returns the
+trajectories and the current and power each electrode collects
+([Chapter 11](11-particle-tracking.md)).
 
 Toolbar buttons that do not apply to the selected solver are greyed out
 ([Section 5.2](05-command-reference.md#52-sources-and-ports)).
@@ -85,10 +92,10 @@ flowchart TB
     end
     subgraph R2[" "]
         direction RL
-        S5["<b>5 Excitation</b><br/>Sources and ports,<br/>potentials or currents.<br/><i>Ch. 8–10</i>"]
-        S6["<b>6 Monitors</b><br/>Say what to record,<br/>and where.<br/><i>Ch. 8–10</i>"]
-        S7["<b>7 Run</b><br/>Press Run Simulation.<br/><i>Ch. 8–10, 12</i>"]
-        S8["<b>8 Results</b><br/>Open the entries in<br/>the Results group.<br/><i>Ch. 11</i>"]
+        S5["<b>5 Excitation</b><br/>Sources and ports,<br/>potentials, currents<br/>or emitters.<br/><i>Ch. 8–11</i>"]
+        S6["<b>6 Monitors</b><br/>Say what to record,<br/>and where.<br/><i>Ch. 8–11</i>"]
+        S7["<b>7 Run</b><br/>Press Run Simulation.<br/><i>Ch. 8–11, 13</i>"]
+        S8["<b>8 Results</b><br/>Open the entries in<br/>the Results group.<br/><i>Ch. 12</i>"]
         S5 --> S6 --> S7 --> S8
     end
     R1 --> R2

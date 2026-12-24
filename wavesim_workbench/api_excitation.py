@@ -1116,10 +1116,10 @@ def add_current_loop(sim=None, *, curve=None, path=None, circle=None,
 
     sim = c.get_sim(sim)
     doc = sim.Document
-    if not commands.is_magnetostatic(sim):
-        raise ApiError("Set Current only applies to a magnetostatic "
-                       "simulation; switch the solver mode to "
-                       "'magnetostatic' first.")
+    if not commands.takes_current_loops(sim):
+        raise ApiError("Set Current only applies to a magnetostatic or a "
+                       "particle tracking simulation; switch the solver mode "
+                       "first.")
     given = [n for n, v in (("curve", curve), ("path", path),
                             ("circle", circle)) if v is not None]
     if len(given) > 1:

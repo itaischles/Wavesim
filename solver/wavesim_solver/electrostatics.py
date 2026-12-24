@@ -12,9 +12,9 @@ simulation. It shares the grid because the *geometry* is the same geometry —
 ``set_box``, ``pec_mask``, ``eps_*`` and the cut-cell fractions all mean here
 exactly what they mean to the field solver, so a model is built once.
 
-Space charge (``ρ``) is carried through the formulation and the right-hand side
-but is not implemented: today every source is a conductor potential, which makes
-the equation Laplace's. See :meth:`Electrostatics.solve`.
+Space charge (``ρ``, on the nodes) is optional: without it the equation is
+Laplace's and every source is a conductor potential. See
+:meth:`Electrostatics.solve`.
 
 Relationship to the mode solver
 -------------------------------
@@ -219,6 +219,18 @@ def _node_dual(w: np.ndarray) -> np.ndarray:
     out[1:-1] = 0.5 * (w[:-2] + w[1:-1])
     out[-1] = 0.5 * w[-2]
     return out
+
+
+def node_dual_volume(grid: FDTDGrid) -> np.ndarray:
+    """Volume in m³ of each node's dual cell (its control volume), ``(Nx, Ny, Nz)``.
+
+    The product of :func:`_node_dual` along the three axes: the volume the
+    solve integrates a node's charge over, so a charge ``Q`` in that cell is a
+    density ``Q / volume`` to :meth:`Electrostatics.solve`. A single-cell axis
+    contributes its full width (the per-unit-depth convention above).
+    """
+    dx, dy, dz = (_node_dual(w) for w in (grid.dxp, grid.dyp, grid.dzp))
+    return dx[:, None, None] * dy[None, :, None] * dz[None, None, :]
 
 
 def _face_eps(eps: np.ndarray, node_pec: np.ndarray, axis: int) -> np.ndarray:
@@ -825,8 +837,9 @@ class ElectrostaticSolution:
     def node_charge(self) -> np.ndarray:
         """Charge in coulombs enclosed by each node's dual cell.
 
-        Nonzero only on conductor surfaces and Dirichlet walls; free nodes carry
-        no net charge, which is the equation that was solved.
+        On conductor surfaces and Dirichlet walls this is the induced charge.
+        A free node carries the space charge it was given (``ρ·V_dual``; zero
+        without ``rho``), which is the equation that was solved.
         """
         return EPS0 * _node_flux(self.coefs, self.phi)
 
@@ -919,7 +932,7 @@ class Electrostatics:
 
     def solve(self, boundary='ground', method: str = 'auto',
               rtol: float = 1e-10, maxiter: int = None,
-              rho=None, progress=None) -> ElectrostaticSolution:
+              rho=None, progress=None, initial=None) -> ElectrostaticSolution:
         """Solve for the potential.
 
         Parameters
@@ -942,13 +955,13 @@ class Electrostatics:
         rtol, maxiter : float, int
             Conjugate-gradient tolerance and iteration cap. Ignored by the
             direct path, which has no tolerance to set.
-        rho : None
-            Space charge density in C/m³. **Not implemented.** The formulation
-            and the right-hand side carry the term — it enters as
-            ``ρ·V_dual/ε₀`` at each free node, the operator being assembled in
-            *relative* permittivity — so adding it is a small change, but
-            nothing has needed it yet and an untested path is worse than an
-            absent one.
+        rho : array, optional
+            Space charge density in C/m³ on the nodes, shape ``(Nx, Ny, Nz)``:
+            the charge in each node's dual cell divided by its volume. It
+            enters as ``ρ·V_dual/ε₀`` at each free node, the operator being
+            assembled in *relative* permittivity. Values on pinned nodes
+            (conductors, Dirichlet walls) are ignored: those potentials are
+            given.
         progress : callable, optional
             Called as ``progress(fraction)`` with a fraction in ``[0, 1]`` that
             never decreases, ending at 1 once the solve is done. CG has no
@@ -956,6 +969,11 @@ class Electrostatics:
             residual has fallen toward ``rtol`` on a log scale — the scale CG
             converges on, which makes it close to linear in time. The direct
             path reports only 0 and 1.
+        initial : array, optional
+            A guess at φ, shape ``(Nx, Ny, Nz)``, that conjugate gradients
+            starts from — typically the previous solution of a sequence of
+            similar solves. Pinned nodes take their given values whatever it
+            says. Ignored by the direct path.
 
         Returns
         -------
@@ -968,14 +986,12 @@ class Electrostatics:
         "Floating conductors" in the module docstring. They pin nothing, so a
         model in which *every* conductor floats still needs a Dirichlet face.
         """
-        if rho is not None:
-            raise NotImplementedError(
-                "space charge (rho) is not implemented; every source today is a "
-                "conductor potential, which makes this Laplace's equation. The "
-                "right-hand side hook is in place: rho enters as rho*V_dual/eps0 "
-                "at each free node.")
-
         grid = self.grid
+        shape = (grid.Nx, grid.Ny, grid.Nz)
+        for label, arr in (("rho", rho), ("initial", initial)):
+            if arr is not None and np.shape(arr) != shape:
+                raise ValueError(f"{label} has shape {np.shape(arr)}, "
+                                 f"grid is {shape}")
         chosen = self._choose(method)          # validate before doing any work
         bc = _resolve_boundary(boundary)
         node_pec = pec_node_mask(grid)
@@ -1022,9 +1038,14 @@ class Electrostatics:
         iterations = 0
         if n_free:
             b = B @ phi_fixed[fixed]
+            if rho is not None:
+                b = b + (np.asarray(rho, dtype=np.float64)
+                         * node_dual_volume(grid))[~fixed] / EPS0
+            x0 = (None if initial is None
+                  else np.asarray(initial, dtype=np.float64)[~fixed])
             if P is None:
                 x, iterations = _linear_solve(A, b, chosen, rtol, maxiter,
-                                              progress)
+                                              progress, x0=x0)
             else:
                 A_red = (P.T @ A @ P).tocsr()
                 _check_floating_coupled(A_red, n_groups, group_names)
@@ -1033,8 +1054,12 @@ class Electrostatics:
                 # multiplies back in.
                 b_red = P.T @ b
                 b_red[n_unknowns - n_groups:] += np.asarray(charges) / EPS0
+                if x0 is not None:
+                    # A floating body starts at the mean of its guessed nodes.
+                    x0 = (P.T @ x0) / np.asarray(P.sum(axis=0)).ravel()
                 x_red, iterations = _linear_solve(A_red, b_red, chosen,
-                                                  rtol, maxiter, progress)
+                                                  rtol, maxiter, progress,
+                                                  x0=x0)
                 x = P @ x_red
             phi[~fixed] = x
         if progress is not None:
@@ -1207,13 +1232,14 @@ def jacobi_preconditioner(A: csr_matrix) -> LinearOperator:
 
 def _linear_solve(A: csr_matrix, b: np.ndarray, method: str,
                   rtol: float, maxiter, progress=None,
-                  preconditioner=None) -> Tuple[np.ndarray, int]:
+                  preconditioner=None, x0=None) -> Tuple[np.ndarray, int]:
     """Solve ``A x = b`` for a symmetric positive-definite ``A``.
 
     *progress*, if given, is called with a non-decreasing fraction in [0, 1];
     see :meth:`Electrostatics.solve`. *preconditioner* maps ``A`` to the
     ``LinearOperator`` CG preconditions with, defaulting to
-    :func:`jacobi_preconditioner`; the direct path ignores it.
+    :func:`jacobi_preconditioner`; the direct path ignores it, and *x0*, CG's
+    starting guess.
     """
     if progress is not None:
         progress(0.0)
@@ -1249,7 +1275,7 @@ def _linear_solve(A: csr_matrix, b: np.ndarray, method: str,
             report["best"] = frac
             progress(frac)
 
-    x, info = cg(A, b, rtol=rtol, maxiter=maxiter, M=M, callback=tick)
+    x, info = cg(A, b, x0=x0, rtol=rtol, maxiter=maxiter, M=M, callback=tick)
     if info > 0:
         raise RuntimeError(
             f"conjugate gradients did not converge in {count} iterations "

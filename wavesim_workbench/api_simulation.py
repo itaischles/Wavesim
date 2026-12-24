@@ -26,8 +26,11 @@ _MODE_ALIASES = {
     "electrostatics": "electrostatic",
     "magnetostatic": "magnetostatic", "ms": "magnetostatic",
     "magnetostatics": "magnetostatic",
+    "particles": "particles", "particle tracking": "particles",
+    "particle_tracking": "particles", "tracking": "particles",
 }
-_MODE_INDEX = {"fdtd": 0, "electrostatic": 1, "magnetostatic": 2}
+_MODE_INDEX = {"fdtd": 0, "electrostatic": 1, "magnetostatic": 2,
+               "particles": 3}
 
 
 def _mode_label(mode):
@@ -35,7 +38,8 @@ def _mode_label(mode):
     token = _MODE_ALIASES.get(str(mode).strip().lower())
     if token is None:
         raise ApiError("Invalid solver mode {!r}; use 'fdtd', "
-                       "'electrostatic' or 'magnetostatic'.".format(mode))
+                       "'electrostatic', 'magnetostatic' or "
+                       "'particles'.".format(mode))
     return commands.MODE_LABELS[_MODE_INDEX[token]]
 
 
@@ -53,8 +57,8 @@ def new_simulation(doc=None, label="Simulation", mode="fdtd"):
 
     :param doc: document (None = active; a new document is NOT created here).
     :param label: label of the container.
-    :param mode: ``'fdtd'`` (full wave, default), ``'electrostatic'`` or
-        ``'magnetostatic'``.
+    :param mode: ``'fdtd'`` (full wave, default), ``'electrostatic'``,
+        ``'magnetostatic'`` or ``'particles'`` (particle tracking).
     """
     from wavesim_workbench import commands
     from wavesim_workbench import domain as domain_mod
@@ -101,13 +105,16 @@ _UNSET_ALIASES = {"grounded": 0, "ground": 0, "0v": 0,
 @api_function("simulation")
 def set_solver_mode(sim=None, mode="fdtd", extract_capacitance=None,
                     unset_conductors=None, extract_inductance=None):
-    """Switch between full-wave FDTD, electrostatics and magnetostatics.
+    """Switch between full-wave FDTD, electrostatics, magnetostatics and
+    particle tracking.
 
     Switching re-derives the Domain cell size from the new driver (max
-    frequency in FDTD, thinnest assigned feature in either static mode),
+    frequency in FDTD, thinnest assigned feature in the static modes),
     exactly like the Simulation panel.
 
-    :param mode: ``'fdtd'``, ``'electrostatic'`` or ``'magnetostatic'``.
+    :param mode: ``'fdtd'``, ``'electrostatic'``, ``'magnetostatic'`` or
+        ``'particles'``. Particle tracking solves the electrostatic field
+        first, so potentials and the electrostatic options apply to it.
     :param extract_capacitance: electrostatic only -- also extract the
         capacitance matrix (one extra solve per conductor). Default unchanged.
     :param unset_conductors: electrostatic only -- what a PEC body with no

@@ -41,7 +41,7 @@ fillets and chamfers, and STEP import. The rules are the same throughout:
 beside the toolbar command or panel it replaces.
 
 **There is no function that runs the solver.** A scripted run takes three
-steps: export the job to a folder, run the solver on it as in [Section 12.4](12-workbench-and-solver.md#124-re-running-a-stored-job), and
+steps: export the job to a folder, run the solver on it as in [Section 13.4](13-workbench-and-solver.md#134-re-running-a-stored-job), and
 load the results into the tree. The script below builds the parallel-plate
 capacitor of [Section 4.2](04-quick-start.md#42-a-parallel-plate-capacitor) in this way:
 
@@ -95,9 +95,27 @@ panel or a result window.
 `export_job` writes to the folder it is given and leaves the document's own run
 folder alone. FreeCAD waits while `subprocess.run` runs the solver.
 `load_results` accepts any finished run folder, including one re-run by hand
-([Section 12.4](12-workbench-and-solver.md#124-re-running-a-stored-job)).
+([Section 13.4](13-workbench-and-solver.md#134-re-running-a-stored-job)).
 
-A chain ([Chapter 13](13-chaining.md)) is scripted the same way. Its members
+A particle tracking model adds sources and monitors to an electrostatic set-up.
+The lines below are the gun of [Section 11.5](11-particle-tracking.md#115-a-worked-example-an-electron-gun),
+given its four bodies assigned to PEC and their potentials set:
+
+```python
+api.add_particle_source(sim, faces={"body": "Cathode",
+                                    "select": {"normal": "+z"}},
+                        model="space_charge_limited", start_points_per_cell=2)
+for z in (11, 18, 25):
+    api.add_current_loop(sim, circle={"center": [0, 0, z], "radius": 5,
+                                      "normal": "z"}, current=350)
+api.add_particle_monitor(sim, center=[0, 0, 27], normal="z", radius=7)
+api.set_particle_settings(sim, relaxation=0.3, max_iterations=30)
+```
+
+The mode is set with `api.set_solver_mode(sim, mode="particles")`.
+`set_particle_source` and `set_particle_monitor` change an existing object.
+
+A chain ([Chapter 14](14-chaining.md)) is scripted the same way. Its members
 are saved simulation documents whose interface ports were added with
 `drive="chain"` (Lumped Port) or `drive_mode="chain"` (Waveguide Port) and an
 `interface=` name; an interface is then named `"<member>.<interface>"`:
@@ -169,7 +187,7 @@ not in FreeCAD, and needs `matplotlib` there:
 <your solver environment>\python.exe <Wavesim folder>\solver\exporter.py <run folder> <output>
 ```
 
-`<run folder>` is an ordinary run folder ([Section 12.2](12-workbench-and-solver.md#122-what-is-written-to-disk)) or a
+`<run folder>` is an ordinary run folder ([Section 13.2](13-workbench-and-solver.md#132-what-is-written-to-disk)) or a
 <kbd>Port Matrix (Z / Y)</kbd> sweep's `matrix` folder. The output folder
 receives:
 
@@ -189,7 +207,7 @@ continues. The last line printed is `EXPORTED` followed by the number of files.
 
 **The $S$-parameters are derived, not measured.** The solver records each
 port's voltage and current, from which the impedance $Z(f)$ follows
-([Section 11.4](11-results.md#114-frequency-domain-impedance)). The exporter converts it against a real reference impedance
+([Section 12.4](12-results.md#124-frequency-domain-impedance)). The exporter converts it against a real reference impedance
 $Z_0$,
 
 ```math
