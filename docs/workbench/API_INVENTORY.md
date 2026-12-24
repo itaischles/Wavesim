@@ -55,12 +55,13 @@ from an installation, the facade skips it. Any other import error is raised.
 | [`api_geometry.py`](../../wavesim_workbench/api_geometry.py) | `geometry` (20) | Part/Draft primitives, booleans, transforms, arrays, fillets, STEP import, checks |
 | [`api_excitation.py`](../../wavesim_workbench/api_excitation.py) | `excitation` (7), `electrostatics` (1), `magnetostatics` (2), `port_matrix` (3) | Sources, ports, beams, waveforms, conductor potentials, magnetostatic currents, port matrix |
 | [`api_monitors.py`](../../wavesim_workbench/api_monitors.py) | `monitor` (8) | Probes, snapshots, energy/dissipation, voltage/current, field along curve |
+| [`api_particles.py`](../../wavesim_workbench/api_particles.py) | `particles` (5) | Particle sources, particle monitors, particle tracking settings |
 | [`api_params.py`](../../wavesim_workbench/api_params.py) | `params` (7) | `Params` spreadsheet, expression bindings, model fingerprint |
 | [`api_preview.py`](../../wavesim_workbench/api_preview.py) | `preview` (4) | Screenshots, visibility, cross-section, voxel slice image |
 | [`api_run.py`](../../wavesim_workbench/api_run.py) | `run` (3) | Export a solver job, locate the runner, load results |
 | [`api_chain.py`](../../wavesim_workbench/api_chain.py) | `chain` (9), `run` (2) | Chains: members, interface wiring, R/L/C elements, circuit source, validation, chain job export and results |
 
-There are **91** registered functions in total.
+There are **96** registered functions in total.
 
 **Bridge whitelist.** `@api_function(category, name=None)`
 ([`api_common.py`](../../wavesim_workbench/api_common.py)) records a function in the
@@ -216,6 +217,8 @@ open on a double-click and the GUI-only buttons. "VP" means view provider.
 | `Wavesim_AddVoltageMonitor` (Add Voltage Monitor) + curve drop | "VoltageMonitor" / `PathMonitorObject` / `PathMonitorViewProvider` | `add_voltage_monitor`, `set_monitor_path` | [`monitors.py`](../../wavesim_workbench/monitors.py) |
 | `Wavesim_AddCurrentMonitor` (Add Current Monitor) + curve drop | "CurrentMonitor" / `PathMonitorObject` / `PathMonitorViewProvider` | `add_current_monitor`, `set_monitor_path` | [`monitors.py`](../../wavesim_workbench/monitors.py) |
 | `Wavesim_AddFieldLineMonitor` (Add Field Along Curve) + curve drop | "FieldLineMonitor" / `FieldLineObject` / `FieldLineViewProvider` | `add_field_line_monitor`, `set_monitor_path` | [`monitors.py`](../../wavesim_workbench/monitors.py) |
+| `Wavesim_AddParticleSource` (Add Particle Source) | "ParticleSource" / `ParticleSourceObject` | `add_particle_source`, `set_particle_source` | [`particles.py`](../../wavesim_workbench/particles.py), [`api_particles.py`](../../wavesim_workbench/api_particles.py) |
+| `Wavesim_AddParticleMonitor` (Add Particle Monitor) | "ParticleMonitor" / `ParticleMonitorObject` | `add_particle_monitor`, `set_particle_monitor` | [`particles.py`](../../wavesim_workbench/particles.py), [`api_particles.py`](../../wavesim_workbench/api_particles.py) |
 | `Wavesim_Run` (Run Simulation) | voxelize → `job.json` + `materials.npz` → out-of-process `runner.py` → Results group | `export_job` + external `runner.py` (`runner_path`) + `load_results` | [`commands.py`](../../wavesim_workbench/commands.py), [`run.py`](../../wavesim_workbench/run.py), [`job.py`](../../wavesim_workbench/job.py), [`api_run.py`](../../wavesim_workbench/api_run.py) |
 | `Wavesim_PortMatrix` (Port Matrix (Z / Y)) | modal picker → N runs → Port Matrix results group | `configure_port_matrix`, `export_port_matrix_jobs`, `load_port_matrix_results` | [`portmatrix.py`](../../wavesim_workbench/portmatrix.py) |
 | `Wavesim_NewChain` (New Chain) | new document + `Chain` group (`Members` group inside) | `new_chain` | [`chain.py`](../../wavesim_workbench/chain.py), [`chain_panel.py`](../../wavesim_workbench/chain_panel.py) |
@@ -1420,9 +1423,15 @@ instead:
    `results.build_results` exactly as *Run* does after its dialog. Returns
    `{results_group, leaves, summary: {ok, steps, dt, wall_time_s, Nx, Ny, Nz, backend}}`.
 
-Plotting results (double-clicking result nodes) stays GUI-only. For the port
+Plotting results (double-clicking result nodes) stays GUI-only; `capture_window`
+saves a result's window as an image. For the port
 matrix sweep (`Wavesim_PortMatrix`), see
 [3.7](#37-excitation-sources-ports-potentials-port-matrix).
+
+Particle sources, monitors and settings (`api_particles.py`) apply to a
+simulation in `particles` mode (`set_solver_mode(mode="particles")`).
+`set_particle_settings` covers the Simulation panel's *Particle tracking* group.
+The [manual](../manual/11-particle-tracking.md) explains what each does.
 
 ### 3.12 Chains
 
@@ -1601,7 +1610,7 @@ The list below was generated from `wavesim_agent_mcp/api_catalog.json` in the
 [`agent/`](../../agent/README.md) component (API version 1, taken at workbench 0.2.0), which is
 a dump of the bridge's `list_functions`, plus the two magnetostatic functions
 added since (`add_current_loop`, `add_current_port`), `capture_window` and the chain
-functions (API version 4): 91 functions. The first
+functions (API version 4), and the five particle functions: 96 functions. The first
 argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-module-docstring).
 
 | Function | Category | Parameters (defaults) | Purpose |
@@ -1617,6 +1626,8 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `add_field_line_monitor` | monitor | `sim=null, label=null, path=null, circle=null, field="E", start_vertex=0, end_vertex=-1, reversed=false` | Add a field-along-curve monitor and return it (*Add Field Along Curve*). |
 | `add_gaussian_beam` | excitation | `sim=null, label=null, face="z0", angle=0.0, waist=0.0, directional=true, excitation=null` | Add a Gaussian-beam boundary source on a domain face and return it. |
 | `add_lumped_port` | excitation | `sim=null, label=null, plus=null, minus=null, points=null, reverse=false, resistance=50.0, inductance=null, capacitance=null, topology="series", drive="none", excitation=null, netlist=null, node_plus="port1p", node_minus="0", use_initial_conditions=false, invert_port_current=false, interface=null` | Add a lumped port across a gap: an R/L/C load, a source, a SPICE circuit, or a chain interface. |
+| `add_particle_monitor` | particles | `sim=null, center=null, normal="z", radius=0.0, label=null` | Record the particles crossing a plane (*Add Particle Monitor*). |
+| `add_particle_source` | particles | `sim=null, faces, species="electron", ion_charge_state=null, ion_mass_amu=null, model="fixed", current=null, temperature=null, work_function=null, field_enhancement=null, start_energy=null, start_points_per_cell=null, cone_half_angle=null, cone_rings=null, reverse=null, label=null` | Emit particles from faces of the model (*Add Particle Source*). |
 | `add_probe` | monitor | `sim=null, label=null, position=null, component="Ez"` | Add a point field probe and return it (*Wavesim -> Add Probe*). |
 | `add_snapshot` | monitor | `sim=null, label=null, field=null, normal="z", offset=null, center=null, up=null, record_interval=null, every_n_steps=null` | Add a 2D field-slice monitor and return it (*Wavesim -> Add Snapshot*). |
 | `add_source` | excitation | `sim=null, label=null, component="Ez", position=null, excitation=null` | Add a soft point source and return it. |
@@ -1686,6 +1697,9 @@ argument is `sim` or `doc` as described in [§1.2](#12-conventions-api_common-mo
 | `set_mesh` | simulation | `sim=null, cell_size=null, cells_per_wavelength=null, cells_per_feature=null, nonuniform=null, max_grading=null, min_cell_size=null, curvature_refinement=null` | Set the grid: cell size, resolution rules and non-uniform grading. |
 | `set_monitor_path` | monitor | `sim=null, monitor=null, path=null, circle=null` | Give a voltage/current/field-along-curve monitor a new path. |
 | `set_object_props` | setup | `sim=null, obj=null, props=null` | Set properties of a setup object (source, port, monitor, material, Domain, Simulation) by name, with validation. |
+| `set_particle_monitor` | particles | `monitor, center=null, normal=null, radius=null` | Move or resize a Particle Monitor. |
+| `set_particle_settings` | particles | `sim=null, space_charge=null, beam_magnetic_field=null, relaxation=null, tolerance=null, max_iterations=null, step_cell_fraction=null, recorded_trajectories=null` | Set how a particle tracking run tracks. |
+| `set_particle_source` | particles | `source, faces=null, species=null, ion_charge_state=null, ion_mass_amu=null, model=null, current=null, temperature=null, work_function=null, field_enhancement=null, start_energy=null, start_points_per_cell=null, cone_half_angle=null, cone_rings=null, reverse=null` | Change a Particle Source. |
 | `set_potential` | electrostatics | `sim=null, body=null, mode="potential", volts=null, charge=null, unset_default=null` | Set an electrostatic conductor condition on a PEC body. |
 | `set_run_settings` | simulation | `sim=null, max_time=null, max_frequency=null, time_unit=null, frequency_unit=null, subpixel=null, conformal_pec=null, conformal_area_threshold=null` | Set the Simulation panel's run settings. ``None`` leaves a value as is. |
 | `set_solver_mode` | simulation | `sim=null, mode="fdtd", extract_capacitance=null, unset_conductors=null, extract_inductance=null` | Switch between full-wave FDTD, electrostatics and magnetostatics. |

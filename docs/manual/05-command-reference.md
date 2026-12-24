@@ -3,7 +3,7 @@
 # 5 Command reference
 
 The workbench adds three toolbars and one menu. The main toolbar, **Wavesim**,
-holds 23 buttons in five groups separated in the order they are used: set up
+holds 25 buttons in five groups separated in the order they are used: set up
 the model, drive it, measure it, run it, configure it ([Figure 1.1](01-introduction.md#figure-1-1)). The second
 toolbar, **Wavesim Cross Section**, occupies its own row below the first; it
 cuts the model open for inspection and changes nothing in it ([Section 5.6](#56-the-cross-section-toolbar)). The third,
@@ -76,18 +76,20 @@ The panel sets the number of cells across the body's bounding box
 | <img src="../../Resources/icons/port_waveguide.svg" width="24" alt=""> | **Add Waveguide Port**<br>“Add a waveguide port that terminates a domain face with the TEM mode of the PEC cross-section there — launching the mode inward and absorbing what returns (exactly, and at DC), with no PML needed on that face. Driven by a temporal waveform or an external SPICE circuit (chosen in the task panel)” |
 | <img src="../../Resources/icons/beam_gaussian.svg" width="24" alt=""> | **Add Gaussian Beam**<br>“Add a directional Gaussian-beam source launched from a domain face, with a selectable polarization, waist and temporal excitation” |
 | <img src="../../Resources/icons/port_lumped.svg" width="24" alt=""> | **Add Lumped Port**<br>“Add a lumped element across a gap — an R/L/C load, a voltage or current source, or an external SPICE circuit — between two picked vertices/faces or along a picked edge” |
-| <img src="../../Resources/icons/potential.svg" width="24" alt=""> | **Set Potential**<br>“Electrostatic mode: hold PEC bodies at potentials. Bodies touching a driven one inherit it; the rest are grounded at 0 V” |
-| <img src="../../Resources/icons/current_loop.svg" width="24" alt=""> | **Set Current**<br>“Magnetostatic mode: drive a DC current around a closed sketch curve. Select the sketch first, or drag it onto the new object in the tree afterwards” |
+| <img src="../../Resources/icons/potential.svg" width="24" alt=""> | **Set Potential**<br>“Electrostatic mode: hold PEC bodies at potentials. Bodies touching a driven one inherit it; the rest are grounded at 0 V” || <img src="../../Resources/icons/current_loop.svg" width="24" alt=""> | **Set Current**<br>“Magnetostatic mode: drive a DC current around a closed sketch curve. Select the sketch first, or drag it onto the new object in the tree afterwards” |
 | <img src="../../Resources/icons/current_port.svg" width="24" alt=""> | **Add DC Current Port**<br>“Magnetostatic mode: drive a DC current across a gap in a conductor. Select the two flat faces either side of the gap first (A, then B), or pick them in the panel” |
+| <img src="../../Resources/icons/particle_source.svg" width="24" alt=""> | **Add Particle Source**<br>“Particle tracking: emit particles from the faces selected in the 3D view, with a fixed current or a space-charge-limited, thermionic or field-emission model” |
 
 The first four buttons drive a full-wave run, <kbd>Set Potential</kbd> an
-electrostatic one and the last two a magnetostatic one, so the group is never
-available in full. The four are greyed out in both static modes, as is
-<kbd>Port Matrix (Z / Y)</kbd>; each static button is greyed out outside its
-own mode. The toolbar keeps its shape when switching mode ([Figure 5.1](#figure-5-1)).
+electrostatic one, <kbd>Set Current</kbd> and <kbd>Add DC Current Port</kbd> a
+magnetostatic one and <kbd>Add Particle Source</kbd> a particle tracking one,
+which also takes <kbd>Set Potential</kbd> and <kbd>Set Current</kbd>. The group
+is never available in full. The first four are greyed out in every static mode,
+as is <kbd>Port Matrix (Z / Y)</kbd>; the others are greyed out outside their
+own modes. The toolbar keeps its shape when switching mode ([Figure 5.1](#figure-5-1)).
 
 <a id="figure-5-1"></a>
-<p align="center"><img src="images/toolbar-solver-modes.png" width="735" alt="The toolbar in full-wave, electrostatic and magnetostatic mode"></p>
+<p align="center"><img src="images/toolbar-solver-modes.png" width="735" alt="The toolbar in full-wave, electrostatic, magnetostatic and particle tracking mode"></p>
 <p align="center"><em>Figure 5.1: The toolbar in each solver mode, with a Simulation in the document, nothing selected and no run in progress.</em></p>
 
 <kbd>Add Point Source</kbd> creates a source at the domain centre. Its panel
@@ -118,7 +120,10 @@ Wavesim: no PEC bodies to hold a potential. Assign solid bodies to a material wi
 pressed, or one dragged onto the object in the tree afterwards ([Section 10.3](10-magnetostatic.md#103-currents-around-a-curve-set-current)).
 <kbd>Add DC Current Port</kbd> takes its two faces from the current selection, in
 pick order, so **the two faces either side of the gap are selected before the
-button is pressed**; they can be changed in the panel ([Section 10.4](10-magnetostatic.md#104-currents-through-a-conductor-the-dc-current-port)).
+pressed; they can be changed in the panel ([Section 10.4](10-magnetostatic.md#104-currents-through-a-conductor-the-dc-current-port)).
+
+<kbd>Add Particle Source</kbd> takes its emitting faces from the current
+selection; they can be changed in the panel ([Section 11.3](11-particle-tracking.md#113-the-particle-source)).
 
 ## 5.3 Monitors
 
@@ -134,16 +139,19 @@ button is pressed**; they can be changed in the panel ([Section 10.4](10-magneto
 | <img src="../../Resources/icons/voltage.svg" width="24" alt=""> | **Add Voltage Monitor**<br>“Record the voltage V(t) = ∫E·dl along an open sketch curve (drag the sketch onto the monitor in the tree)” |
 | <img src="../../Resources/icons/current.svg" width="24" alt=""> | **Add Current Monitor**<br>“Record the current I(t) = ∮H·dl around a closed sketch curve (drag the sketch onto the monitor in the tree)” |
 | <img src="../../Resources/icons/field_line.svg" width="24" alt=""> | **Add Field Along Curve**<br>“Plot phi, E or D along a sketch curve against the distance travelled along it (electrostatic runs; drag the sketch onto the monitor in the tree)” |
+| <img src="../../Resources/icons/particle_monitor.svg" width="24" alt=""> | **Add Particle Monitor**<br>“Particle tracking: record where particles cross a plane, with their energy and current” |
 
 A probe is created at the domain centre and a snapshot on the XY plane through
 it. What each monitor records is described in [Section 8.5](08-full-wave.md#85-monitors). The first six
-monitor buttons are not greyed out in either static mode, although neither
+monitor buttons are not greyed out in the static modes, although no static
 solve has a time axis: they ignore point sources, waveguide ports, lumped ports and
 probes, and print a warning naming what they ignored ([Chapter 9](09-electrostatic.md), [Chapter 10](10-magnetostatic.md)). A
 magnetostatic run evaluates each Current Monitor once, as the loop integral of
 the static H ([Section 10.7](10-magnetostatic.md#107-running-and-reading-the-inductance-matrix)). <kbd>Add Field Along Curve</kbd> is the reverse.
-It is available only in electrostatic mode, and a full-wave run ignores the
-monitor with a warning ([Section 9.6](09-electrostatic.md#96-fields-along-a-curve)).
+It is available only in electrostatic and particle tracking modes, and a
+full-wave run ignores the monitor with a warning ([Section 9.6](09-electrostatic.md#96-fields-along-a-curve)).
+<kbd>Add Particle Monitor</kbd> is available only in particle tracking mode
+([Section 11.4](11-particle-tracking.md#114-the-particle-monitor)).
 
 One energy monitor and one dissipation monitor are permitted per document. Both
 buttons remain enabled, but a second press is refused with
@@ -199,7 +207,7 @@ A document with no body assigned to a material runs a small demo box instead.
 
 <kbd>Refresh Results</kbd> is available only while a full-wave run is going in
 a console window. It loads what the monitors have recorded so far into the
-Results tree, without stopping the run ([Section 11.2](11-results.md#112-results-before-the-run-ends)). The same command is on
+Results tree, without stopping the run ([Section 12.2](12-results.md#122-results-before-the-run-ends)). The same command is on
 the right-click menu of the Results group.
 
 <kbd>Port Matrix (Z / Y)</kbd> runs the solver **once per selected port**, and
@@ -264,7 +272,7 @@ the document.
 
 The chain toolbar creates and runs **chains**: several simulation documents
 run together, joined at their chain-interface ports through a circuit
-([Chapter 13](13-chaining.md)). Except for <kbd>New Chain</kbd>, its buttons
+([Chapter 14](14-chaining.md)). Except for <kbd>New Chain</kbd>, its buttons
 need a chain document to be active.
 
 <a id="table-5-7"></a>

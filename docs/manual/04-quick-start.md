@@ -38,7 +38,7 @@ Z_0 = \frac{\eta_0}{2\pi}\ln(b/a) = 49.94\ \Omega \qquad (b/a = 2.3).
    radius **3.0 mm** and height **60 mm**, and a `Tube` of inner radius
    **6.9 mm**, outer radius **11.0 mm** and the same height, both at the
    origin. Name them `Inner` and `Outer` ([Figure 4.1](#figure-4-1)). Save the document: the
-   run folder is named after the file ([Section 12.2](12-workbench-and-solver.md#122-what-is-written-to-disk)).
+   run folder is named after the file ([Section 13.2](13-workbench-and-solver.md#132-what-is-written-to-disk)).
 2. **Create the simulation.** Switch to the Wavesim workbench and press
    <kbd>New Simulation</kbd>. The Simulation appears in the tree with its
    Domain, its groups and the materials **Vacuum** and **PEC** ([Section 3.1](03-concepts.md#31-the-simulation-container-and-its-groups)).
@@ -164,12 +164,12 @@ fewer, while its cell count is 3.7 times smaller ([Section 6.8](06-domain-and-me
    step, the step count and the wall time.
 4. **Read the results.** The Results group holds one entry per monitor, and a
    group per port containing its mode shape, its voltage and current, and
-   $Z(f)$ ([Chapter 11](11-results.md)).
+   $Z(f)$ ([Chapter 12](12-results.md)).
 
 The port's group in Results holds $Z(f)$, which is not a separate measurement:
 the port records the modal voltage and current on its plane at every step, and
 the entry is the ratio of their Fourier transforms over the band the pulse
-carried ([Section 11.4](11-results.md#114-frequency-domain-impedance)). A single run therefore gives the impedance across
+carried ([Section 12.4](12-results.md#124-frequency-domain-impedance)). A single run therefore gives the impedance across
 0–8 GHz.
 
 The full-wave $|Z(f)|$ ([Figure 4.9](#figure-4-9)) lies between 50.1 and 51.0 Ω across that
@@ -199,7 +199,7 @@ truncates the transform and makes $Z(f)$ unreliable at the low end
 ([Section 8.6](08-full-wave.md#86-running-a-simulation)).
 
 [Chapter 6](06-domain-and-mesh.md) covers the mesh controls used here, [Chapter 8](08-full-wave.md) the ports and
-monitors, and [Chapter 11](11-results.md) the result windows.
+monitors, and [Chapter 12](12-results.md) the result windows.
 
 ## 4.2 A parallel-plate capacitor
 

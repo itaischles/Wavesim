@@ -22,9 +22,10 @@ examples of [Chapter 4](04-quick-start.md).
 8. [Full-wave (FDTD) simulations](08-full-wave.md)
 9. [Electrostatic simulations](09-electrostatic.md)
 10. [Magnetostatic simulations](10-magnetostatic.md)
-11. [Results and post-processing](11-results.md)
-12. [How the workbench uses the solver](12-workbench-and-solver.md)
-13. [Chaining simulations](13-chaining.md)
+11. [Particle tracking](11-particle-tracking.md)
+12. [Results and post-processing](12-results.md)
+13. [How the workbench uses the solver](13-workbench-and-solver.md)
+14. [Chaining simulations](14-chaining.md)
 
 Appendices
 
@@ -34,7 +35,8 @@ Appendices
 
 The [examples](examples/) folder holds the finished documents of the three
 worked examples in Chapter 4: `manual_coax.FCStd`, `manual_capacitor.FCStd`
-and `manual_inductor.FCStd`.
+and `manual_inductor.FCStd`, and of the electron gun of Chapter 11,
+`manual_gun.FCStd`.
 
 ## Conventions
 

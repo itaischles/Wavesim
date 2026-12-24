@@ -1,4 +1,4 @@
-[Contents](README.md) · Previous: [9 Electrostatic simulations](09-electrostatic.md) · Next: [11 Results and post-processing](11-results.md)
+[Contents](README.md) · Previous: [9 Electrostatic simulations](09-electrostatic.md) · Next: [11 Particle tracking](11-particle-tracking.md)
 
 # 10 Magnetostatic simulations
 
@@ -254,9 +254,9 @@ against its sources. A monitor whose curve follows the grid's cell centres
 gives the enclosed current exactly. A circle, or any other curve off the grid,
 is off by a few percent of the strongest currents near it.
 
-The B, H, A and J slices open in the snapshot viewer ([Section 11.5](11-results.md#115-the-snapshot-viewer)), with one
+The B, H, A and J slices open in the snapshot viewer ([Section 12.5](12-results.md#125-the-snapshot-viewer)), with one
 frame and no Play button. J shows the imposed current: in the gap volume,
 inside conductive bodies, and along Set Current loops. The surface current on
 PEC is not part of it.
 
-[Contents](README.md) · Previous: [9 Electrostatic simulations](09-electrostatic.md) · Next: [11 Results and post-processing](11-results.md)
+[Contents](README.md) · Previous: [9 Electrostatic simulations](09-electrostatic.md) · Next: [11 Particle tracking](11-particle-tracking.md)

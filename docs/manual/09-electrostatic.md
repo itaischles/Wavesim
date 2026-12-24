@@ -66,7 +66,10 @@ a parallel-plate capacitor from start to finish.
 Set `Solve:` to `Electrostatic` in the Simulation panel ([Section 3.1](03-concepts.md#31-the-simulation-container-and-its-groups)). The panel
 hides the time rows and the maximum frequency, which have no meaning in a
 static problem, and shows the checkbox `Extract the capacitance matrix`, on by
-default ([Figure 9.1](#figure-9-1)). Everything else follows from that one setting:
+default ([Figure 9.1](#figure-9-1)). Everything else follows from that one setting.
+Particle tracking mode solves this same electrostatic problem first, so the rest
+of this chapter applies to it too, capacitance excepted
+([Chapter 11](11-particle-tracking.md)).
 
 <a id="table-9-1"></a>
 *Table 9.1: What differs between a full-wave and an electrostatic run.*
@@ -194,7 +197,7 @@ written above it. The **mutual** matrix gives the capacitor between two
 conductors; the **Maxwell** matrix is the one the field solve measures
 directly.
 
-The φ, E and D slices open in the snapshot viewer ([Section 11.5](11-results.md#115-the-snapshot-viewer)), without the
+The φ, E and D slices open in the snapshot viewer ([Section 12.5](12-results.md#125-the-snapshot-viewer)), without the
 Play button or frame slider: a static solve has one frame. A φ slice is drawn
 with white field lines along $\boldsymbol{E} = -\nabla\varphi$ and with arrows
 for that field, both on by default. The lines leave one conductor at right

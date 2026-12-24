@@ -48,9 +48,12 @@ Each face has its own condition, chosen from the set the solver mode offers:
 | Electrostatic | `Ground`, `Symmetry` | **Ground** | Ground holds φ = 0 and makes the box the reference conductor. Symmetry lets no field line cross the face: a mirror plane. |
 | Magnetostatic | `Flux wall`, `Symmetry` | **Flux wall** | A flux wall is a perfect conductor that no flux crosses, and joins whatever touches it. Symmetry is a magnetic mirror ([Section 10.6](10-magnetostatic.md#106-boundaries-and-box-size)). |
 
-All three sets are stored, so switching mode loses none. `PML thickness:` sets
-the absorber depth, default **8 cells**; neither static mode has an absorber,
-and both hide the row. `Same condition on all faces` drives every face from the
+All three sets are stored, so switching mode loses none. Particle tracking uses
+the electrostatic set for the field and the magnetostatic set for the coils
+([Section 11.2](11-particle-tracking.md#112-switching-modes-and-what-changes)).
+`PML thickness:` sets
+the absorber depth, default **8 cells**; no static mode has an absorber,
+and they all hide the row. `Same condition on all faces` drives every face from the
 first.
 
 Two further conditions are set by an object on the face rather than chosen, and

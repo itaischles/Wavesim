@@ -97,8 +97,7 @@ there, a copper body at 5.8 × 10<sup>7</sup> S/m is a conductor like any other,
 and the panel shows no k.
 
 Loss does not shorten the time step. A lossy material restricts the run to the
-CPU ([Section 12.3](12-workbench-and-solver.md#123-compute-backends)).
-
+CPU ([Section 13.3](13-workbench-and-solver.md#133-compute-backends)).
 ## 7.4 Conformal PEC and subpixel smoothing
 
 A body's surface rarely coincides with cell faces. Without correction, each
@@ -124,7 +123,7 @@ boundaries that cut through cells:
   direction-dependent permittivity and permeability, so results vary smoothly
   as the geometry moves. PEC is unaffected.
 
-Conformal PEC also restricts the run to the CPU ([Section 12.3](12-workbench-and-solver.md#123-compute-backends)).
+Conformal PEC also restricts the run to the CPU ([Section 13.3](13-workbench-and-solver.md#133-compute-backends)).
 
 ## 7.5 The background material
 

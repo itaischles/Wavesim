@@ -61,7 +61,7 @@ that, when broken, give a plausible wrong answer rather than an error.
 >
 > A short pulse contains every frequency up to roughly its own bandwidth, so
 > the Fourier transform of a single transient run gives the response at every
-> frequency at once. Each impedance curve of [Chapter 11](11-results.md) is therefore one run,
+> frequency at once. Each impedance curve of [Chapter 12](12-results.md) is therefore one run,
 > not one run per frequency.
 >
 > The absorber, a convolutional PML, is a lossy layer that attenuates what
@@ -148,7 +148,7 @@ The two also differ in what the face records. A PML is a passive absorber: it
 reports nothing and cannot be driven. A waveguide port carries the mode's field
 distribution, its characteristic impedance and its
 $\varepsilon_{\mathrm{eff}}$, and integrates the modal voltage and current on
-its plane at every step. Those two series give $Z(f)$ ([Section 11.4](11-results.md#114-frequency-domain-impedance)) and the
+its plane at every step. Those two series give $Z(f)$ ([Section 12.4](12-results.md#124-frequency-domain-impedance)) and the
 entries of a port-matrix sweep ([Section A.3](a-advanced-features.md#a3-the-port-matrix-z--y)). When the port is driven, the same
 plane also launches the mode inward. A PML therefore suits a face that a wave
 only has to leave, and a waveguide port a face at which a line is driven or
@@ -198,7 +198,7 @@ mesh ([Section 4.1.3](04-quick-start.md#413-the-mesh)). For the energised conduc
 The mode window plots $\varphi$ over the cross-section with $\boldsymbol{E}$
 arrows on top, in model coordinates: the axes are those of the 3-D view. A full
 run also saves the mode shapes, and they can be reopened from the Results tree
-([Section 11.6](11-results.md#116-mode-results)).
+([Section 12.6](12-results.md#126-mode-results)).
 
 ### 8.3.2 The conductor table
 
@@ -246,7 +246,7 @@ are stored with a **reference impedance** $Z_{\mathrm{ref}}$, which turns them
 into a wave pair: the incident and outgoing amplitudes are
 $a = (V + Z_{\mathrm{ref}} I)/2$ and $b = (V - Z_{\mathrm{ref}} I)/2$.
 $Z_{\mathrm{ref}}$ is the mode's own $Z_0$, and the impedance plots mark it
-([Section 11.4](11-results.md#114-frequency-domain-impedance)).
+([Section 12.4](12-results.md#124-frequency-domain-impedance)).
 
 <a id="figure-8-1"></a>
 <p align="center"><img src="images/waveguide-port-differential.png" width="367" alt="A two-conductor port driven differentially"></p>
@@ -452,13 +452,13 @@ cell counts and the output folder. A cell count or time step far from what was
 expected means the mesh is not the one intended, and this is the cheapest place
 to notice it.
 
-The results then appear in the Results group of the tree. [Chapter 11](11-results.md) covers
-reading them, and [Chapter 12](12-workbench-and-solver.md) what was written to disk.
+The results then appear in the Results group of the tree. [Chapter 12](12-results.md) covers
+reading them, and [Chapter 13](13-workbench-and-solver.md) what was written to disk.
 
 **Results before the run ends.** While a full-wave run is going in a console
 window, <kbd>Refresh Results</kbd> loads what the monitors have recorded so far
 into the Results tree, and the run continues. A long run can therefore be
-checked early, and stopped if it has been set up wrongly. [Section 11.2](11-results.md#112-results-before-the-run-ends)
+checked early, and stopped if it has been set up wrongly. [Section 12.2](12-results.md#122-results-before-the-run-ends)
 describes what such a partial tree shows.
 
 > [!IMPORTANT]
