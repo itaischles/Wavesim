@@ -379,28 +379,13 @@ if _GUI_AVAILABLE:
     # Plot windows
     # ----------------------------------------------------------------- #
 
-    _WINDOWS = []
-
-    def _keep(dialog):
-        """Hold a reference to an open plot window. Closed ones delete
-        themselves (WA_DeleteOnClose), so the list drops them by catching
-        the deleted object rather than asking it anything."""
-        def is_open(w):
-            try:
-                return w.isVisible()
-            except RuntimeError:
-                return False
-
-        _WINDOWS[:] = [w for w in _WINDOWS if is_open(w)]
-        _WINDOWS.append(dialog)
-
     def _window(title, obj):
         from wavesim_workbench import results as results_mod
 
         made = results_mod._make_window(title, obj)
         if made is None:
             return None
-        _keep(made[0])
+        results_mod._register_window(made[0])
         return made
 
     def open_result(obj):
@@ -508,7 +493,7 @@ if _GUI_AVAILABLE:
                 figure_tab(str(meta.get("name", "Monitor")),
                            lambda f, i=i: _draw_monitor(f, obj, pt, i))
         dialog.resize(1000, 560)
-        _keep(dialog)
+        results_mod._register_window(dialog)
         dialog.show()
 
     def _draw_collected(figure, pt):

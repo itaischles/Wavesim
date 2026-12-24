@@ -1573,9 +1573,9 @@ if _GUI_AVAILABLE:
             layout.addRow("Radius:", self._radius)
             info = QtWidgets.QLabel(
                 "Records where every particle crosses the plane, with its "
-                "energy and the current it carries. Double-click the monitor's "
-                "result after a run for the crossing map and the energy "
-                "spectrum.")
+                "energy and the current it carries. After a run, the particle "
+                "report has a tab for this monitor with the crossing map and "
+                "the energy spectrum.")
             info.setWordWrap(True)
             layout.addRow(info)
             self.form = form
